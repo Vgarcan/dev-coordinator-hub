@@ -1,0 +1,13 @@
+{% extends 'base.html' %}
+{% block title %}Agent API — Dev Coordination Hub{% endblock %}
+{% block content %}
+<header class="dc-page-head"><h1>Agent API</h1></header>
+<div class="dc-notice">Private Django integration · Disabled by default. Credentials stay on the server and in the agent client.</div>
+<section class="dc-panel dc-panel-inner dc-api">
+  <h2>Read project context</h2><code>GET /api/v1/projects/{{ selected_project|default:"ui" }}/</code>
+  <p>Use context:read to discover the project's sample stories, sprints, tasks and thread IDs.</p>
+  <h2>Exchange messages</h2><code>GET / POST /api/v1/projects/{project}/threads/{thread}/messages/</code>
+  <p>Separate read and write grants. Supply a unique message_id and plain text. A message cannot trigger an action.</p>
+  <a href="https://github.com/Vgarcan/dev-coordinator-hub/blob/main/docs/AGENT_API.md">Integration guide ↗</a>
+</section>
+{% endblock %}

@@ -1,18 +1,22 @@
-{# Read-only component. Records are fabricated UI examples. #}
-<article class="card dc-panel dc-task-card" aria-labelledby="task-{{ task.id }}">
-    <div class="dc-task-card-top">
-        <span class="dc-task-id">{{ task.id }}</span>
-        <span class="dc-task-state dc-task-state-{{ task.status }}">{{ task.status_label }}</span>
-    </div>
-    <h2 id="task-{{ task.id }}" class="dc-task-title">{{ task.title }}</h2>
-    <p class="dc-task-description">{{ task.description }}</p>
-    <dl class="dc-task-details">
-        <div><dt>Example repository</dt><dd>{{ task.repository }}</dd></div>
-        <div><dt>Agent</dt><dd>{{ task.agent }}</dd></div>
-        <div><dt>Illustrative next step</dt><dd>{{ task.next_step }}</dd></div>
-    </dl>
-    {% if task.status == 'auth_required' %}
-        {% include 'dashboard/_auth_required_help.html' with task=task %}
-    {% endif %}
-    <p class="dc-task-foot">Fictional example · No execution available</p>
-</article>
+{# Fictional examples; native details degrade gracefully without JavaScript. #}
+<details class="dc-record">
+    <summary>
+        <i class="dc-record-icon" data-glyph="list"></i>
+        <span class="dc-record-copy"><strong>{{ task.title }}</strong><small>{{ task.id }} · {{ task.repository }}</small></span>
+        <span class="dc-tag dc-state-{{ task.status }}">{{ task.status_label }}</span><span class="dc-chevron" aria-hidden="true">›</span>
+    </summary>
+    <article class="dc-record-detail">
+        <p>{{ task.id }} · {{ task.story }}</p>
+        <p>{{ task.description }}</p>
+        <dl>
+            <div><dt>Example repository</dt><dd>{{ task.repository }}</dd></div>
+            <div><dt>Agent</dt><dd>{{ task.agent }}</dd></div>
+            <div><dt>State</dt><dd>{{ task.status_label }}</dd></div>
+            <div><dt>Illustrative next step</dt><dd>{{ task.next_step }}</dd></div>
+        </dl>
+        {% if task.status == 'auth_required' %}{% include 'dashboard/_auth_required_help.html' with task=task %}{% endif %}
+        <a class="dc-button" href="{% url 'dashboard:stories' %}?project={{ task.project }}&amp;story={{ task.story }}">User story · {{ task.story }}</a>
+        <a class="dc-button dc-button-secondary" href="{% url 'dashboard:conversations' %}?task={{ task.id|urlencode }}&amp;project={{ task.project|urlencode }}">Related conversations</a>
+        <p class="dc-status-line">Fictional example · No execution available</p>
+    </article>
+</details>

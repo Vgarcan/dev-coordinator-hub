@@ -1,0 +1,558 @@
+{
+  "projects": [
+    {
+      "id": "docs",
+      "name": "Developer Portal",
+      "repo": "example/docs-lab",
+      "description": "Guides and API references for developers."
+    },
+    {
+      "id": "site",
+      "name": "Storefront",
+      "repo": "example/sample-site",
+      "description": "Product navigation and catalogue discovery."
+    },
+    {
+      "id": "ui",
+      "name": "Design System",
+      "repo": "example/ui-lab",
+      "description": "Reusable components for web and mobile."
+    },
+    {
+      "id": "cli",
+      "name": "Release Tools",
+      "repo": "example/cli-sandbox",
+      "description": "Release review, checks and authorisation."
+    },
+    {
+      "id": "auth",
+      "name": "Agent Gateway",
+      "repo": "example/auth-codex, example/auth-claude",
+      "description": "Session recovery for development tools."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "DEMO-001",
+      "title": "Draft the quickstart guide",
+      "description": "The guide includes a request and expected response.",
+      "repository": "example/docs-lab",
+      "status": "draft",
+      "agent": "Unassigned",
+      "next_step": "Define acceptance criteria",
+      "project": "docs",
+      "status_label": "Draft",
+      "story": "US-081"
+    },
+    {
+      "id": "DEMO-002",
+      "title": "Inspect the search component",
+      "description": "The example catalogue returns matches by product name.",
+      "repository": "example/sample-site",
+      "status": "ready",
+      "agent": "Not connected",
+      "next_step": "Would need independent authorisation",
+      "project": "site",
+      "status_label": "Ready",
+      "story": "US-035"
+    },
+    {
+      "id": "DEMO-003",
+      "title": "Review mobile navigation tests",
+      "description": "All primary actions fit at 320 px and work with a keyboard.",
+      "repository": "example/ui-lab",
+      "status": "review",
+      "agent": "Not connected",
+      "next_step": "Human review in a future workflow",
+      "project": "ui",
+      "status_label": "Review",
+      "story": "US-124"
+    },
+    {
+      "id": "DEMO-004",
+      "title": "Verify release permissions",
+      "description": "The release remains blocked if approval is missing.",
+      "repository": "example/cli-sandbox",
+      "status": "blocked",
+      "agent": "Unassigned",
+      "next_step": "No action available in this demo",
+      "project": "cli",
+      "status_label": "Blocked",
+      "story": "US-094"
+    },
+    {
+      "id": "DEMO-005",
+      "title": "Renew the Codex CLI session",
+      "description": "Each pause identifies the provider without leaking a secret.",
+      "repository": "example/auth-codex",
+      "status": "auth_required",
+      "agent": "Codex CLI (fictional)",
+      "auth_provider": "codex",
+      "next_step": "Sign in manually; verify and reconcile before any future resumption.",
+      "project": "auth",
+      "status_label": "Authentication required",
+      "story": "US-041"
+    },
+    {
+      "id": "DEMO-006",
+      "title": "Renew the Claude Code session",
+      "description": "Each pause identifies the provider without leaking a secret.",
+      "repository": "example/auth-claude",
+      "status": "auth_required",
+      "agent": "Claude Code (fictional)",
+      "auth_provider": "claude",
+      "next_step": "Sign in manually; verify and reconcile before any future resumption.",
+      "project": "auth",
+      "status_label": "Authentication required",
+      "story": "US-041"
+    },
+    {
+      "id": "DEMO-007",
+      "title": "Add an active tab indicator",
+      "description": "The selected tab has a text alternative and visible marker.",
+      "repository": "example/ui-lab",
+      "status": "done",
+      "agent": "Unassigned",
+      "next_step": "Included in the component preview.",
+      "project": "ui",
+      "status_label": "Done",
+      "story": "US-125"
+    },
+    {
+      "id": "DEMO-008",
+      "title": "Write error message examples",
+      "description": "A field error is announced and explains how to correct the input.",
+      "repository": "example/ui-lab",
+      "status": "ready",
+      "agent": "Unassigned",
+      "next_step": "Review the form field catalogue.",
+      "project": "ui",
+      "status_label": "Ready",
+      "story": "US-126"
+    },
+    {
+      "id": "DEMO-009",
+      "title": "Group endpoints by resource",
+      "description": "The guide links to each endpoint.",
+      "repository": "example/docs-lab",
+      "status": "done",
+      "agent": "Unassigned",
+      "next_step": "Verify the links in the next review.",
+      "project": "docs",
+      "status_label": "Done",
+      "story": "US-082"
+    },
+    {
+      "id": "DEMO-010",
+      "title": "Sketch compact table rows",
+      "description": "Density preferences keep row actions accessible.",
+      "repository": "example/ui-lab",
+      "status": "draft",
+      "agent": "Unassigned",
+      "next_step": "Define density and spacing options.",
+      "project": "ui",
+      "status_label": "Draft",
+      "story": "US-127"
+    },
+    {
+      "id": "DEMO-011",
+      "title": "Test keyboard focus order",
+      "description": "All primary actions fit at 320 px and work with a keyboard.",
+      "repository": "example/ui-lab",
+      "status": "done",
+      "agent": "Unassigned",
+      "next_step": "Include results in the accessibility review.",
+      "project": "ui",
+      "status_label": "Done",
+      "story": "US-124"
+    }
+  ],
+  "statuses": [
+    [
+      "draft",
+      "Draft"
+    ],
+    [
+      "ready",
+      "Ready"
+    ],
+    [
+      "preparing",
+      "Preparing"
+    ],
+    [
+      "auth_required",
+      "Authentication required"
+    ],
+    [
+      "running",
+      "Running"
+    ],
+    [
+      "review",
+      "Review"
+    ],
+    [
+      "waiting_approval",
+      "Waiting approval"
+    ],
+    [
+      "done",
+      "Done"
+    ],
+    [
+      "blocked",
+      "Blocked"
+    ],
+    [
+      "failed",
+      "Failed"
+    ],
+    [
+      "cancelled",
+      "Cancelled"
+    ]
+  ],
+  "agents": [
+    {
+      "id": "01",
+      "key": "codex",
+      "name": "Codex CLI",
+      "category": "External CLI · proposed",
+      "role": "Scoped implementation",
+      "summary": "Potentially handles bounded code changes and test-driven fixes.",
+      "appropriate_for": "A reviewed task with a precise repository scope and acceptance checks.",
+      "guardrail": "No execution until CLI eligibility, credentials and sandbox policy are validated."
+    },
+    {
+      "id": "02",
+      "key": "claude",
+      "name": "Claude Code",
+      "category": "External CLI · proposed",
+      "role": "Implementation or independent review",
+      "summary": "Potentially reviews another worker’s diff or implements a separately approved task.",
+      "appropriate_for": "Evidence-based review with the approved specification and relevant changes.",
+      "guardrail": "Organisation permission and supported headless usage remain unverified."
+    },
+    {
+      "id": "03",
+      "key": "ollama",
+      "name": "Ollama · local",
+      "category": "Local model · experimental",
+      "role": "Small, low-risk diagnostics",
+      "summary": "A future option for narrow classifications with deterministic validation.",
+      "appropriate_for": "Non-sensitive text examples after measuring quality on the local machine.",
+      "guardrail": "The separate opt-in smoke pilot is not connected to this page or task dispatch."
+    }
+  ],
+  "threads": [
+    {
+      "id": "THR-001",
+      "task": "DEMO-003",
+      "project": "ui",
+      "title": "Review test evidence",
+      "topic": "Review",
+      "messages": [
+        {
+          "actor": "ChatGPT",
+          "role": "Coordinator",
+          "text": "Please compare the mobile navigation tests with the acceptance criteria.",
+          "time": "09:10"
+        },
+        {
+          "actor": "Codex CLI",
+          "role": "Worker · fictional",
+          "text": "Focus order is covered. We still need the 320 px layout check.",
+          "time": "09:24"
+        },
+        {
+          "actor": "Owner",
+          "role": "Human · fictional",
+          "text": "Keep the review open until the narrowest layout is verified.",
+          "time": "09:40"
+        }
+      ]
+    },
+    {
+      "id": "THR-002",
+      "task": "DEMO-004",
+      "project": "cli",
+      "title": "Missing authorisation",
+      "topic": "Blocker",
+      "messages": [
+        {
+          "actor": "ChatGPT",
+          "role": "Coordinator",
+          "text": "The sample task is blocked because no immutable approval has been validated.",
+          "time": "10:02"
+        },
+        {
+          "actor": "Owner",
+          "role": "Human · fictional",
+          "text": "Do not dispatch. Confirm the intended repository and scope first.",
+          "time": "10:08"
+        }
+      ]
+    },
+    {
+      "id": "THR-003",
+      "task": "DEMO-001",
+      "project": "docs",
+      "title": "Define the documentation change",
+      "topic": "Planning",
+      "messages": [
+        {
+          "actor": "ChatGPT",
+          "role": "Coordinator",
+          "text": "Propose a small documentation change and define acceptance checks before selecting a worker.",
+          "time": "08:20"
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "id": "EVT-004",
+      "task": "DEMO-005",
+      "project": "auth",
+      "actor": "Codex CLI",
+      "title": "Sign-in needed",
+      "detail": "Codex CLI session paused.",
+      "time": "10:20"
+    },
+    {
+      "id": "EVT-002",
+      "task": "DEMO-004",
+      "project": "cli",
+      "actor": "Owner",
+      "title": "Release paused",
+      "detail": "Waiting for the owner to confirm scope.",
+      "time": "10:08"
+    },
+    {
+      "id": "EVT-003",
+      "task": "DEMO-003",
+      "project": "ui",
+      "actor": "ChatGPT",
+      "title": "Navigation review requested",
+      "detail": "Check the mobile layout at 320 px.",
+      "time": "09:40"
+    },
+    {
+      "id": "EVT-001",
+      "task": "DEMO-001",
+      "project": "docs",
+      "actor": "ChatGPT",
+      "title": "Quickstart draft prepared",
+      "detail": "Acceptance criteria ready to review.",
+      "time": "08:20"
+    }
+  ],
+  "modules": [
+    {
+      "label": "Planning",
+      "key": "plan",
+      "items": [
+        [
+          "projects",
+          "Projects",
+          "layers"
+        ],
+        [
+          "stories",
+          "User stories",
+          "book"
+        ],
+        [
+          "sprints",
+          "Sprints",
+          "cycle"
+        ]
+      ]
+    },
+    {
+      "label": "Delivery",
+      "key": "deliver",
+      "items": [
+        [
+          "tasks",
+          "Work items",
+          "list"
+        ],
+        [
+          "board",
+          "Board",
+          "kanban"
+        ],
+        [
+          "repositories",
+          "Repositories",
+          "folder-git"
+        ]
+      ]
+    },
+    {
+      "label": "Coordination",
+      "key": "team",
+      "items": [
+        [
+          "conversations",
+          "Threads",
+          "chat"
+        ],
+        [
+          "agents",
+          "Agents",
+          "users"
+        ],
+        [
+          "api",
+          "Agent API",
+          "code-2"
+        ]
+      ]
+    }
+  ],
+  "sprints": [
+    {
+      "id": "SP-12",
+      "project": "ui",
+      "name": "Sprint 12",
+      "goal": "Mobile navigation",
+      "period": "7–18 Dec",
+      "state": "Active"
+    },
+    {
+      "id": "SP-13",
+      "project": "ui",
+      "name": "Sprint 13",
+      "goal": "Form accessibility",
+      "period": "4–15 Jan",
+      "state": "Planned"
+    },
+    {
+      "id": "SP-07",
+      "project": "docs",
+      "name": "Sprint 7",
+      "goal": "First integration",
+      "period": "7–18 Dec",
+      "state": "Active"
+    },
+    {
+      "id": "SP-04",
+      "project": "site",
+      "name": "Sprint 4",
+      "goal": "Catalogue search",
+      "period": "4–15 Jan",
+      "state": "Planned"
+    },
+    {
+      "id": "SP-08",
+      "project": "cli",
+      "name": "Sprint 8",
+      "goal": "Deployment checks",
+      "period": "7–18 Dec",
+      "state": "Active"
+    },
+    {
+      "id": "SP-03",
+      "project": "auth",
+      "name": "Sprint 3",
+      "goal": "Session recovery",
+      "period": "7–18 Dec",
+      "state": "Active"
+    }
+  ],
+  "stories": [
+    {
+      "id": "US-124",
+      "project": "ui",
+      "title": "Navigate on a small screen",
+      "sprint": "SP-12",
+      "points": 5,
+      "goal": "As a mobile user, I want to reach any section with one hand.",
+      "criteria": "All primary actions fit at 320 px and work with a keyboard."
+    },
+    {
+      "id": "US-125",
+      "project": "ui",
+      "title": "Identify the active tab",
+      "sprint": "SP-12",
+      "points": 2,
+      "goal": "As a visitor, I need to see where I am.",
+      "criteria": "The selected tab has a text alternative and visible marker."
+    },
+    {
+      "id": "US-126",
+      "project": "ui",
+      "title": "Understand form errors",
+      "sprint": "SP-13",
+      "points": 3,
+      "goal": "As a user, I want precise error messages.",
+      "criteria": "A field error is announced and explains how to correct the input."
+    },
+    {
+      "id": "US-127",
+      "project": "ui",
+      "title": "Use a compact table",
+      "sprint": null,
+      "points": 3,
+      "goal": "As a reviewer, I want to fit more results on a laptop.",
+      "criteria": "Density preferences keep row actions accessible."
+    },
+    {
+      "id": "US-081",
+      "project": "docs",
+      "title": "Follow the quickstart",
+      "sprint": "SP-07",
+      "points": 3,
+      "goal": "As a developer, I need a reproducible first request.",
+      "criteria": "The guide includes a request and expected response."
+    },
+    {
+      "id": "US-082",
+      "project": "docs",
+      "title": "Browse the API reference",
+      "sprint": "SP-07",
+      "points": 2,
+      "goal": "As a developer, I want the reference organised by resource.",
+      "criteria": "The guide links to each endpoint."
+    },
+    {
+      "id": "US-035",
+      "project": "site",
+      "title": "Find a product by name",
+      "sprint": "SP-04",
+      "points": 5,
+      "goal": "As a shopper, I need a predictable search.",
+      "criteria": "The example catalogue returns matches by product name."
+    },
+    {
+      "id": "US-094",
+      "project": "cli",
+      "title": "Check release authorisation",
+      "sprint": "SP-08",
+      "points": 5,
+      "goal": "As a release owner, I need a verified scope.",
+      "criteria": "The release remains blocked if approval is missing."
+    },
+    {
+      "id": "US-041",
+      "project": "auth",
+      "title": "Resume a paused session",
+      "sprint": "SP-03",
+      "points": 8,
+      "goal": "As an operator, I want to know which sign-in needs attention.",
+      "criteria": "Each pause identifies the provider without leaking a secret."
+    },
+    {
+      "id": "US-042",
+      "project": "auth",
+      "title": "Review past sessions",
+      "sprint": null,
+      "points": 3,
+      "goal": "As an operator, I want a redacted history.",
+      "criteria": "Session summaries contain no login details."
+    }
+  ]
+}

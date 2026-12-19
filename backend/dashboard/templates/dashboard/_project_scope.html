@@ -1,0 +1,12 @@
+<form class="dc-scope-form" method="get" action="{{ request.path }}" data-dc-filter>
+  <div class="dc-filter-field dc-context-select">
+    <label for="project-scope">Project scope</label>
+    <select id="project-scope" name="project">
+      <option value="">All projects</option>
+      {% for project in projects %}
+        <option value="{{ project.id }}" {% if selected_project == project.id %}selected{% endif %}>{{ project.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <button type="submit" class="dc-button">Apply</button>
+</form>

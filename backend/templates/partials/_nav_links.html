@@ -1,10 +1,16 @@
-<!-- A single source for both the mobile and desktop navigation destinations. -->
-<a class="dc-nav-link" href="{% url 'dashboard:home' %}"
-   {% if request.resolver_match.view_name == 'dashboard:home' %}aria-current="page"{% endif %}>Overview</a>
-<a class="dc-nav-link" href="{% url 'dashboard:tasks' %}"
-   {% if request.resolver_match.view_name == 'dashboard:tasks' %}aria-current="page"{% endif %}>Tasks (demo)</a>
-<a class="dc-nav-link" href="{% url 'dashboard:agents' %}"
-   {% if request.resolver_match.view_name == 'dashboard:agents' %}aria-current="page"{% endif %}>Agents (demo)</a>
-<a class="dc-nav-link" href="{% url 'repositories:list' %}"
-   {% if request.resolver_match.namespace == 'repositories' %}aria-current="page"{% endif %}>Repositories</a>
-<a class="dc-nav-link dc-nav-admin" href="{% url 'admin:index' %}">Django Admin <span aria-hidden="true">↗</span></a>
+{% with here=request.resolver_match.url_name %}
+<a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:home' %}{% if selected_project %}?project={{ selected_project|urlencode }}{% endif %}"
+ {% if here == 'home' %}aria-current="page"{% endif %}>Cockpit</a>
+{% if not primary %}
+  {% for group in module_groups %}
+    <span class="dc-nav-heading">{{ group.label }}</span>
+    {% for key, label, glyph in group.items %}{% include 'partials/_module.html' with tile=False %}{% endfor %}
+  {% endfor %}
+  <span class="dc-nav-heading">Workspace</span>
+{% endif %}
+<a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:activity' %}{% if selected_project %}?project={{ selected_project|urlencode }}{% endif %}"
+ {% if here == 'activity' %}aria-current="page"{% endif %}>Activity</a>
+<a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:governance' %}{% if selected_project %}?project={{ selected_project|urlencode }}{% endif %}"
+ {% if here == 'governance' %}aria-current="page"{% endif %}>Security &amp; limits</a>
+{% if not primary %}<a class="dc-nav-link" href="{% url 'admin:index' %}">Django Admin ↗</a>{% endif %}
+{% endwith %}

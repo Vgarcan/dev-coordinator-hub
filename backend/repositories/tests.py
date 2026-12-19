@@ -120,6 +120,11 @@ class RepositoryListTests(TestCase):
         self.assertNotContains(response, 'No repositories registered yet.')
         self.assertContains(response, 'Clear filters')
 
+    def test_ajax_does_not_bypass_staff_authorisation(self):
+        response = self.client.get(self.url, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/admin/login/", response["Location"])
+
     def test_filters_do_not_bypass_staff_authorisation(self):
         """Filtering cannot make the view accessible to an ordinary member."""
         self.client.force_login(self.member)

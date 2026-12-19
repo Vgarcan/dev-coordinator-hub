@@ -1,0 +1,7 @@
+{% extends 'base.html' %}
+{% block title %}Activity — Dev Coordination Hub{% endblock %}
+{% block content %}
+<header class="dc-page-head"><div><h1>Activity</h1><p>Follow illustrative handoffs and decisions across work items.</p></div>{% include 'dashboard/_project_scope.html' %}</header>
+<div class="dc-notice"><strong>Example activity.</strong> This is not a live audit trail.</div>
+<section class="dc-panel">{% for event in events %}{% include 'dashboard/_event.html' %}{% empty %}<p class="dc-empty-state">No activity in this scope.</p>{% endfor %}</section>
+{% endblock %}

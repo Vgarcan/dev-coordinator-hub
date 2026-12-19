@@ -10,11 +10,12 @@ class DashboardHomeTests(SimpleTestCase):
     def test_home_page_renders_without_a_database(self):
         response = self.client.get(reverse('dashboard:home'))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Django foundation ready')
+        self.assertContains(response, 'Project cockpit')
         self.assertContains(response, 'Not connected to agents')
         self.assertTemplateUsed(response, 'dashboard/home.html')
         self.assertTemplateUsed(response, 'base.html')
-        self.assertTemplateUsed(response, 'partials/_feature_tile.html')
+        self.assertTemplateUsed(response, 'dashboard/_task_card.html')
+        self.assertTemplateUsed(response, 'partials/_module.html')
         self.assertTemplateUsed(response, 'partials/_site_header.html')
         self.assertTemplateUsed(response, 'partials/_nav_links.html')
         self.assertContains(response, 'class="dc-desktop-nav"')
@@ -44,7 +45,7 @@ class DashboardTaskDemoTests(SimpleTestCase):
         self.assertContains(response, 'Simulation only')
         self.assertContains(response, 'No agents are connected')
         self.assertContains(response, 'DEMO-001')
-        self.assertEqual(len(response.context['tasks']), 6)
+        self.assertEqual(len(response.context['tasks']), 11)
 
     def test_status_filter_is_read_only(self):
         response = self.client.get(reverse('dashboard:tasks'), {'status': 'review'})
@@ -55,7 +56,7 @@ class DashboardTaskDemoTests(SimpleTestCase):
     def test_unknown_status_does_not_change_results(self):
         response = self.client.get(reverse('dashboard:tasks'), {'status': 'untrusted'})
         self.assertFalse(response.context['is_filtered'])
-        self.assertEqual(len(response.context['tasks']), 6)
+        self.assertEqual(len(response.context['tasks']), 11)
 
     def test_no_mock_records_for_a_valid_status(self):
         response = self.client.get(reverse('dashboard:tasks'), {'status': 'running'})
@@ -155,3 +156,62 @@ class DashboardAgentGalleryTests(SimpleTestCase):
     def test_overview_links_to_gallery(self):
         response = self.client.get(reverse('dashboard:home'))
         self.assertContains(response, reverse('dashboard:agents'))
+
+class WorkspaceContextTests(SimpleTestCase):
+    """Scoped examples and relationships remain server-rendered without JS."""
+
+    def test_project_scope_filters_overview(self):
+        response = self.client.get(reverse('dashboard:home'), {'project': 'ui'})
+        self.assertEqual([item['id'] for item in response.context['tasks']], ['DEMO-003', 'DEMO-007', 'DEMO-008', 'DEMO-010', 'DEMO-011'])
+        self.assertEqual(len(response.context['threads']), 1)
+        self.assertContains(response, 'Navigation review requested')
+
+    def test_attention_filter_and_search(self):
+        response = self.client.get(reverse('dashboard:tasks'), {'status': 'attention', 'q': 'Codex'})
+        self.assertEqual([item['id'] for item in response.context['tasks']], ['DEMO-005'])
+
+    def test_conversation_links_to_work_item(self):
+        response = self.client.get(reverse('dashboard:conversations'), {'task': 'DEMO-003', 'project': 'ui'})
+        self.assertContains(response, 'Review test evidence')
+        self.assertNotContains(response, 'Missing authorisation')
+        self.assertContains(response, '/tasks/?q=DEMO-003')
+        self.assertContains(response, 'Read-only preview')
+        self.assertNotContains(response, 'method="post"')
+
+    def test_activity_never_claims_live_telemetry(self):
+        response = self.client.get(reverse('dashboard:activity'))
+        self.assertContains(response, 'not a live audit trail')
+        self.assertEqual(response.status_code, 200)
+
+    def test_governance_reports_unverified_quota(self):
+        response = self.client.get(reverse('dashboard:governance'))
+        self.assertContains(response, 'Actual quota is unknown')
+
+    def test_ajax_get_renders_same_server_template(self):
+        response = self.client.get(reverse('dashboard:tasks'), HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertTemplateUsed(response, 'base.html')
+        self.assertContains(response, 'id="main-content"')
+
+    def test_project_to_story_to_sprint_and_work(self):
+        project = {'project': 'ui'}
+        response = self.client.get(reverse('dashboard:home'), project)
+        self.assertContains(response, 'class="dc-tile"', count=9)
+        self.assertContains(response, '/stories/?project=ui')
+        response = self.client.get(reverse('dashboard:stories'), {**project, 'story': 'US-124'})
+        self.assertEqual(len(response.context['stories']), 1)
+        self.assertContains(response, 'Acceptance criteria')
+        self.assertContains(response, 'sprint=SP-12')
+        response = self.client.get(reverse('dashboard:sprints'), {**project, 'sprint': 'SP-12'})
+        self.assertEqual(response.context['sprints'][0]['completed'], 1)
+        self.assertContains(response, '1/2 stories complete')
+        response = self.client.get(reverse('dashboard:tasks'), {
+            **project, 'story': 'US-124', 'mode': 'board',
+        })
+        self.assertEqual([t['id'] for t in response.context['tasks']], ['DEMO-003', 'DEMO-011'])
+        self.assertContains(response, 'class="dc-board-column"', count=4)
+
+    def test_backlog_and_cross_project_sprint(self):
+        response = self.client.get(reverse('dashboard:stories'), {'project': 'ui', 'sprint': 'backlog'})
+        self.assertEqual([s['id'] for s in response.context['stories']], ['US-127'])
+        response = self.client.get(reverse('dashboard:stories'), {'project': 'ui', 'sprint': 'SP-07'})
+        self.assertContains(response, 'No stories match this scope.')

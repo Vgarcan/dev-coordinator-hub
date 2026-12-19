@@ -2,7 +2,7 @@
 
 An auditable, human-supervised development coordinator: plan work in ChatGPT, exchange authorised tasks through **private GitHub**, and run bounded Codex CLI / Claude Code jobs on a headless Linux server.
 
-**Current status: documentation, public UI prototype and local Django foundation with a staff-only repository inventory.** No agent runtime, private control channel or operational coordinator is deployed.
+**Current status: public DevOps cockpit and local Django application with staff-only inventory and an optional agent messaging API.** No agent runtime, private control channel or operational coordinator is deployed.
 
 > **Public-repository boundary:** this repository and its GitHub Pages demo are public. They must never be used for real agent instructions, confidential repo information, credentials, live audit logs, execution authorisations or operational payloads.
 
@@ -19,7 +19,9 @@ An auditable, human-supervised development coordinator: plan work in ChatGPT, ex
 
 [Dev Coordination Hub — GitHub Pages](https://vgarcan.github.io/dev-coordinator-hub/)
 
-The page is a **simulated, mobile-first mock-up** with fictional repositories, agents, task statuses and usage numbers. It makes no external write requests and does not execute work.
+The **read-only cockpit** groups nine modules under Planning, Delivery and Coordination. Select [Design System](https://vgarcan.github.io/dev-coordinator-hub/#overview?project=ui) to follow a user story through its sprint, work items and discussion. The public demo uses fictional data only.
+
+The optional [Agent API](docs/AGENT_API.md) runs separately in local Django. It supports scoped context reads and persistent test messages, with no worker execution. It is disabled by default.
 
 ## Start with the documentation
 
@@ -33,7 +35,7 @@ The page is a **simulated, mobile-first mock-up** with fictional repositories, a
 - [ChatGPT–agent collaboration](docs/CHATGPT_AGENT_COLLABORATION.md) — how ChatGPT plans, recommends, delegates and supervises.
 - [Model selection and budget policy](docs/MODEL_SELECTION_POLICY.md) — verified model choice, reasoning depth and efficiency.
 - [Django backend setup](backend/README.md) — local development, Django Admin and a staff-only repository inventory.
-- [Frontend templates and theme](docs/FRONTEND.md) — shared Django partials and Glassmorphism Pro styling.
+- [Frontend workspace](docs/FRONTEND.md) — responsive navigation, shared Django partials, AJAX, detail dialogs and Glassmorphism Pro integration.
 - [Decision register](docs/DECISIONS.md) and [risk register](docs/RISKS.md).
 - [Security](docs/SECURITY.md).
 - [Codex project instructions](AGENTS.md) and [Claude Code project instructions](CLAUDE.md) — small agent briefs; they do **not** replace enforced runtime security.
@@ -56,13 +58,11 @@ The future *private control repository* is a separate, access-controlled resourc
 ## Local preview
 
 ```bash
-python3 -m http.server 8000
+python3 -m http.server 8000 --bind 127.0.0.1
 ```
 
-Open http://localhost:8000/ from this repository root. The demo references the original Glassmorphism Pro styling hosted in the [Bootstrap theme collection](https://github.com/Vgarcan/botstrap-css-styles).
+Open http://127.0.0.1:8000/ from this repository root. For the local backend, follow [Django setup](backend/README.md).
 
 ## Design system
 
-The public demo uses [Glassmorphism Pro](https://vgarcan.github.io/botstrap-css-styles/?theme=glassmorphism-pro), with the external original CSS/optional theme runtime and app-specific presentation. The theme repository remains independent; do not silently copy or relicense its files.
-
-**Documentation status:** foundation draft for review; no automatic authorisation is implied by merging a documentation PR.
+The two renderers share local styles, icons, dialogs and theme preferences. Django retains the original [Glassmorphism Pro](https://vgarcan.github.io/botstrap-css-styles/?theme=glassmorphism-pro) integration. Pages works independently of third-party stylesheets. See [frontend architecture and tests](docs/FRONTEND.md).

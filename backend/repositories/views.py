@@ -31,6 +31,7 @@ def repository_list(request):
         'repositories/list.html',
         {
             'repositories': repositories,
+            'view_label': 'Repositories',
             'search': search,
             'selected_status': status,
             'status_choices': Repository.TrackingStatus.choices,
