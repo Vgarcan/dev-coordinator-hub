@@ -152,7 +152,7 @@
       }
       ctx.closePath();
       ctx.lineWidth = level % 5 ? .65 : .95;
-      ctx.strokeStyle = level % 5 ? 'rgba(163,201,173,.32)' : 'rgba(226,202,151,.52)';
+      ctx.strokeStyle = level % 5 ? 'rgba(153,184,232,.26)' : 'rgba(198,218,250,.39)';
       ctx.stroke();
     }
   }
