@@ -42,6 +42,8 @@
     // Avoid duplicate IDs while the original record remains in the DOM.
     clone.querySelectorAll('[id]').forEach(node => node.removeAttribute('id'));
     dialog.querySelector('#dc-dialog-body').replaceChildren(clone);
+    // Initialisers should bind to the new copy, never the hidden record.
+    clone.dispatchEvent(new Event('dc:detail',{bubbles:true}));
     dialog.showModal();
     dialog.querySelector('[data-dc-close]').focus();
   });

@@ -76,8 +76,12 @@ def check_feed(page):
     expect(posts.first).to_contain_text('DEMO-004')
     for width in (1280, 390):
         page.set_viewport_size({'width': width, 'height': 844})
-        if '/dev-coordinator-hub/' in page.url:
-            capture(page, width)
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), width
+        if width == 1280:
+            page.locator('.dc-topbar [data-start-guide]').click()
+            expect(page.locator('.dc-instructions h2')).to_have_text('Elige un proyecto')
+            page.locator('.dc-exit').click()
+            expect(page.locator('.dc-tour')).to_be_hidden()
     main.locator('.dc-chips').get_by_text('Attention').click()
     expect(posts).to_have_count(4)
     main.locator('.dc-refine summary').click()
@@ -110,8 +114,6 @@ def check_feed(page):
     for step in range(1, 11):
         expect(tour.locator('.dc-instructions header span')).to_have_text(f'{step} de 10')
         expect(tour.locator('.dc-spot')).to_be_in_viewport(ratio=.95)
-        if step in (1, 7, 9) and '/dev-coordinator-hub/' in page.url:
-            capture(page, step)
         if step == 9:
             tour.get_by_text('Ver ejemplo').click()
             expect(tour.locator('[data-practice] section').first).to_be_visible()
@@ -131,13 +133,6 @@ def check_feed(page):
     page.locator('.dc-bottom-nav a').first.click()
     expect(page.locator('.dc-tile')).to_have_count(9)
     print('Feed and guide passed')
-
-
-def capture(page, width):
-    import base64
-    preview = base64.b64encode(page.screenshot(type='jpeg', quality=60)).decode()
-    for offset in range(0, len(preview), 2000):
-        print(f'PREVIEW-{width}-' + preview[offset:offset+2000], flush=True)
 
 
 def check(page, url, django):
@@ -203,6 +198,11 @@ def check(page, url, django):
     dialog.get_by_text('Related conversations').click()
     expect(summaries).to_have_count(1)
     expect(summaries.first).to_contain_text('Review test evidence')
+    summaries.first.click()
+    dialog.locator('textarea').fill('Example from Threads')
+    dialog.get_by_role('button', name='Preview').click()
+    expect(dialog.locator('[data-practice] section')).to_contain_text('Example from Threads')
+    page.keyboard.press('Escape')
     page.go_back()
     expect(page.locator('.dc-board-column')).to_have_count(4)
     page.keyboard.press('Control+k')

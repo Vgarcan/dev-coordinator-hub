@@ -227,4 +227,4 @@ class WorkspaceContextTests(SimpleTestCase):
         filtered = self.client.get(reverse('dashboard:tasks'), {'project': 'ui', 'status': 'attention'})
         self.assertContains(filtered, 'class="dc-post dc-panel"', count=1)
         self.assertContains(filtered, '3 messages')
-        self.assertNotContains(filtered, 'No immutable approval')
+        self.assertNotContains(filtered, 'no immutable approval')

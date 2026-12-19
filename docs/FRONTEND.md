@@ -31,7 +31,7 @@ Search by title, work ID, story ID, repository or agent. Quick filters change th
 
 Press **Guía** in the desktop header or mobile bottom bar for the ten-step Spanish walkthrough. Tap the highlighted area or Siguiente to advance. Anterior goes back. Escape, the close button and Terminar return to the previous workspace. The native dialog uses isolated, inert copies of the real Design System examples and leaves the underlying page in place. The guide needs JavaScript. Django keeps its GET forms, links and native details available without it.
 
-**Practice a reply** offers a local, unsent preview inside an expanded Work discussion. The field is outside all forms. The preview uses plain text, has no network or browser storage path and disappears when its view is replaced. Use only fictional text. The guide uses a prewritten sample. Neither feature accesses the private message API.
+**Practice a reply** offers a local, unsent preview inside an expanded Work discussion or a Threads dialog. The field is outside all forms. The preview uses plain text, has no network or browser storage path and disappears when its view is replaced. Use only fictional text. The guide uses a prewritten sample. Neither feature accesses the private message API.
 
 ## Rendering and navigation
 
@@ -39,7 +39,7 @@ Press **Guía** in the desktop header or mobile bottom bar for the ten-step Span
 - Django uses `backend/templates/base.html`, shared partials and app templates. The server renders GET routes, filters, details and links even with JavaScript disabled. Bootstrap and the upstream Glassmorphism Pro stylesheet load before the local styles. No upstream theme files are copied.
 - `navigation.js` uses Fetch on allowlisted same-origin GET destinations. It cancels stale requests, imports the new main content, updates project links and active navigation, supports browser history and follows authentication redirects as ordinary full-page loads.
 - Pages uses `index.html` and `demo.js` with relative local assets. A single GET loads the JSON catalogue. Hash routes preserve project scope and filters under the GitHub Pages repository prefix, including on refresh. Serve over HTTP for local preview.
-- Both use `app.css`, the SVGs in `icons.js` the Work and tour styles in `feed.css`, the opt-in guide in `guide.js` and the shared `workspace.js` behaviour for dialogs, keyboard control, search, the decorative contour drawing and local theme preference.
+- Both use `app.css`, the SVGs in `icons.js`, the Work and tour styles in `feed.css`, the opt-in guide in `guide.js` and the shared `workspace.js` behaviour for dialogs, keyboard control, search, the decorative contour drawing and local theme preference.
 
 ## Responsive behaviour
 

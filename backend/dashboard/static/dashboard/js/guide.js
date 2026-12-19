@@ -20,6 +20,15 @@
     });
   }
   document.addEventListener('dc:render',()=>practice(document));
+  document.addEventListener('dc:detail',event=>{
+    // Threads opened directly offer the same local exercise as feed posts.
+    const last=[...event.target.querySelectorAll('.dc-message')].at(-1);
+    if(!last) return;
+    const box=document.createElement('div');
+    box.dataset.practice='';
+    last.after(box);
+    practice(event.target);
+  });
   practice(document);
 
   function dismissFilters(target, escape=false) {
@@ -57,7 +66,7 @@
   }
 
   const steps=[
-    ['home','.dc-banner','Elige un proyecto','Pulsa All projects y selecciona el proyecto que quieras consultar. En esta guía ya hemos elegido Design System.'],
+    ['home','.dc-banner','Elige un proyecto','En All projects puedes elegir tu proyecto. Vamos a practicar con Design System. Pulsa la zona resaltada o Siguiente para avanzar.'],
     ['home','.dc-plan','De la historia al sprint','En User stories encontrarás qué se pide y cómo comprobarlo. Abre una historia y pulsa View sprint para ver su avance. Las que aún no tienen sprint están en Backlog.'],
     ['home','.dc-deliver .dc-tile','Abre Work items','Aquí tienes las tareas del proyecto. En el móvil también puedes entrar con Work, en la barra inferior. Vamos a abrirlo.'],
     ['work','.dc-find','Encuentra una tarea','Escribe un título, un agente o un código como DEMO-003 y pulsa la lupa. En Filters puedes cambiar el proyecto o elegir un estado.'],

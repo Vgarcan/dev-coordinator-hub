@@ -101,7 +101,7 @@ body:has(.dc-tour[open]) { overflow:hidden; }
 .dc-tour[open] { display:grid; grid-template-rows:minmax(0,1fr) auto; }
 .dc-tour::backdrop { background:#102322; }
 .dc-stage { overflow:hidden; }
-.dc-stage .dc-main { padding:35vh 0; }
+.dc-stage .dc-main { padding:min(90px,10vh) 0 35vh; }
 .dc-spot { position:absolute; padding:0; background:transparent; border:3px solid #eac78e; box-shadow:0 0 0 100vmax #0f2525b8; border-radius:15px; cursor:pointer; }
 .dc-spot:focus-visible { outline-color:white; }
 .dc-instructions { position:relative; z-index:1; width:min(520px,calc(100% - 24px)); margin:0 auto max(14px,env(safe-area-inset-bottom)); max-height:55dvh; overflow:auto; border-radius:18px; padding:22px; box-shadow:0 10px 52px #031c1e38; background:var(--dc-surface); border:1px solid var(--dc-line); }

@@ -40,11 +40,15 @@
     </nav>
     <p class="dc-assist" role="status">Showing {{ tasks|length }} of {{ total_tasks }} fictional tasks. Simulation only. No agents are connected.</p>
     {% if mode == 'board' %}
-<div class="dc-board">
-    {% for title, items in board_columns %}
-    <section class="dc-board-column"><h2>{{ title }} <span class="dc-tag">{{ items|length }}</span></h2>{% for task in items %}{% include 'dashboard/_task_card.html' %}{% empty %}<div class="dc-empty-state"><p>No examples</p></div>{% endfor %}</section>
-    {% endfor %}
-</div>
+      <div class="dc-board">
+        {% for title, items in board_columns %}
+          <section class="dc-board-column">
+            <h2>{{ title }} <span class="dc-tag">{{ items|length }}</span></h2>
+            {% for task in items %}{% include 'dashboard/_task_card.html' %}
+            {% empty %}<div class="dc-empty-state"><p>No examples</p></div>{% endfor %}
+          </section>
+        {% endfor %}
+      </div>
     {% else %}
       <section class="dc-feed" aria-label="Work feed">
         {% for task in tasks %}{% include 'dashboard/_post.html' %}
