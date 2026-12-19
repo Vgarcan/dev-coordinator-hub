@@ -159,6 +159,7 @@
   }
   document.addEventListener('click',async event=>{
     if(!event.target.closest('[data-start-guide]') || tour.open) return;
+    controller?.abort();
     title.textContent='Preparando la guía…';
     copy.textContent='';
     instructions.querySelector('header span').textContent='';
@@ -179,6 +180,7 @@
   spot.addEventListener('click',advance);
   tour.querySelector('.dc-exit').addEventListener('click',()=>tour.close());
   tour.addEventListener('close',()=>{
+    if(tour.open) return;
     controller.abort();
     target=pages=null;
     scene.replaceChildren();

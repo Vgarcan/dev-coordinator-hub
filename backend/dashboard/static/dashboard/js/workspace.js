@@ -53,7 +53,13 @@
       const rect = dialog.getBoundingClientRect();
       if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
     }});
-    dialog.addEventListener('close', () => { dialog.querySelector('#dc-dialog-body').replaceChildren(); if (opener?.isConnected && !document.activeElement.closest('main')) opener.focus(); });
+    dialog.addEventListener('close', () => {
+      // A queued close from the previous record may arrive after Ctrl+K
+      // has already reopened this shared dialog with a different body.
+      if (dialog.open) return;
+      dialog.querySelector('#dc-dialog-body').replaceChildren();
+      if (opener?.isConnected && !document.activeElement.closest('main')) opener.focus();
+    });
   }
   // Use the scope-aware URLs already emitted by each renderer. A search never
   // sends a query to a third party or opens a staff page automatically.
