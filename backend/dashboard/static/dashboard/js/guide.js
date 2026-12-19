@@ -59,10 +59,31 @@
       const response=await fetch(url,{signal,redirect:'error',cache:'no-store',credentials:'same-origin'});
       if(!response.ok) throw new Error('Sample unavailable');
       const page=new DOMParser().parseFromString(await response.text(),'text/html');
-      return page.querySelector('#main-content').innerHTML;
+      return page.querySelector('#main-content');
     }
     const [home,work]=await Promise.all([sample(links[0]),sample(links[1])]);
     return {home,work};
+  }
+
+  // Build a presentation-only tree. Allow no URLs, event handlers, active
+  // embeds, inline styles or form destinations from either renderer.
+  function visualCopy(sample) {
+    const source=typeof sample==='string'
+      ? new DOMParser().parseFromString(sample,'text/html').body : sample;
+    const tags=new Set(('div header footer article section nav aside h1 h2 h3 p a span strong b i small time '+
+      'canvas form label select option input button details summary dl dt dd br').split(' '));
+    const attributes=['class','data-item','data-glyph','data-practice','type','placeholder','selected','aria-current'];
+    function copy(node) {
+      if(node.nodeType===Node.TEXT_NODE) return document.createTextNode(node.data);
+      if(!tags.has(node.localName)) return document.createDocumentFragment();
+      const result=document.createElement(node.localName);
+      for(const key of attributes) {
+        if(node.hasAttribute(key)) result.setAttribute(key,node.getAttribute(key));
+      }
+      for(const child of node.childNodes) result.append(copy(child));
+      return result;
+    }
+    return Array.from(source.childNodes,copy);
   }
 
   const steps=[
@@ -82,14 +103,15 @@
   tour.lang='es';
   tour.setAttribute('aria-labelledby','dc-tour-title');
   tour.setAttribute('aria-describedby','dc-tour-copy');
-  tour.innerHTML='<div class="dc-stage" inert><div class="dc-main"></div></div>'+
-    '<button type="button" class="dc-spot" aria-label="Continuar con el elemento destacado" hidden></button>'+
-    '<section class="dc-instructions"><header><b>Guía interactiva</b><span></span>'+
-    '<button type="button" class="dc-exit" aria-label="Cerrar guía">×</button></header>'+
-    '<progress value="1" max="'+steps.length+'" aria-label="Progreso"></progress>'+
-    '<div aria-live="polite"><h2 id="dc-tour-title" tabindex="-1"></h2><p id="dc-tour-copy"></p></div>'+
-    '<footer><button class="dc-button dc-prev" type="button">Anterior</button>'+
-    '<button class="dc-button dc-button-primary dc-next" type="button">Siguiente →</button></footer></section>';
+  tour.innerHTML=`<div class="dc-stage" inert><div class="dc-main"></div></div>
+    <button type="button" class="dc-spot" aria-label="Continuar con el elemento destacado" hidden></button>
+    <section class="dc-instructions"><header><b>Guía interactiva</b><span></span>
+    <button type="button" class="dc-exit" aria-label="Cerrar guía">×</button></header>
+    <progress value="1" aria-label="Progreso"></progress>
+    <div aria-live="polite"><h2 id="dc-tour-title" tabindex="-1"></h2><p id="dc-tour-copy"></p></div>
+    <footer><button class="dc-button dc-prev" type="button">Anterior</button>
+    <button class="dc-button dc-button-primary dc-next" type="button">Siguiente →</button></footer></section>`;
+  tour.querySelector('progress').max=steps.length;
   document.body.append(tour);
   const stage=tour.querySelector('.dc-stage'), scene=stage.firstElementChild;
   const spot=tour.querySelector('.dc-spot'), instructions=tour.querySelector('.dc-instructions');
@@ -113,11 +135,8 @@
     index=step;
     const [view,selector,heading,text]=steps[index];
     if(scene.dataset.view!==view) {
-      scene.innerHTML=pages[view];
+      scene.replaceChildren(...visualCopy(pages[view]));
       scene.dataset.view=view;
-      // The guide is an inert, temporary view. Keep IDs unique.
-      scene.querySelectorAll('[id]').forEach(el=>el.removeAttribute('id'));
-      scene.querySelectorAll('label[for]').forEach(el=>el.removeAttribute('for'));
       document.dispatchEvent(new Event('dc:render'));
     }
     const thread=scene.querySelector('[data-item="DEMO-003"] .dc-discussion');
@@ -165,7 +184,9 @@
     instructions.querySelector('header span').textContent='';
     instructions.querySelector('footer').hidden=true;
     controller=new AbortController();
-    const {signal}=controller;
+    const request=controller;
+    const {signal}=request;
+    const timeout=setTimeout(()=>request.abort('timeout'),10000);
     tour.showModal();
     try {
       const result=await samples(signal);
@@ -173,7 +194,12 @@
       if(!result.home || !result.work) { unavailable(); return; }
       pages=result;
       show(0);
-    } catch(error) { if(!signal.aborted) unavailable(); }
+    } catch(error) {
+      if(tour.open && request===controller && (!signal.aborted || signal.reason==='timeout')) {
+        console.warn('Guide sample unavailable',signal.aborted?'timeout':error.name);
+        unavailable();
+      }
+    } finally { clearTimeout(timeout); }
   });
   prev.addEventListener('click',()=>show(index-1));
   next.addEventListener('click',advance);

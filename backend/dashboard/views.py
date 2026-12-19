@@ -53,8 +53,11 @@ def task_list(request):
     query = request.GET.get('q', '').strip()[:100]
     project = _project(request)
     story = request.GET.get('story', '')[:40]
+    # Native form submission can keep a hidden story from the previous project.
+    if project and story in STORIES and STORIES[story]['project'] != project:
+        story = ''
     candidates = scoped('tasks', project)
-    threads = {t['task']: t for t in scoped('threads', project)}
+    threads = {t['task']: t for t in scoped('threads', project) if t['messages']}
     # Surface the most recent discussions first. Never read private API messages.
     feed = sorted(candidates, key=lambda t: threads[t['id']]['messages'][-1]['time']
                   if t['id'] in threads else '', reverse=True)

@@ -10,7 +10,7 @@ const data = JSON.parse(fs.readFileSync(path.join(dir,'data/workspace.json'),'ut
 const code = fs.readFileSync(path.join(dir,'js/demo.js'),'utf8');
 
 async function harness(hash='', fixture=data, fail=false) {
-  const main={innerHTML:'',focus(){}}, nav={innerHTML:''}, label={textContent:''}, status={hidden:true};
+  const main={innerHTML:'',focus(){}}, nav={innerHTML:'',querySelectorAll(){return [];}}, label={textContent:''}, status={hidden:true};
   const handlers={};
   const location={hash};
   const document={
@@ -91,4 +91,11 @@ test('Work surfaces conversations, with quick filters and a scoped board',async(
   assert.match(html,/#board\?project=ui&amp;status=attention/);
   assert.match(html,/data-practice/);
   assert.doesNotMatch(html,/data-item="DEMO-004"/);
+});
+test('an empty example thread leaves the work item visible',async()=>{
+  const fixture=structuredClone(data);
+  fixture.threads[0].messages=[];
+  const app=await harness('#tasks?project=ui&story=US-124',fixture);
+  assert.match(app.main.innerHTML,/data-item="DEMO-003"/);
+  assert.doesNotMatch(app.main.innerHTML,/class="dc-discussion"/);
 });

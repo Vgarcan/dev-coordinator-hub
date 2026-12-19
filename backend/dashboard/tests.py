@@ -228,3 +228,16 @@ class WorkspaceContextTests(SimpleTestCase):
         self.assertContains(filtered, 'class="dc-post dc-panel"', count=1)
         self.assertContains(filtered, '3 messages')
         self.assertNotContains(filtered, 'no immutable approval')
+
+    def test_switch_project_with_story_and_an_empty_thread(self):
+        from unittest.mock import patch
+        from .catalogue import DATA
+
+        empty = {**DATA['threads'][2], 'messages': []}
+        with patch.dict(DATA, {'threads': [empty]}):
+            response = self.client.get(reverse('dashboard:tasks'), {
+                'project': 'docs', 'story': 'US-124',
+            })
+        self.assertEqual(response.context['selected_story'], '')
+        self.assertContains(response, 'class="dc-post dc-panel"', count=2)
+        self.assertNotContains(response, 'class="dc-discussion"')

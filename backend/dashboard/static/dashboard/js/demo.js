@@ -37,11 +37,11 @@
       task:(p.get('task') || '').slice(0,40), story:(p.get('story') || '').slice(0,40),
       sprint:(p.get('sprint') || '').slice(0,40), mode:p.get('mode') === 'board' ? 'board' : 'list'};
   }
-  function navItem(key, shortLabel) {
+  function navItem(key) {
     const [label, glyph] = views[key];
-    const active = state.view === key || (state.view === 'board' && key === 'tasks' && shortLabel);
+    const active = state.view === key;
     return '<a class="dc-nav-link" data-dc-nav href="'+e(href(key))+'"'+(active?' aria-current="page"':'')+'>'+
-      icon(glyph)+e(shortLabel || label)+'</a>';
+      icon(glyph)+e(label)+'</a>';
   }
   function nav() {
     const primary = ['overview','activity','governance'].map(key => navItem(key)).join('');
@@ -50,9 +50,13 @@
       '<span class="dc-nav-heading">'+e(group.label)+'</span>'+group.items.map(([key])=>navItem(key)).join('')
     ).join('') + '<span class="dc-nav-heading">Workspace</span>'+navItem('activity')+navItem('governance');
     document.querySelector('[data-demo-nav]').innerHTML = menu;
-    document.querySelector('[data-demo-quick-nav]').innerHTML =
-      navItem('overview','Cockpit')+navItem('tasks','Work')+navItem('conversations','Threads')+navItem('agents','Agents')+
-      '<button type="button" data-start-guide class="dc-guide-start" lang="es" aria-label="Guía interactiva"><i data-glyph="guide"></i>Guía</button>';
+    const quick=document.querySelector('[data-demo-quick-nav]');
+    for(const anchor of quick.querySelectorAll('a[data-view]')) {
+      const key=anchor.dataset.view;
+      anchor.href=href(key);
+      if(state.view===key || (state.view==='board' && key==='tasks')) anchor.setAttribute('aria-current','page');
+      else anchor.removeAttribute('aria-current');
+    }
     document.querySelector('.dc-brand').href = href('overview');
   }
   const link = (url, label, cls='') => '<a class="'+cls+'" href="'+e(url)+'">'+e(label)+'</a>';
@@ -183,7 +187,7 @@
     const name=projectName(task.project);
     const initials=name.split(' ').map(word=>word[0]).join('').slice(0,2);
     let conversation='';
-    if(thread) {
+    if(thread?.messages.length) {
       const last=thread.messages.at(-1), count=thread.messages.length;
       conversation='<details class="dc-discussion"><summary><span class="dc-last"><b>'+e(last.actor)+'</b> '+
         e(last.text)+' <time>'+e(last.time)+'</time></span><span class="dc-post-action">'+icon('chat')+count+
@@ -210,7 +214,7 @@
     const layout=(key,label,glyph)=>'<a class="dc-button" href="'+e(href(key,args))+'"'+
       (view===key?' aria-current="page"':'')+'>'+icon(glyph)+e(label)+'</a>';
     const heading='<div class="dc-crumb">'+link(href('overview'),'← Cockpit')+' / '+e(projectName(state.project))+
-      '<span class="dc-demo-label">Demo</span></div>';
+      '<span class="dc-demo-label">Demo · Fictional data</span></div>';
     const header='<header class="dc-work-head"><h1>Work items</h1><nav class="dc-switch" aria-label="Work layout">'+
       layout('tasks','Feed','list')+layout('board','Board','kanban')+'</nav></header>';
     const options=(values,selected)=>values.map(([value,label])=>'<option value="'+e(value)+'"'+
@@ -325,6 +329,7 @@
         for (const [key,label,glyph] of group.items) views[key]=[label,glyph];
       }
       render();
+      document.querySelectorAll('[data-start-guide]').forEach(button=>{button.disabled=false;});
     } catch(error) {
       data=null;
       console.error(error);

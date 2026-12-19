@@ -100,6 +100,7 @@ def check_feed(page):
     expect(preview.locator('b')).to_have_count(0)
     assert len(page.requests()) == before
     saved = page.url
+    offset = page.evaluate('window.scrollY')
     tour = page.locator('.dc-tour')
     start = page.locator('.dc-bottom-nav [data-start-guide]')
     start.click()
@@ -121,6 +122,7 @@ def check_feed(page):
     expect(tour).to_be_hidden()
     expect(field).to_have_value('<b>Local example</b>')
     assert saved == page.url
+    assert abs(page.evaluate('window.scrollY') - offset) < 2
     main.locator('.dc-chips').get_by_text('All', exact=True).click()
     expect(posts).to_have_count(5)
     main.locator('#task-query').fill('DEMO-011')
