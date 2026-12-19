@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% block title %}Story evidence — {{ story.id }}{% endblock %}
+{% block content %}
+<header class="dc-page-head"><div><h1>Story evidence</h1><p>{{ story.id }} · {{ story.title }}</p></div></header>
+<a href="{% url 'dashboard:stories' %}?project={{ story.project }}&amp;story={{ story.id }}">← Open story</a>
+{% if perms.dashboard.add_evidence %}
+<form class="dc-panel dc-panel-inner dc-evidence-form" method="post" enctype="multipart/form-data">
+  {% csrf_token %}<input type="hidden" name="evidence_id" value="{{ key }}">
+  <label>Screenshot · PNG or JPEG, up to 4 MiB<input type="file" name="image" accept="image/png,image/jpeg" required></label>
+  <label>What does it show?<input type="text" name="caption" maxlength="240" required></label>
+  <button class="dc-button dc-button-primary" type="submit">Attach to {{ story.id }}</button>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+</form>{% endif %}
+<div class="dc-evidence-grid">{% for item in items %}
+<figure><a target="_blank" rel="noopener" href="{% url 'dashboard:staff-evidence-image' story.project item.id %}"><img loading="lazy" src="{% url 'dashboard:staff-evidence-image' story.project item.id %}" alt="{{ item.caption }}"></a>
+<figcaption><strong>{{ item.caption }}</strong><small>{{ item.actor }} · {{ item.created|date:"Y-m-d H:i T" }}</small>
+{% if item.reply %}<small>{{ item.reply.thread }} · Reply #{{ item.reply_id }}</small><q>{{ item.reply.text|truncatechars:200 }}</q>{% endif %}</figcaption></figure>
+{% empty %}<p class="dc-empty-state">No screenshots attached to this story.</p>{% endfor %}</div>
+{% endblock %}

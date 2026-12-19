@@ -38,7 +38,7 @@
       sprint:(p.get('sprint') || '').slice(0,40), mode:p.get('mode') === 'board' ? 'board' : 'list'};
   }
   function navItem(key) {
-    const [label, glyph] = views[key];
+    const [label, glyph] = views[key] || [key, 'layers'];
     const active = state.view === key;
     return '<a class="dc-nav-link" data-dc-nav href="'+e(href(key))+'"'+(active?' aria-current="page"':'')+'>'+
       icon(glyph)+e(label)+'</a>';
@@ -98,9 +98,16 @@
     return record('list',task.title,task.id+' · '+projectName(task.project),tag(task.status_label,task.status),
       taskDetail(task));
   }
+  function gallery(items=[]) {
+    const allowed=new Set(['work-390.jpg','work-1280.jpg']);
+    return '<div class="dc-evidence-grid">'+items.filter(item=>allowed.has(item.file)).map(item=>{
+      const url='backend/dashboard/static/dashboard/evidence/'+item.file;
+      return '<figure><a href="'+url+'" target="_blank" rel="noopener"><img loading="lazy" src="'+url+'" alt="'+e(item.caption)+'"></a><figcaption>'+e(item.caption)+'</figcaption></figure>';
+    }).join('')+'</div>';
+  }
   function messageList(thread) {
     return thread.messages.map(m=>'<div class="dc-message"><header><strong>'+e(m.actor)+
-      ' <small>'+e(m.role)+'</small></strong><time>'+e(m.time)+'</time></header><p>'+e(m.text)+'</p></div>').join('');
+      ' <small>'+e(m.role)+'</small></strong><time>'+e(m.time)+'</time></header><p>'+e(m.text)+'</p>'+gallery(m.evidence)+'</div>').join('');
   }
   function threadCard(thread) {
     const messages=messageList(thread);
@@ -166,6 +173,7 @@
       list(rows,s=>record('book',s.title,s.id+' · '+projectName(s.project)+' · '+s.points+' pts · '+(s.sprint||'Backlog'),
         tag(complete(s)?'Done':s.sprint?'Planned':'Backlog',complete(s)?'done':''),
         '<p>'+e(s.goal)+'</p><div><h3>Acceptance criteria</h3><p>'+e(s.criteria)+'</p></div>'+
+        '<section><h3>Screenshot evidence</h3>'+gallery(s.evidence)+'<div data-evidence-draft></div></section>'+
         button(href('tasks',{project:s.project,story:s.id}),'Work items ('+forStory(s).length+')',true)+
         (s.sprint?button(href('sprints',{project:s.project,sprint:s.sprint}),'View sprint · '+s.sprint):'<p>Backlog · No sprint assigned</p>')),
       'No stories match this scope.')+'</section>';
@@ -185,11 +193,15 @@
       const finished=stories.filter(complete).length;
       const status=attention?'Needs attention':stories.length && finished===stories.length?'Complete':sprint.state;
       const start=days(first,sprint.start)+1, length=days(sprint.start,sprint.end)+1;
-      return '<a class="dc-period" href="'+e(href('stories',{project:sprint.project,sprint:sprint.id}))+'">'+
+      const issues=items.filter(needsReview).map(task=>'<div class="dc-trace-item">'+
+        link(href('tasks',{project:task.project,q:task.id}),task.id+' · '+task.title)+
+        tag(task.status_label,task.status)+'<p>'+e(task.next_step)+'</p></div>').join('');
+      return '<article class="dc-schedule-row"><a class="dc-period" href="'+e(href('stories',{project:sprint.project,sprint:sprint.id}))+'">'+
         '<strong>'+e(projectName(sprint.project)+' · '+sprint.name)+'</strong><span>'+e(sprint.goal)+'</span>'+
         '<small>'+e(sprint.start+' → '+sprint.end)+' · '+finished+'/'+stories.length+' stories complete</small>'+
         '<span class="dc-track" aria-hidden="true" style="--days:'+columns+'"><i style="grid-column:'+start+' / span '+length+'"></i></span>'+
-        '<small>'+e(status)+(attention?' · '+attention+' work items to check':'')+'</small></a>';
+        '<small>'+e(status)+(attention?' · '+attention+' work item'+(attention===1?'':'s')+' to check':'')+'</small><small>View sprint stories →</small></a>'+
+        (issues?'<details class="dc-trace"><summary>Inspect '+attention+' flagged work item'+(attention===1?'':'s')+'</summary>'+issues+'</details>':'')+'</article>';
     }).join('');
     return head('Timeline')+'<div class="dc-axis"><b>'+e(first)+'</b><b>'+e(last)+'</b></div>'+
       '<section class="dc-panel">'+rows+'</section><p class="dc-footnote">'+
@@ -294,7 +306,8 @@
     return head('Agent API')+notice('Private Django integration · GitHub Pages cannot connect to your agents.')+
       '<section class="dc-panel dc-panel-inner dc-api"><h2>Read project context</h2><code>GET /api/v1/projects/'+
       e(state.project||'ui')+'/</code><p>Use context:read to discover sample stories, sprints, work items and thread IDs.</p>'+
-      '<h2>Exchange messages</h2><code>GET / POST /api/v1/projects/{project}/threads/{thread}/messages/</code>'+
+      '<h2>Exchange messages and screenshots</h2><code>GET / POST /api/v1/projects/{project}/threads/{thread}/messages/</code>'+
+      '<p>Attach PNG or JPEG evidence to a story or your own reply using evidence:write. Read images using evidence:read.</p>'+
       '<p>Read and write grants are separate. Each message has a unique ID. Messages cannot trigger agent execution.</p>'+
       link('https://github.com/Vgarcan/dev-coordinator-hub/blob/main/docs/AGENT_API.md','Integration guide ↗')+'</section>';
   }
@@ -314,7 +327,10 @@
     state=readState();
     nav();
     document.querySelector('#dc-detail-dialog').close();
-    main.innerHTML=renderers[state.view]();
+    const renderer=renderers[state.view];
+    const markup=typeof renderer==='function' ? renderer() :
+      head(views[state.view][0])+notice('A workspace update is available. Reload this page to open this module.');
+    window.DCHContent.replace(main,markup);
     document.title=views[state.view][0]+' · Dev Coordination Hub';
     document.dispatchEvent(new Event('dc:render'));
     window.scrollTo(0,0);
@@ -347,7 +363,7 @@
   async function load() {
     loading.hidden=false;
     try {
-      const response=await fetch('backend/dashboard/static/dashboard/data/workspace.json',{cache:'no-store'});
+      const response=await fetch('backend/dashboard/static/dashboard/data/workspace.json?v=8eaf627c9683',{cache:'no-store'});
       if(!response.ok) throw new Error('Could not fetch examples');
       data=await response.json();
       for (const group of data.modules) {

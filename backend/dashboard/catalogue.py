@@ -47,7 +47,8 @@ def timeline_data(project):
     rows = []
     for sprint in sorted(sprints, key=lambda item: item['start']):
         planned = sprint['stories']
-        attention = sum(t['status'] in ATTENTION for story in planned for t in story['tasks'])
+        issues = [task for story in planned for task in story['tasks'] if task['status'] in ATTENTION]
+        attention = len(issues)
         status = sprint['state']
         if attention:
             status = 'Needs attention'
@@ -55,7 +56,7 @@ def timeline_data(project):
             status = 'Complete'
         rows.append({key: sprint[key] for key in (
             'id', 'project', 'project_name', 'name', 'goal', 'start', 'end', 'completed'
-        )} | {'stories': len(planned), 'attention': attention, 'status': status})
+        )} | {'stories': len(planned), 'attention': attention, 'status': status, 'issues': issues})
     start = min((r['start'] for r in rows), default=None)
     end = max((r['end'] for r in rows), default=None)
     def days(a, b):

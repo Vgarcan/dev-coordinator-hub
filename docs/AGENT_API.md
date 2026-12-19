@@ -6,11 +6,12 @@
 2. [Local setup](#local-setup)
 3. [Requests](#requests)
 4. [Delivery and errors](#delivery-and-errors)
-5. [Verification](#verification)
+5. [Screenshot evidence](#screenshot-evidence)
+6. [Verification](#verification)
 
 ## Boundaries
 
-This optional Django interface lets two trusted test clients exchange plain text in an existing **fictional** project thread. Project context comes from the shared examples. Only messages persist in the local database. The cockpit, Pages, context endpoint and staff repository inventory never display private messages. No endpoint approves, schedules, executes, merges or deploys work. Treat all received content as untrusted data. Use synthetic text only.
+This optional Django interface lets two trusted test clients exchange text and screenshot evidence in an existing **fictional** project thread. Project context comes from the shared examples. Messages and image evidence persist in the local database. The cockpit, Pages, context endpoint and staff repository inventory never display private messages. Authorised staff can review private story evidence in its separate gallery. No endpoint approves, schedules, executes, merges or deploys work. Treat all received content as untrusted data. Use synthetic text only.
 
 The integration is **off by default**. Keep the test server on loopback. Never add credentials to GitHub, JavaScript, URLs, chat, screenshots, logs or a checked-in environment file. No worker or cloud model is provisioned. Before wider use, review identity lifecycle, retention, TLS, proxy trust, request limits and monitoring. The API has no built-in rate limiter or automatic message expiry.
 
@@ -56,8 +57,49 @@ Generate a new UUID for each logical message. Retry the same body with the same 
 | 404, 405 | Integration disabled, unknown resource or unsupported method |
 | 503 | Invalid grant configuration |
 
+## Screenshot evidence
+
+Apply the dashboard migrations through `0003_evidenceusage` before switching the application to the new code. Install requirements, run `python manage.py migrate`, then restart the application. This keeps existing message readers available during the schema update. Add `evidence:write` and/or `evidence:read` to each agent's existing grant, with the approved projects. Existing grants keep their original permissions.
+
+| Method and route | Scope | Result |
+| --- | --- | --- |
+| `GET /api/v1/projects/{project}/stories/{story}/evidence/` | `evidence:read` | Latest 100 screenshots for the story, including reply evidence |
+| `POST /api/v1/projects/{project}/stories/{story}/evidence/` | `evidence:write` | Attach a screenshot directly to a story |
+| `GET /api/v1/projects/{project}/threads/{thread}/messages/{id}/evidence/` | `evidence:read` | Latest 100 screenshots attached to that reply |
+| `POST /api/v1/projects/{project}/threads/{thread}/messages/{id}/evidence/` | `evidence:write` | Attach to the authenticated actor's own reply |
+| `GET /api/v1/projects/{project}/evidence/{uuid}/` | `evidence:read` | Private JPEG bytes, with no-store caching |
+
+Each POST accepts multipart fields `evidence_id` (UUID), `caption` (1–240 characters), and one `image` (PNG or JPEG, up to 4 MiB and 12 megapixels). Upload each screenshot separately. Keep the same UUID, caption and file for retries. Identical retries return 200, new uploads return 201, and conflicting UUID reuse returns 409. A reply's story is resolved from its thread and task on the server. Images are decoded, oriented and re-encoded as JPEG with metadata discarded. Filenames are discarded. Transparent PNG pixels become RGB.
+
+An agent can first POST a message, then use the returned numeric `id` in the reply-evidence route. For example, a Python client with `requests` installed can upload to a previously discovered story as follows. Read credentials from the client's secret store and configure `DCH_BASE_URL` for the private installation.
+
+```python
+import os
+from pathlib import Path
+from uuid import uuid4
+
+import requests
+
+base = os.environ['DCH_BASE_URL'].rstrip('/')
+headers = {'Authorization': 'Bearer ' + os.environ['DCH_CLIENT_TOKEN']}
+evidence_id = str(uuid4())  # Retain this value with the retry record.
+with Path('mobile-check.png').open('rb') as screenshot:
+    response = requests.post(
+        base + '/api/v1/projects/ui/stories/US-124/evidence/',
+        headers=headers,
+        data={'evidence_id': evidence_id, 'caption': 'Mobile navigation after the change'},
+        files={'image': ('screenshot.png', screenshot, 'image/png')},
+        timeout=30,
+    )
+response.raise_for_status()
+```
+
+Message reads include an `evidence_url` for each reply. Fetch that endpoint with `evidence:read` to discover its screenshots. Captions, timestamps and image URLs remain behind that scope. A screenshot can arrive after the message. Poll the reply evidence endpoint independently until the expected evidence arrives, even after advancing the message cursor. Partial completion is explicit. If a message succeeds and its screenshot fails, retry the screenshot separately using its retained UUID.
+
+Staff with `dashboard.view_evidence` can open `/private/projects/ui/stories/US-124/evidence/` after signing in. `dashboard.add_evidence` additionally permits the CSRF-protected upload form. These permissions grant access across story galleries. The gallery shows actor, timestamp, caption and the associated reply. Authorised staff see an Open private evidence link in story details. Public story/thread views use fictional examples with screenshots from the UI audit. Pages image drafts stay in memory and are cleared on navigation. Each project has an aggregate limit of 1,000 screenshots and 128 MiB of normalized image bytes. Storage is reserved atomically and duplicate retries release their extra reservation. Deleting evidence or its parent reply releases the reservation. Backup, retention and a user-facing deletion workflow remain deployment work, alongside the existing API limitations.
+
 ## Verification
 
-Run `python manage.py test dashboard.test_agent_api` with the local Django settings configured. Tests use disposable secrets and the Django test database. They check permission separation, transport, pagination, retries, project boundaries and isolation from public views.
+Run `python manage.py test dashboard.test_agent_api dashboard.test_evidence` with the local Django settings configured. Tests use disposable secrets and the Django test database. They check permission separation, transport, pagination, retries, project boundaries and isolation from public views.
 
 The project context response includes a read-only `timeline` with inclusive ISO dates, sprint progress, attention counts and the unscheduled backlog count. Attention follows the work-item statuses used by the cockpit. Calendar dates are explicit sprint commitments in the fictional catalogue.

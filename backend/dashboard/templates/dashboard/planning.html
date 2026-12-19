@@ -26,6 +26,8 @@
   {% for story in stories %}
   <details class="dc-record"><summary><i class="dc-record-icon" data-glyph="book"></i><span class="dc-record-copy"><strong>{{ story.title }}</strong><small>{{ story.id }} · {{ story.project_name }} · {{ story.points }} pts · {{ story.sprint|default:"Backlog" }}</small></span><span class="dc-tag">{% if story.done %}Done{% elif story.sprint %}Planned{% else %}Backlog{% endif %}</span></summary>
     <article class="dc-record-detail"><p>{{ story.goal }}</p><div><h3>Acceptance criteria</h3><p>{{ story.criteria }}</p></div>
+      <section><h3>Screenshot evidence</h3>{% include 'dashboard/_evidence_gallery.html' with evidence=story.evidence %}<div data-evidence-draft></div>
+      {% if request.user.is_staff and perms.dashboard.view_evidence %}<a class="dc-button" href="{% url 'dashboard:staff-evidence' story.project story.id %}">Open private evidence</a>{% endif %}</section>
       <a class="dc-button dc-button-primary" href="{% url 'dashboard:tasks' %}?project={{ story.project }}&amp;story={{ story.id }}">Work items ({{ story.tasks|length }})</a>
       {% if story.sprint %}<a class="dc-button" href="{% url 'dashboard:sprints' %}?project={{ story.project }}&amp;sprint={{ story.sprint }}">View sprint · {{ story.sprint }}</a>{% else %}<p>Backlog · No sprint assigned</p>{% endif %}
     </article>

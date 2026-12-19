@@ -8,6 +8,7 @@ from uuid import UUID
 
 from django.core.exceptions import RequestDataTooBig
 from django.http import JsonResponse
+from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods
@@ -98,7 +99,10 @@ def messages(request, project, thread):
         page = rows.filter(pk__gt=int(cursor)).order_by('pk').values(
             'id', 'message_id', 'actor', 'created', 'text',
         )[:100]
-        return JsonResponse({'messages': list(page)})
+        page = list(page)
+        for row in page:
+            row['evidence_url'] = reverse('dashboard:reply-evidence', args=[project, thread, row['id']])
+        return JsonResponse({'messages': page})
     if request.content_type != 'application/json':
         return _error('Expected JSON', 415)
     try:

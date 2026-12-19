@@ -20,7 +20,7 @@ async function harness(hash='', fixture=data, fail=false) {
       '#demo-retry':{addEventListener(){}}}[selector];},
     querySelectorAll(){return [nav];}, addEventListener(){}, dispatchEvent(){}, title:''
   };
-  const context={document,Event,location,URLSearchParams,FormData,window:{scrollTo(){},addEventListener(k,v){handlers[k]=v;}},
+  const context={document,Event,location,URLSearchParams,FormData,window:{DCHContent:{replace(target,markup){target.innerHTML=markup;}},scrollTo(){},addEventListener(k,v){handlers[k]=v;}},
     fetch:async()=>({ok:!fail,json:async()=>fixture})};
   vm.createContext(context);vm.runInContext(code,context);
   await new Promise(resolve=>setImmediate(resolve));
@@ -98,4 +98,24 @@ test('an empty example thread leaves the work item visible',async()=>{
   const app=await harness('#tasks?project=ui&story=US-124',fixture);
   assert.match(app.main.innerHTML,/data-item="DEMO-003"/);
   assert.doesNotMatch(app.main.innerHTML,/class="dc-discussion"/);
+});
+
+test('new catalogue module with an older renderer gives a recovery message',async()=>{
+  const fixture=structuredClone(data);
+  fixture.modules[0].items.push(['future','Future module','calendar']);
+  const app=await harness('#future',fixture);
+  assert.match(app.main.innerHTML,/Reload this page/);
+  app.change('#timeline?project=ui');
+  assert.match(app.main.innerHTML,/Inspect 1 flagged work item/);
+  assert.match(app.main.innerHTML,/#tasks\?project=ui&amp;q=DEMO-003/);
+});
+test('evidence uses approved local raster files and escapes captions',async()=>{
+  const fixture=structuredClone(data);
+  fixture.stories.find(s=>s.id==='US-124').evidence.push(
+    {file:'https://invalid.example/image.svg',caption:'External'},
+    {file:'work-390.jpg',caption:'<script>unsafe</script>'});
+  const app=await harness('#stories?project=ui&story=US-124',fixture);
+  assert.match(app.main.innerHTML,/evidence\/work-390.jpg/);
+  assert.match(app.main.innerHTML,/&lt;script&gt;unsafe/);
+  assert.doesNotMatch(app.main.innerHTML,/invalid.example|<script>/);
 });
