@@ -90,7 +90,7 @@ class WorkspaceSourceTests(unittest.TestCase):
         self.assertIn("dashboard/js/workspace.js", html)
         self.assertIn("dashboard/js/demo.js", html)
         self.assertIn("Public demo", html)
-        self.assertIn("fetch('backend/dashboard/static/dashboard/data/workspace.json'", source(STATIC / "js/demo.js"))
+        self.assertIn("fetch('backend/dashboard/static/dashboard/data/workspace.json?v=", source(STATIC / "js/demo.js"))
 
 
 if __name__ == "__main__":

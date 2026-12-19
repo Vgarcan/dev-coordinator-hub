@@ -263,3 +263,32 @@ body:has(.dc-dialog[open]) { overflow:hidden; }
 .dc-period small { color:var(--dc-muted); }
 .dc-track { display:grid; grid-template-columns:repeat(var(--days),minmax(0,1fr)); background:var(--dc-raised); border-radius:4px; margin:4px 0; }
 .dc-track i { background:var(--dc-accent); height:8px; border-radius:4px; }
+
+/* Trace the warning to the specific task, keeping the sprint link separate. */
+.dc-schedule-row + .dc-schedule-row { border-top:1px solid var(--dc-line); }
+.dc-schedule-row .dc-period { border-bottom:0; }
+.dc-trace { padding:0 20px 12px; }
+.dc-trace > summary { min-height:44px; padding:10px 0; cursor:pointer; font-weight:600; color:var(--dc-warn); }
+.dc-trace-item { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:4px 12px; padding:10px 0; border-top:1px solid var(--dc-line); }
+.dc-trace-item a { display:flex; align-items:center; min-height:44px; font-weight:600; overflow-wrap:anywhere; }
+.dc-trace-item a:hover { text-decoration:underline; }
+.dc-trace-item p { grid-column:1/-1; color:var(--dc-muted); }
+.dc-evidence-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)); gap:12px; }
+.dc-evidence-grid:empty { display:none; }
+.dc-evidence-grid figure { margin:0; min-width:0; background:var(--dc-raised); border:1px solid var(--dc-line); border-radius:10px; overflow:hidden; }
+.dc-evidence-grid figure > a { display:block; }
+.dc-evidence-grid img { display:block; width:100%; height:150px; object-fit:contain; background:var(--dc-hover); }
+.dc-evidence-grid a:focus-visible { outline-offset:-3px; }
+.dc-evidence-grid figcaption { display:grid; gap:5px; padding:10px; overflow-wrap:anywhere; color:var(--dc-muted); font-size:12px; }
+.dc-evidence-grid .dc-button { margin:0 10px 10px; font-size:12px; }
+.dc-evidence-form,[data-evidence-draft],[data-evidence-picker] { display:grid; gap:10px; min-width:0; }
+.dc-evidence-form { margin:18px 0; }
+.dc-evidence-form label,[data-evidence-draft] label,[data-evidence-picker] label { display:grid; gap:6px; font-weight:600; }
+.dc-evidence-form input,[data-evidence-draft] input,[data-evidence-picker] input { width:100%; min-width:0; }
+[data-practice] > [data-evidence-picker] { display:grid; align-items:stretch; }
+[data-evidence-draft] small,[data-evidence-picker] small { color:var(--dc-muted); font-weight:400; }
+@media(max-width:520px) {
+  .dc-trace { padding:0 16px 12px; }
+  .dc-trace-item { grid-template-columns:minmax(0,1fr); }
+  .dc-trace-item .dc-tag { justify-self:start; }
+}

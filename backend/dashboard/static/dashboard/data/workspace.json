@@ -63,7 +63,7 @@
       "repository": "example/ui-lab",
       "status": "review",
       "agent": "Not connected",
-      "next_step": "Human review in a future workflow",
+      "next_step": "Confirm viewport and keyboard checks against US-124 acceptance criteria and the attached screenshots.",
       "project": "ui",
       "status_label": "Review",
       "story": "US-124"
@@ -263,7 +263,17 @@
           "actor": "Codex CLI",
           "role": "Worker · fictional",
           "text": "Focus order is covered. We still need the 320 px layout check.",
-          "time": "09:24"
+          "time": "09:24",
+          "evidence": [
+            {
+              "file": "work-390.jpg",
+              "caption": "Archived Work layout · 390 px · sample screenshot from a previous CI run"
+            },
+            {
+              "file": "work-1280.jpg",
+              "caption": "Archived Work layout · 1280 px · sample screenshot from a previous CI run"
+            }
+          ]
         },
         {
           "actor": "Owner",
@@ -483,7 +493,17 @@
       "sprint": "SP-12",
       "points": 5,
       "goal": "As a mobile user, I want to reach any section with one hand.",
-      "criteria": "All primary actions fit at 320 px and work with a keyboard."
+      "criteria": "All primary actions fit at 320 px and work with a keyboard.",
+      "evidence": [
+        {
+          "file": "work-390.jpg",
+          "caption": "Archived Work layout · 390 px · sample screenshot from a previous CI run"
+        },
+        {
+          "file": "work-1280.jpg",
+          "caption": "Archived Work layout · 1280 px · sample screenshot from a previous CI run"
+        }
+      ]
     },
     {
       "id": "US-125",

@@ -5,15 +5,18 @@
     container.querySelectorAll('[data-practice]:empty').forEach(box => {
       box.innerHTML = '<label>Practice a reply<textarea rows="2" autocomplete="off" spellcheck="false" '+
         'maxlength="500" placeholder="Try an example reply…"></textarea></label>'+
-        '<div><small>Demo only · Never sent or saved</small><button type="button" class="dc-button" disabled>Preview</button></div>'+
-        '<section hidden class="dc-message" role="status"><strong>You · Unsent preview</strong><p></p></section>';
+        '<div data-evidence-picker></div><div><small>Demo only · Never sent or saved</small><button type="button" class="dc-button" disabled>Preview</button></div>'+
+        '<section hidden class="dc-message" role="status"><strong>You · Unsent preview</strong><p></p><div data-preview-images></div></section>';
       const field=box.querySelector('textarea'), preview=box.querySelector('section'), button=box.querySelector('button');
-      field.addEventListener('input',()=>{
-        button.disabled=!field.value.trim();
+      const update=()=>{
+        button.disabled=!field.value.trim() && !draft.hasImages();
         preview.hidden=true;
-      });
+      };
+      const draft=window.DCEvidence.mount(box.querySelector('[data-evidence-picker]'),update);
+      field.addEventListener('input',update);
       button.addEventListener('click',()=>{
         preview.querySelector('p').textContent=field.value.trim();
+        draft.copyTo(preview.querySelector('[data-preview-images]'));
         preview.hidden=false;
         preview.scrollIntoView({block:'nearest'});
       });
@@ -95,7 +98,7 @@
     ['work','[data-item="DEMO-003"] .dc-record > summary','Lee la tarea','Pulsa el título para consultar el repositorio y el siguiente paso. El enlace US-124 debajo de la tarea te lleva a su historia.'],
     ['work','[data-item="DEMO-003"] .dc-discussion summary','Abre los mensajes','Debajo de la tarea ves el último comentario. Pulsa 3 messages para desplegar el hilo sin salir de Work.'],
     ['work','[data-item="DEMO-003"] .dc-message','Sigue la conversación','Cada mensaje indica quién interviene, a qué hora y con qué rol. En Open in Threads puedes seguir el hilo y volver a la tarea. Son ejemplos ficticios.'],
-    ['work','[data-item="DEMO-003"] [data-practice]','Practica una respuesta','En Work, escribe en Practice a reply y pulsa Preview. Prueba ahora con el ejemplo. Solo verás una vista previa local. Nada se envía ni se guarda.'],
+    ['work','[data-item="DEMO-003"] [data-practice]','Practica una respuesta','En Work, escribe en Practice a reply y pulsa Preview. Add screenshots permite adjuntar capturas a la vista previa. Solo verás una vista previa local. Nada se envía ni se guarda.'],
     ['home','.dc-team','Vuelve cuando quieras','Threads reúne los hilos. Agents explica los roles y Agent API describe la conexión privada de Django. La demo no ejecuta agentes. Al terminar volverás a tu pantalla inicial.']
   ];
   const tour=document.createElement('dialog');

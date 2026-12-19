@@ -2,12 +2,18 @@
 
 from django.urls import path
 
-from . import agent_api, views
+from . import agent_api, evidence, views
 
 
 app_name = 'dashboard'
 
 urlpatterns = [
+    path('api/v1/projects/<slug:project>/stories/<slug:story>/evidence/', evidence.collection, name='story-evidence'),
+    path('api/v1/projects/<slug:project>/threads/<slug:thread>/messages/<int:reply_id>/evidence/',
+         evidence.collection, name='reply-evidence'),
+    path('api/v1/projects/<slug:project>/evidence/<uuid:key>/', evidence.image, name='evidence-image'),
+    path('private/projects/<slug:project>/stories/<slug:story>/evidence/', evidence.staff_gallery, name='staff-evidence'),
+    path('private/projects/<slug:project>/evidence/<uuid:key>/', evidence.staff_image, name='staff-evidence-image'),
     path('api/v1/projects/<slug:project>/', agent_api.context, name='agent-context'),
     path('api/v1/projects/<slug:project>/threads/<slug:thread>/messages/',
          agent_api.messages, name='agent-messages'),

@@ -69,3 +69,10 @@ python backend/scripts/check_browser.py
 ```
 
 The Workspace checks workflow runs these commands on pull requests and main. Browser checks use loopback servers for the Pages project prefix and Django. They exercise navigation, responsive overflow, dialogs, theme, project changes, inline discussions, unsent previews, guide completion and exit, history, search and the anonymous staff redirect with third-party CSS blocked. These checks cover Chrome emulation. Physical-device, assistive-technology and other browser validation remain separate.
+
+
+## Timeline and screenshot evidence
+
+Local JS, CSS and catalogue references include content digests to avoid mixing releases in browser caches. Run `python backend/scripts/version_assets.py --write` after asset changes. CI checks that references match the committed content. An unknown module from a newer catalogue displays reload guidance.
+
+Timeline derives warning counts from work statuses. Inspect flagged work items opens the affected tasks and shows their next steps. Story and thread details display image galleries. Add screenshots offers a bounded local preview with removal controls. Authenticated Django installations persist private evidence through the API and staff story gallery described in [Agent API](AGENT_API.md). The functional audit and browser checks cover both renderers.

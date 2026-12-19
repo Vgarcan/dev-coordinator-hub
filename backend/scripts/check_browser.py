@@ -20,6 +20,8 @@ from urllib.request import urlopen
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
+EVIDENCE = ROOT / 'backend/browser-evidence'
+EVIDENCE.mkdir(exist_ok=True)
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
@@ -137,6 +139,49 @@ def check_feed(page):
     print('Feed and guide passed')
 
 
+def check_trace_and_images(page, django):
+    """Follow the warning to a reply and test local-only image drafts."""
+    row = page.locator('.dc-schedule-row').first
+    row.locator('.dc-trace > summary').click()
+    expect(row.locator('.dc-trace-item')).to_contain_text('DEMO-003')
+    expect(row.locator('.dc-trace-item')).to_contain_text('Confirm viewport')
+    page.screenshot(path=str(EVIDENCE / ('django-timeline.png' if django else 'pages-timeline.png')), full_page=True)
+    row.locator('.dc-trace-item a').click()
+    post = page.locator('.dc-post')
+    expect(post).to_have_count(1)
+    post.locator('.dc-discussion summary').click()
+    expect(post.locator('.dc-message .dc-evidence-grid img')).to_have_count(2)
+    page.wait_for_function("[...document.querySelectorAll('.dc-discussion-body > .dc-message img')].every(img=>img.complete && img.naturalWidth>0)")
+    picker = post.locator('[data-evidence-picker]')
+    picker.locator('input').set_input_files(ROOT / 'backend/dashboard/static/dashboard/evidence/work-390.jpg')
+    expect(picker.locator('img')).to_have_count(1)
+    post.locator('textarea').fill('Screenshot checked in the local preview.')
+    before = len(page.requests())
+    post.get_by_role('button', name='Preview', exact=True).click()
+    expect(post.locator('[data-preview-images] img')).to_have_count(1)
+    assert len(page.requests()) == before, 'Local preview issued a request'
+    picker.get_by_role('button', name='Remove image 1').click()
+    expect(picker.locator('img')).to_have_count(0)
+    picker.locator('input').set_input_files({'name': 'fake.png', 'mimeType': 'image/png', 'buffer': b'not an image'})
+    expect(picker.locator('[role=status]')).to_contain_text('Choose PNG or JPEG')
+    post.locator('.dc-story-link').click()
+    page.locator('.dc-record > summary').click()
+    dialog = page.locator('#dc-detail-dialog')
+    expect(dialog.locator('.dc-evidence-grid img')).to_have_count(2)
+    draft = dialog.locator('[data-evidence-draft]')
+    draft.locator('input').set_input_files(ROOT / 'backend/dashboard/static/dashboard/evidence/work-1280.jpg')
+    expect(draft.locator('img')).to_have_count(1)
+    for width in (320, 390, 768, 1024, 1440):
+        page.set_viewport_size({'width': width, 'height': 844})
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), width
+        assert dialog.evaluate('(el)=>el.scrollWidth<=el.clientWidth'), width
+    page.set_viewport_size({'width': 390, 'height': 844})
+    page.screenshot(path=str(EVIDENCE / ('django-story.png' if django else 'pages-story.png')))
+    page.keyboard.press('Escape')
+    page.locator('.dc-bottom-nav a').first.click()
+    print('Traceability and image previews passed for', 'Django' if django else 'Pages')
+
+
 def check(page, url, django):
     # The shared local CSS must work with external stylesheets unavailable.
     errors, requests = [], []
@@ -156,6 +201,8 @@ def check(page, url, django):
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), width
         if width == 390:
             expect(tiles.last).to_be_in_viewport(ratio=1)
+        if width in (390,1440):
+            page.screenshot(path=str(EVIDENCE / f"{'django' if django else 'pages'}-cockpit-{width}.png"), full_page=True)
     # Visit every public module on a narrow viewport before the linked journey.
     for name in ('Timeline', 'User stories', 'Sprints', 'Work items', 'Board',
                  'Threads', 'Agents', 'Agent API'):
@@ -179,7 +226,7 @@ def check(page, url, django):
     tiles.filter(has_text='Timeline').click()
     expect(page.locator('.dc-period')).to_have_count(2)
     expect(page.locator('.dc-period').first).to_contain_text('Needs attention')
-    page.locator('.dc-bottom-nav a').first.click()
+    check_trace_and_images(page, django)
     expect(page.locator('.dc-banner #project-scope')).to_have_value('ui')
     tiles.filter(has_text='User stories').click()
     summaries = page.locator('.dc-record > summary')
@@ -241,7 +288,7 @@ if __name__ == '__main__':
     with servers() as urls, sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel='chrome')
         for index, address in enumerate(urls):
-            tab = browser.new_page()
+            tab = browser.new_page(has_touch=True, is_mobile=True, device_scale_factor=2)
             check(tab, address, django=bool(index))
             tab.close()
         # The Django fallback keeps planning navigable with JS turned off.

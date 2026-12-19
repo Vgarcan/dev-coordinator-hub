@@ -6,12 +6,19 @@
 <div class="dc-axis"><b>{{ schedule.start }}</b><b>{{ schedule.end }}</b></div>
 <section class="dc-panel">
   {% for row in schedule.sprints %}
-  <a class="dc-period" href="{% url 'dashboard:stories' %}?project={{ row.project }}&amp;sprint={{ row.id }}">
+  <article class="dc-schedule-row"><a class="dc-period" href="{% url 'dashboard:stories' %}?project={{ row.project }}&amp;sprint={{ row.id }}">
     <strong>{{ row.project_name }} · {{ row.name }}</strong><span>{{ row.goal }}</span>
     <small>{{ row.start }} → {{ row.end }} · {{ row.completed }}/{{ row.stories }} stories complete</small>
     <span class="dc-track" aria-hidden="true" style="--days:{{ schedule.days }}"><i style="grid-column:{{ row.column }} / span {{ row.duration }}"></i></span>
     <small>{{ row.status }}{% if row.attention %} · {{ row.attention }} work items to check{% endif %}</small>
+    <small>View sprint stories →</small>
   </a>
+  {% if row.issues %}<details class="dc-trace"><summary>Inspect {{ row.attention }} flagged work item{{ row.attention|pluralize }}</summary>
+    {% for task in row.issues %}<div class="dc-trace-item">
+      <a href="{% url 'dashboard:tasks' %}?project={{ task.project }}&amp;q={{ task.id }}">{{ task.id }} · {{ task.title }}</a>
+      <span class="dc-tag dc-state-{{ task.status }}">{{ task.status_label }}</span><p>{{ task.next_step }}</p>
+    </div>{% endfor %}
+  </details>{% endif %}</article>
   {% endfor %}
 </section>
 {% else %}<p>No scheduled sprints.</p>{% endif %}

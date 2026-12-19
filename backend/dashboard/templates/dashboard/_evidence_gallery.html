@@ -1,0 +1,5 @@
+{% load static %}
+<div class="dc-evidence-grid">{% for item in evidence %}
+{% if item.file == 'work-390.jpg' or item.file == 'work-1280.jpg' %}
+<figure><a target="_blank" rel="noopener" href="{% static 'dashboard/evidence/' %}{{ item.file }}"><img loading="lazy" src="{% static 'dashboard/evidence/' %}{{ item.file }}" alt="{{ item.caption }}"></a><figcaption>{{ item.caption }}</figcaption></figure>
+{% endif %}{% endfor %}</div>

@@ -1,3 +1,3 @@
 {% for message in thread.messages %}
-<div class="dc-message"><header><strong>{{ message.actor }} <small>{{ message.role }}</small></strong><time>{{ message.time }}</time></header><p>{{ message.text }}</p></div>
+<div class="dc-message"><header><strong>{{ message.actor }} <small>{{ message.role }}</small></strong><time>{{ message.time }}</time></header><p>{{ message.text }}</p>{% include 'dashboard/_evidence_gallery.html' with evidence=message.evidence %}</div>
 {% endfor %}
