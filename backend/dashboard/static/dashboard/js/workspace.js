@@ -57,7 +57,7 @@
   // sends a query to a third party or opens a staff page automatically.
   const trigger = document.querySelector('[data-dc-search]');
   function openSearch() {
-    if (dialog.open) return;
+    if (dialog.open || document.querySelector('.dc-tour[open]')) return;
     const links = [...document.querySelectorAll('.dc-mobile-nav [data-dc-nav]')];
     const work = links.find(link => link.textContent.trim() === 'Work items');
     if (!work) return;

@@ -108,10 +108,10 @@ def check_feed(page):
     expect(start).to_be_focused()
     start.click()
     for step in range(1, 11):
-        expect(tour.locator('header span')).to_have_text(f'{step} de 10')
+        expect(tour.locator('.dc-instructions header span')).to_have_text(f'{step} de 10')
         expect(tour.locator('.dc-spot')).to_be_in_viewport(ratio=.95)
-        if step == 7 and '/dev-coordinator-hub/' in page.url:
-            capture(page, 777)
+        if step in (1, 7, 9) and '/dev-coordinator-hub/' in page.url:
+            capture(page, step)
         if step == 9:
             tour.get_by_text('Ver ejemplo').click()
             expect(tour.locator('[data-practice] section').first).to_be_visible()

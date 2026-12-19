@@ -3,10 +3,11 @@
 ## Table of contents
 
 1. [Workspace](#workspace)
-2. [Rendering and navigation](#rendering-and-navigation)
-3. [Responsive behaviour](#responsive-behaviour)
-4. [Trust boundaries](#trust-boundaries)
-5. [Verification](#verification)
+2. [Work feed and guide](#work-feed-and-guide)
+3. [Rendering and navigation](#rendering-and-navigation)
+4. [Responsive behaviour](#responsive-behaviour)
+5. [Trust boundaries](#trust-boundaries)
+6. [Verification](#verification)
 
 ## Workspace
 
@@ -22,17 +23,27 @@ A story has one project and at most one sprint within that project. A sprint cou
 
 Try [Design System](https://vgarcan.github.io/dev-coordinator-hub/#overview?project=ui) → User stories → US-124 → View sprint → US-124 → DEMO-003 → Related conversations. Select Backlog in User stories for US-127. These are synthetic examples.
 
+## Work feed and guide
+
+Open [Work](https://vgarcan.github.io/dev-coordinator-hub/#tasks) from the mobile bar or use Work items on the cockpit. Posts with discussions appear first, ordered by the last example message time within the sample day. Tap a title to inspect details, the message count to expand a discussion, or a story code to see its acceptance criteria. Only posts with linked sample conversations offer message previews.
+
+Search by title, work ID, story ID, repository or agent. Quick filters change the status while retaining project and search. Filters opens the full status and project selectors. Switching between Feed and Board carries your filters across. Reset all clears the scope as well.
+
+Press **Guía** in the desktop header or mobile bottom bar for the ten-step Spanish walkthrough. Tap the highlighted area or Siguiente to advance. Anterior goes back. Escape, the close button and Terminar return to the previous workspace. The native dialog uses isolated, inert copies of the real Design System examples and leaves the underlying page in place. The guide needs JavaScript. Django keeps its GET forms, links and native details available without it.
+
+**Practice a reply** offers a local, unsent preview inside an expanded Work discussion. The field is outside all forms. The preview uses plain text, has no network or browser storage path and disappears when its view is replaced. Use only fictional text. The guide uses a prewritten sample. Neither feature accesses the private message API.
+
 ## Rendering and navigation
 
 - The shared catalogue in `backend/dashboard/static/dashboard/data/workspace.json` supplies examples and the three module groups. Django reads it through `dashboard/catalogue.py`. Keep every story, sprint, task and thread identifier unique in its collection.
 - Django uses `backend/templates/base.html`, shared partials and app templates. The server renders GET routes, filters, details and links even with JavaScript disabled. Bootstrap and the upstream Glassmorphism Pro stylesheet load before the local styles. No upstream theme files are copied.
 - `navigation.js` uses Fetch on allowlisted same-origin GET destinations. It cancels stale requests, imports the new main content, updates project links and active navigation, supports browser history and follows authentication redirects as ordinary full-page loads.
 - Pages uses `index.html` and `demo.js` with relative local assets. A single GET loads the JSON catalogue. Hash routes preserve project scope and filters under the GitHub Pages repository prefix, including on refresh. Serve over HTTP for local preview.
-- Both use `app.css`, the SVGs in `icons.js` and the shared `workspace.js` behaviour for dialogs, keyboard control, search, the decorative contour drawing and local theme preference.
+- Both use `app.css`, the SVGs in `icons.js` the Work and tour styles in `feed.css`, the opt-in guide in `guide.js` and the shared `workspace.js` behaviour for dialogs, keyboard control, search, the decorative contour drawing and local theme preference.
 
 ## Responsive behaviour
 
-Wide layouts show three columns of labelled buttons with contextual counts. At 860 px and below, the bottom bar provides persistent Cockpit, Work, Threads and Agents links. At 720 px and below each group occupies one row of three buttons. At 520 px and below details open as a bottom sheet. The board reflows from four columns to two and then one.
+Wide layouts show three columns of labelled buttons with contextual counts. At 860 px and below, the bottom bar provides Cockpit, Work, Threads and Agents links plus the Guía button. At 720 px and below each group occupies one row of three buttons. At 520 px and below details open as a bottom sheet. The board reflows from four columns to two and then one.
 
 The default light theme uses pine, slate and ochre accents on an off-white background. The alternate dark palette follows the same grouping. Labels identify destinations independently of icon or colour. Native dialogs support Escape and restore focus. Motion follows the reduced-motion preference.
 
@@ -55,4 +66,4 @@ python backend/scripts/verify.py --full
 python backend/scripts/check_browser.py
 ```
 
-The Workspace checks workflow runs these commands on pull requests and main. Browser checks use loopback servers for the Pages project prefix and Django. They exercise navigation, responsive overflow, dialogs, theme, project changes, history, search and the anonymous staff redirect with third-party CSS blocked. These checks cover Chrome emulation. Physical-device, assistive-technology and other browser validation remain separate.
+The Workspace checks workflow runs these commands on pull requests and main. Browser checks use loopback servers for the Pages project prefix and Django. They exercise navigation, responsive overflow, dialogs, theme, project changes, inline discussions, unsent previews, guide completion and exit, history, search and the anonymous staff redirect with third-party CSS blocked. These checks cover Chrome emulation. Physical-device, assistive-technology and other browser validation remain separate.
