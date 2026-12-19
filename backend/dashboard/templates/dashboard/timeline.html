@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% block title %}Timeline — Dev Coordination Hub{% endblock %}
+{% block content %}
+<header class="dc-page-head"><h1>Timeline</h1>{% include 'dashboard/_project_scope.html' %}</header>
+{% if schedule.sprints %}
+<div class="dc-axis"><b>{{ schedule.start }}</b><b>{{ schedule.end }}</b></div>
+<section class="dc-panel">
+  {% for row in schedule.sprints %}
+  <a class="dc-period" href="{% url 'dashboard:stories' %}?project={{ row.project }}&amp;sprint={{ row.id }}">
+    <strong>{{ row.project_name }} · {{ row.name }}</strong><span>{{ row.goal }}</span>
+    <small>{{ row.start }} → {{ row.end }} · {{ row.completed }}/{{ row.stories }} stories complete</small>
+    <span class="dc-track" aria-hidden="true" style="--days:{{ schedule.days }}"><i style="grid-column:{{ row.column }} / span {{ row.duration }}"></i></span>
+    <small>{{ row.status }}{% if row.attention %} · {{ row.attention }} work items to check{% endif %}</small>
+  </a>
+  {% endfor %}
+</section>
+{% else %}<p>No scheduled sprints.</p>{% endif %}
+<p class="dc-footnote"><a href="{% url 'dashboard:stories' %}?project={{ selected_project }}&amp;sprint=backlog">Backlog · {{ schedule.backlog }} unscheduled stories</a></p>
+{% endblock %}

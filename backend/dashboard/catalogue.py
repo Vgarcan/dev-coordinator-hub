@@ -1,5 +1,6 @@
 """Shared public demo records. This module never reads staff or runtime data."""
 import json
+from datetime import date
 from pathlib import Path
 
 DATA = json.loads(
@@ -38,3 +39,29 @@ def navigation(request):
         project = ''
     return {'projects': DATA['projects'], 'selected_project': project,
             'module_groups': DATA['modules']}
+
+
+def timeline_data(project):
+    """Derive the schedule and warning counts from each sprint's actual work."""
+    stories, sprints = planning_records(project)
+    rows = []
+    for sprint in sorted(sprints, key=lambda item: item['start']):
+        planned = sprint['stories']
+        attention = sum(t['status'] in ATTENTION for story in planned for t in story['tasks'])
+        status = sprint['state']
+        if attention:
+            status = 'Needs attention'
+        elif planned and sprint['completed'] == len(planned):
+            status = 'Complete'
+        rows.append({key: sprint[key] for key in (
+            'id', 'project', 'project_name', 'name', 'goal', 'start', 'end', 'completed'
+        )} | {'stories': len(planned), 'attention': attention, 'status': status})
+    start = min((r['start'] for r in rows), default=None)
+    end = max((r['end'] for r in rows), default=None)
+    def days(a, b):
+        return (date.fromisoformat(b) - date.fromisoformat(a)).days + 1
+    for row in rows:
+        row['column'] = days(start, row['start'])
+        row['duration'] = days(row['start'], row['end'])
+    return {'start': start, 'end': end, 'days': days(start, end) if rows else 0,
+            'sprints': rows, 'backlog': sum(not s['sprint'] for s in stories)}

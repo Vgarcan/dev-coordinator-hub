@@ -9,7 +9,7 @@
   const attention = ['review', 'blocked', 'auth_required', 'waiting_approval', 'failed'];
   const needsReview = item => attention.includes(item.status);
   const views = {
-    overview: ['Cockpit','grid'], activity: ['Activity','activity'],
+    projects: ['Projects','layers'], overview: ['Cockpit','grid'], activity: ['Activity','activity'],
     governance: ['Security & limits','shield']
   };
   let data, state;
@@ -48,7 +48,7 @@
     document.querySelector('[data-demo-primary]').innerHTML = primary;
     const menu = navItem('overview') + data.modules.map(group =>
       '<span class="dc-nav-heading">'+e(group.label)+'</span>'+group.items.map(([key])=>navItem(key)).join('')
-    ).join('') + '<span class="dc-nav-heading">Workspace</span>'+navItem('activity')+navItem('governance');
+    ).join('') + '<span class="dc-nav-heading">Workspace</span>'+navItem('projects')+navItem('activity')+navItem('governance');
     document.querySelector('[data-demo-nav]').innerHTML = menu;
     const quick=document.querySelector('[data-demo-quick-nav]');
     for(const anchor of quick.querySelectorAll('a[data-view]')) {
@@ -123,7 +123,7 @@
     const active=scoped(data.sprints).filter(s=>s.state==='Active').length;
     const threads=scoped(data.threads).length;
     const captions = {
-      projects:data.projects.length+' projects', stories:scoped(data.stories).length+' in scope',
+      timeline:'Sprint schedule', stories:scoped(data.stories).length+' in scope',
       sprints:active+' active', tasks:tasks.length+' in scope',
       board:tasks.filter(t=>t.status==='done').length+' of '+tasks.length+' complete',
       repositories:state.project?'1 project source':data.projects.length+' project sources',
@@ -169,6 +169,31 @@
         button(href('tasks',{project:s.project,story:s.id}),'Work items ('+forStory(s).length+')',true)+
         (s.sprint?button(href('sprints',{project:s.project,sprint:s.sprint}),'View sprint · '+s.sprint):'<p>Backlog · No sprint assigned</p>')),
       'No stories match this scope.')+'</section>';
+  }
+  // Inclusive UTC day boundaries keep a sprint the same length in every timezone.
+  function timelineView() {
+    const sprints=scoped(data.sprints).slice().sort((a,b)=>a.start.localeCompare(b.start));
+    const backlog=scoped(data.stories).filter(story=>!story.sprint);
+    if(!sprints.length) return head('Timeline')+empty('No scheduled sprints.');
+    const first=sprints[0].start, last=sprints.map(s=>s.end).sort().at(-1);
+    const days=(a,b)=>(Date.parse(b)-Date.parse(a))/86400000;
+    const columns=days(first,last)+1;
+    const rows=sprints.map(sprint=>{
+      const stories=scoped(data.stories).filter(s=>s.sprint===sprint.id);
+      const items=stories.flatMap(forStory);
+      const attention=items.filter(needsReview).length;
+      const finished=stories.filter(complete).length;
+      const status=attention?'Needs attention':stories.length && finished===stories.length?'Complete':sprint.state;
+      const start=days(first,sprint.start)+1, length=days(sprint.start,sprint.end)+1;
+      return '<a class="dc-period" href="'+e(href('stories',{project:sprint.project,sprint:sprint.id}))+'">'+
+        '<strong>'+e(projectName(sprint.project)+' · '+sprint.name)+'</strong><span>'+e(sprint.goal)+'</span>'+
+        '<small>'+e(sprint.start+' → '+sprint.end)+' · '+finished+'/'+stories.length+' stories complete</small>'+
+        '<span class="dc-track" aria-hidden="true" style="--days:'+columns+'"><i style="grid-column:'+start+' / span '+length+'"></i></span>'+
+        '<small>'+e(status)+(attention?' · '+attention+' work items to check':'')+'</small></a>';
+    }).join('');
+    return head('Timeline')+'<div class="dc-axis"><b>'+e(first)+'</b><b>'+e(last)+'</b></div>'+
+      '<section class="dc-panel">'+rows+'</section><p class="dc-footnote">'+
+      link(href('stories',{sprint:'backlog'}),'Backlog · '+backlog.length+' unscheduled stories')+'</p>';
   }
   function sprintsView() {
     const rows = scoped(data.sprints).filter(s=>!state.sprint || s.id===state.sprint);
@@ -284,7 +309,7 @@
   const renderers={overview,tasks:tasksView,board:tasksView,conversations:conversationsView,
     activity:()=>head('Activity')+'<section class="dc-panel">'+list(scoped(data.events),eventCard,'No activity in this scope.')+'</section>',
     agents:agentsView,projects:projectsView,repositories:()=>projectsView(true),governance:governanceView,
-    stories:storiesView,sprints:sprintsView,api:apiView};
+    timeline:timelineView,stories:storiesView,sprints:sprintsView,api:apiView};
   function render() {
     state=readState();
     nav();

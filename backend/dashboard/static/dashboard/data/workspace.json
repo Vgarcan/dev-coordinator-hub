@@ -354,11 +354,6 @@
       "key": "plan",
       "items": [
         [
-          "projects",
-          "Projects",
-          "layers"
-        ],
-        [
           "stories",
           "User stories",
           "book"
@@ -367,6 +362,11 @@
           "sprints",
           "Sprints",
           "cycle"
+        ],
+        [
+          "timeline",
+          "Timeline",
+          "calendar"
         ]
       ]
     },
@@ -420,7 +420,9 @@
       "name": "Sprint 12",
       "goal": "Mobile navigation",
       "period": "7–18 Dec",
-      "state": "Active"
+      "state": "Active",
+      "start": "2026-12-07",
+      "end": "2026-12-18"
     },
     {
       "id": "SP-13",
@@ -428,7 +430,9 @@
       "name": "Sprint 13",
       "goal": "Form accessibility",
       "period": "4–15 Jan",
-      "state": "Planned"
+      "state": "Planned",
+      "start": "2027-01-04",
+      "end": "2027-01-15"
     },
     {
       "id": "SP-07",
@@ -436,7 +440,9 @@
       "name": "Sprint 7",
       "goal": "First integration",
       "period": "7–18 Dec",
-      "state": "Active"
+      "state": "Active",
+      "start": "2026-12-07",
+      "end": "2026-12-18"
     },
     {
       "id": "SP-04",
@@ -444,7 +450,9 @@
       "name": "Sprint 4",
       "goal": "Catalogue search",
       "period": "4–15 Jan",
-      "state": "Planned"
+      "state": "Planned",
+      "start": "2027-01-04",
+      "end": "2027-01-15"
     },
     {
       "id": "SP-08",
@@ -452,7 +460,9 @@
       "name": "Sprint 8",
       "goal": "Deployment checks",
       "period": "7–18 Dec",
-      "state": "Active"
+      "state": "Active",
+      "start": "2026-12-07",
+      "end": "2026-12-18"
     },
     {
       "id": "SP-03",
@@ -460,7 +470,9 @@
       "name": "Sprint 3",
       "goal": "Session recovery",
       "period": "7–18 Dec",
-      "state": "Active"
+      "state": "Active",
+      "start": "2026-12-07",
+      "end": "2026-12-18"
     }
   ],
   "stories": [

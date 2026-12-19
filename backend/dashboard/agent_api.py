@@ -12,7 +12,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods
 
-from .catalogue import DATA, scoped
+from .catalogue import DATA, scoped, timeline_data
 from .models import AgentMessage
 
 
@@ -70,7 +70,7 @@ def context(request, project):
     if record is None:
         return _error('Unknown project', 404)
     return JsonResponse({
-        'source': 'demo', 'project': record, 'stories': scoped('stories', project),
+        'source': 'demo', 'project': record, 'timeline': timeline_data(project), 'stories': scoped('stories', project),
         'sprints': scoped('sprints', project), 'tasks': scoped('tasks', project),
         'threads': [{key: t[key] for key in ('id', 'task', 'title')}
                     for t in scoped('threads', project)],

@@ -7,6 +7,7 @@
     {% for key, label, glyph in group.items %}{% include 'partials/_module.html' with tile=False %}{% endfor %}
   {% endfor %}
   <span class="dc-nav-heading">Workspace</span>
+  {% include 'partials/_module.html' with key='projects' label='Projects' glyph='layers' tile=False %}
 {% endif %}
 <a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:activity' %}{% if selected_project %}?project={{ selected_project|urlencode }}{% endif %}"
  {% if here == 'activity' %}aria-current="page"{% endif %}>Activity</a>
