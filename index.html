@@ -8,8 +8,10 @@
   <title>Project cockpit · Dev Coordination Hub</title>
   <!-- Local styles are complete even when external stylesheets are unavailable. -->
   <link rel="stylesheet" href="backend/dashboard/static/dashboard/css/app.css">
+  <link rel="stylesheet" href="backend/dashboard/static/dashboard/css/feed.css">
   <script src="backend/dashboard/static/dashboard/js/icons.js" defer></script>
   <script src="backend/dashboard/static/dashboard/js/workspace.js" defer></script>
+  <script src="backend/dashboard/static/dashboard/js/guide.js" defer></script>
   <script src="backend/dashboard/static/dashboard/js/demo.js" defer></script>
 </head>
 <body class="dc-shell">
@@ -22,6 +24,7 @@
       </a>
       <nav class="dc-desktop-nav" aria-label="Primary navigation" data-demo-primary></nav>
       <div class="dc-topbar-actions">
+        <button type="button" data-start-guide class="dc-guide-start" lang="es" aria-label="Guía interactiva"><i data-glyph="guide"></i>Guía</button>
         <span class="dc-status-pill" title="Public demo · No agents connected">Demo</span>
         <button type="button" class="dc-icon-button" data-dc-search aria-label="Search workspace" title="Search workspace (Ctrl + K)"><i data-glyph="search"></i></button>
         <button type="button" class="dc-icon-button" data-dc-theme-toggle aria-label="Switch theme"><i data-glyph="moon"></i></button>

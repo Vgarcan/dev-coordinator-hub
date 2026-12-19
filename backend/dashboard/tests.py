@@ -40,7 +40,7 @@ class DashboardTaskDemoTests(SimpleTestCase):
         response = self.client.get(reverse('dashboard:tasks'))
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, 'dashboard/tasks.html')
-        self.assertTemplateUsed(response, 'dashboard/_task_card.html')
+        self.assertTemplateUsed(response, 'dashboard/_post.html')
         self.assertTemplateUsed(response, 'base.html')
         self.assertContains(response, 'Simulation only')
         self.assertContains(response, 'No agents are connected')
@@ -215,3 +215,16 @@ class WorkspaceContextTests(SimpleTestCase):
         self.assertEqual([s['id'] for s in response.context['stories']], ['US-127'])
         response = self.client.get(reverse('dashboard:stories'), {'project': 'ui', 'sprint': 'SP-07'})
         self.assertContains(response, 'No stories match this scope.')
+
+    def test_work_feed_shows_public_discussions_in_recent_order(self):
+        response = self.client.get(reverse('dashboard:tasks'))
+        self.assertTemplateUsed(response, 'dashboard/_post.html')
+        self.assertTemplateUsed(response, 'dashboard/_messages.html')
+        self.assertContains(response, 'class="dc-discussion"', count=3)
+        self.assertContains(response, 'data-practice', count=3)
+        self.assertEqual([t['id'] for t in response.context['tasks'][:3]],
+                         ['DEMO-004', 'DEMO-003', 'DEMO-001'])
+        filtered = self.client.get(reverse('dashboard:tasks'), {'project': 'ui', 'status': 'attention'})
+        self.assertContains(filtered, 'class="dc-post dc-panel"', count=1)
+        self.assertContains(filtered, '3 messages')
+        self.assertNotContains(filtered, 'No immutable approval')

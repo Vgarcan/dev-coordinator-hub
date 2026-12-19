@@ -82,3 +82,13 @@ test('sprint, backlog and work item links preserve the selected project',async()
   app.change('#board?project=ui&story=US-124');
   assert.match(app.main.innerHTML,/Showing 2 of 5/);
 });
+test('Work surfaces conversations, with quick filters and a scoped board',async()=>{
+  const app=await harness('#tasks?project=ui&status=attention');
+  const html=app.main.innerHTML;
+  assert.equal((html.match(/class="dc-post dc-panel"/g)||[]).length,1);
+  assert.match(html,/data-item="DEMO-003"/);
+  assert.match(html,/3 messages/);
+  assert.match(html,/#board\?project=ui&amp;status=attention/);
+  assert.match(html,/data-practice/);
+  assert.doesNotMatch(html,/data-item="DEMO-004"/);
+});

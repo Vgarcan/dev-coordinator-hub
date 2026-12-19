@@ -65,6 +65,81 @@ def servers():
                 server.shutdown()
 
 
+def check_feed(page):
+    """Start and finish the tour without losing a draft, scroll or filter."""
+    page.set_viewport_size({'width': 390, 'height': 844})
+    page.locator('.dc-tile').filter(has_text='Work items').click()
+    main = page.locator('#main-content')
+    posts = main.locator('.dc-post')
+    expect(posts).to_have_count(11)
+    expect(main.locator('#task-status')).to_be_hidden()
+    expect(posts.first).to_contain_text('DEMO-004')
+    for width in (1280, 390):
+        page.set_viewport_size({'width': width, 'height': 844})
+        if '/dev-coordinator-hub/' in page.url:
+            capture(page, width)
+    main.locator('.dc-chips').get_by_text('Attention').click()
+    expect(posts).to_have_count(4)
+    main.locator('.dc-refine summary').click()
+    main.locator('#task-project').select_option('ui')
+    main.get_by_text('Apply filters').click()
+    expect(posts).to_have_count(1)
+    expect(posts.first).to_contain_text('DEMO-003')
+    posts.locator('.dc-discussion summary').click()
+    expect(posts.locator('.dc-discussion-body > .dc-message')).to_have_count(3)
+    field = posts.locator('textarea')
+    before = len(page.requests())
+    field.fill('<b>Local example</b>')
+    posts.get_by_role('button', name='Preview').click()
+    preview = posts.locator('[data-practice] section')
+    expect(preview).to_contain_text('<b>Local example</b>')
+    expect(preview.locator('b')).to_have_count(0)
+    assert len(page.requests()) == before
+    saved = page.url
+    tour = page.locator('.dc-tour')
+    start = page.locator('.dc-bottom-nav [data-start-guide]')
+    start.click()
+    expect(tour.get_by_text('Elige un proyecto')).to_be_visible()
+    tour.locator('.dc-spot').click()
+    expect(tour.get_by_text('De la historia al sprint')).to_be_visible()
+    tour.locator('.dc-prev').click()
+    page.keyboard.press('Escape')
+    expect(tour).to_be_hidden()
+    expect(start).to_be_focused()
+    start.click()
+    for step in range(1, 11):
+        expect(tour.locator('header span')).to_have_text(f'{step} de 10')
+        expect(tour.locator('.dc-spot')).to_be_in_viewport(ratio=.95)
+        if step == 7 and '/dev-coordinator-hub/' in page.url:
+            capture(page, 777)
+        if step == 9:
+            tour.get_by_text('Ver ejemplo').click()
+            expect(tour.locator('[data-practice] section').first).to_be_visible()
+        tour.locator('.dc-next').click()
+    expect(tour).to_be_hidden()
+    expect(field).to_have_value('<b>Local example</b>')
+    assert saved == page.url
+    main.locator('.dc-chips').get_by_text('All', exact=True).click()
+    expect(posts).to_have_count(5)
+    main.locator('#task-query').fill('DEMO-011')
+    main.locator('#task-query').press('Enter')
+    expect(posts).to_have_count(1)
+    expect(posts.first).to_contain_text('DEMO-011')
+    main.locator('.dc-refine summary').click()
+    main.get_by_text('Reset all').click()
+    expect(posts).to_have_count(11)
+    page.locator('.dc-bottom-nav a').first.click()
+    expect(page.locator('.dc-tile')).to_have_count(9)
+    print('Feed and guide passed')
+
+
+def capture(page, width):
+    import base64
+    preview = base64.b64encode(page.screenshot(type='jpeg', quality=60)).decode()
+    for offset in range(0, len(preview), 2000):
+        print(f'PREVIEW-{width}-' + preview[offset:offset+2000], flush=True)
+
+
 def check(page, url, django):
     # The shared local CSS must work with external stylesheets unavailable.
     errors, requests = [], []
@@ -96,12 +171,13 @@ def check(page, url, django):
     page.locator('[data-dc-theme-toggle]').click()
     expect(page.locator('html')).to_have_attribute('data-dc-theme', 'dark')
     page.locator('[data-dc-theme-toggle]').click()
+    check_feed(page)
     page.locator('.dc-mobile-menu summary').click()
     expect(page.locator('.dc-mobile-nav')).to_be_visible()
     page.keyboard.press('Escape')
     expect(page.locator('.dc-mobile-nav')).to_be_hidden()
     tiles.filter(has_text='Projects').click()
-    dialog = page.locator('dialog')
+    dialog = page.locator('#dc-detail-dialog')
     page.locator('summary').filter(has_text='Design System').click()
     dialog.get_by_text('Open project cockpit').click()
     expect(page.locator('.dc-banner #project-scope')).to_have_value('ui')
