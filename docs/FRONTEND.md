@@ -45,7 +45,7 @@ Press **Guía** in the desktop header or mobile bottom bar for the ten-step Span
 
 Wide layouts show three columns of labelled buttons with contextual counts. At 860 px and below, the bottom bar provides Cockpit, Work, Threads and Agents links plus the Guía button. At 720 px and below each group occupies one row of three buttons. At 520 px and below details open as a bottom sheet. The board reflows from four columns to two and then one.
 
-The default light theme uses pine, slate and ochre accents on an off-white background. The alternate dark palette follows the same grouping. Labels identify destinations independently of icon or colour. Native dialogs support Escape and restore focus. Motion follows the reduced-motion preference.
+The default light theme uses a navy header, white surfaces and cobalt actions on a cool grey background. The alternate dark palette follows the same grouping. Labels identify destinations independently of icon or colour. Native dialogs support Escape and restore focus. Motion follows the reduced-motion preference.
 
 ## Trust boundaries
 
