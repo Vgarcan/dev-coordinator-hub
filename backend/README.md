@@ -96,7 +96,7 @@ python manage.py test
 python manage.py runserver 127.0.0.1:8000
 ```
 
-Navigate to http://127.0.0.1:8000/ (the Django landing page), or http://127.0.0.1:8000/admin/ (Django's built-in admin). The `repositories` app has one project-owned database model. `migrate` applies Django's standard migrations plus `repositories/0001_initial.py`. Create a local admin account with `python manage.py createsuperuser` to enter and inspect inventory records.
+Navigate to http://127.0.0.1:8000/ (the Django landing page), or http://127.0.0.1:8000/admin/ (Django's built-in admin). The `repositories` app has one project-owned database model. `migrate` applies Django's standard migrations plus `repositories/0001_initial.py` and `dashboard/0001_agentmessage.py`. Create a local admin account with `python manage.py createsuperuser` to enter and inspect inventory records.
 
 **No inbound port forwarding is necessary** to run these local development steps.
 
@@ -160,7 +160,11 @@ proposed review-only integration and its required security decisions.
 
 | URL | Source | Status |
 | --- | --- | --- |
-| `/` | `dashboard.urls` → `dashboard.views.home` | Template-only landing page |
+| `/` | `dashboard.urls` → `dashboard.views.home` | Project cockpit with scope and nine modules |
+| `/projects/`, `/stories/`, `/sprints/` | `dashboard.views.planning` | Example planning hierarchy and backlog |
+| `/conversations/`, `/activity/`, `/governance/` | `dashboard.views` | Task discussions, handoffs and governance |
+| `/agent-api/` | `dashboard.views.api_guide` | Public integration guide |
+| `/api/v1/projects/…` | `dashboard.agent_api` | [Private test client API](../docs/AGENT_API.md), disabled by default |
 | `/admin/` | `django.contrib.admin` | Standard Django admin with default authentication |
 | `/tasks/` | `dashboard.urls` → `dashboard.views.task_list` | Fictional read-only lifecycle demo, including provider-bound `AUTH_REQUIRED` manual login guidance |
 | `/agents/` | `dashboard.urls` → `dashboard.views.agent_gallery` | Fictional roles for ChatGPT/Codex/Claude/Ollama; no agent connection |
@@ -183,13 +187,13 @@ python -m unittest discover -v -s scripts -p 'test_preflight.py'
 The JSON form is useful for future local tooling. Seeing a CLI on PATH is **not** permission to use it, proof of authentication, or approval of agent execution.
 
 
-**Repeatable validation without GitHub Actions:** run `python scripts/verify.py` for standard-library syntax/structure checks. After installing Django, run `python scripts/verify.py --full` to perform Django `check`, migration drift detection, local `migrate`, and the test suite. See [the validation log](VALIDATION.md) for the exact evidence and current blockers. **Validation status:** `check`, `migrate`, `test`, and browser rendering still require a Python environment with Django installed; the scaffold has not passed these runtime gates yet. Run `python manage.py check --deploy` **only as a diagnostic** before attempting any deployment; the foundation is not production-ready.
+**Repeatable validation without GitHub Actions:** run `python scripts/verify.py` for standard-library syntax/structure checks. After installing Django, run `python scripts/verify.py --full` to perform Django `check`, migration drift detection, local `migrate`, and the test suite. See [the validation log](VALIDATION.md) for historical context and the Workspace checks workflow for current results. Run `python manage.py check --deploy` **only as a diagnostic** before attempting any deployment; the foundation is not production-ready.
 
 The dependency range permits later security patch releases within Django 5.2 LTS, and its minimum is set to **5.2.19** (security release of 3 November 2026). The boilerplate header in `settings.py` intentionally records the **5.2.8** template version used to generate the original scaffold; a maintenance upgrade does not replace its vanilla comments.
 
 ## Vanilla conventions and deviations
 
-All generated project files retain their standard names, ordering and Django-generated comments. `dashboard/admin.py` and `dashboard/models.py` remain intentionally empty apart from conventional imports and placeholder comments. The new `repositories` app uses the standard Django app file layout and has its own initial migration.
+All generated project files retain their standard names, ordering and Django-generated comments. `dashboard/models.py` holds the private AgentMessage store. The dashboard admin exposes no messages. The new `repositories` app uses the standard Django app file layout and has its own initial migration.
 
 The deliberately small deviations are:
 
@@ -210,13 +214,13 @@ This is the first small application feature toward FR-01; it **does not implemen
 
 Inventory statuses (`candidate`, `tracked`, `archived`) are **descriptive only**. Marking a repository as tracked does not authorise cloning, execution, data access, or use by an agent. No GitHub token or API call is required. Do not enter confidential repository identifiers in an environment exposed to unauthorised users.
 
-The Django page loads the existing public Glassmorphism Pro theme stylesheet. The public GitHub Pages demo is unchanged and cannot read the local SQLite inventory.
+The Django page loads the existing public Glassmorphism Pro theme stylesheet. The public GitHub Pages demo cannot read the local SQLite inventory or agent messages.
 
 ## Shared frontend templates
 
-Django's existing `TEMPLATES` configuration now includes `BASE_DIR / 'templates'` for shared layouts while leaving `APP_DIRS=True` unchanged. Both views extend `backend/templates/base.html`, and reusable navigation, status and footer sections live in `backend/templates/partials/`. The UI-specific stylesheet lives at `backend/dashboard/static/dashboard/css/app.css`, keeping Glassmorphism Pro upstream untouched.
+Django's existing `TEMPLATES` configuration now includes `BASE_DIR / 'templates'` for shared layouts while leaving `APP_DIRS=True` unchanged. The workspace views extend `backend/templates/base.html`, and reusable navigation and dialog components live in `backend/templates/partials/`. The UI-specific stylesheet lives at `backend/dashboard/static/dashboard/css/app.css`, keeping Glassmorphism Pro upstream untouched.
 
-See [frontend architecture](../docs/FRONTEND.md) for layout blocks, static asset order, accessibility rules and adding future pages. The `/agents/` catalogue is a presentation-only preview, not live CLI or Ollama connectivity. The `/tasks/` mock includes a provider-specific `AUTH_REQUIRED` pause without executing shell commands, collecting credentials or claiming real login detection. The responsive appearance still needs live browser inspection once Django can be run locally.
+See [frontend architecture](../docs/FRONTEND.md) for layout blocks, static asset order, accessibility rules and adding future pages. The `/agents/` catalogue is a presentation-only preview, not live CLI or Ollama connectivity. The `/tasks/` mock includes a provider-specific `AUTH_REQUIRED` pause without executing shell commands, collecting credentials or claiming real login detection. See [browser checks](../docs/FRONTEND.md#verification) for the Chrome smoke test.
 
 ## Security and next steps
 

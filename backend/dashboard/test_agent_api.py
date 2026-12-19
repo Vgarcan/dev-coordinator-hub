@@ -28,7 +28,7 @@ class AgentApiTests(TestCase):
         env = patch.dict('os.environ', {'DCH_AGENT_GRANTS': json.dumps(grants)})
         env.start()
         self.addCleanup(env.stop)
-        self.client = Client(enforce_csrf_checks=True)
+        self.client = Client(enforce_csrf_checks=True, HTTP_HOST='localhost')
         self.body = {'message_id': str(uuid4()), 'text': 'Keyboard check pending.'}
 
     def get(self, path):
@@ -60,6 +60,11 @@ class AgentApiTests(TestCase):
     def test_transport(self):
         self.assertEqual(self.client.get(self.base, REMOTE_ADDR='192.0.2.1',
             HTTP_AUTHORIZATION='Bearer ' + self.reader).status_code, 403)
+
+        self.assertEqual(self.client.get(self.base, HTTP_X_FORWARDED_FOR='192.0.2.1',
+            HTTP_AUTHORIZATION='Bearer ' + self.reader).status_code, 403)
+        self.assertEqual(self.client.get(self.base, secure=True, REMOTE_ADDR='192.0.2.1',
+            HTTP_AUTHORIZATION='Bearer ' + self.reader).status_code, 200)
 
     def test_delivery_actor_pagination_and_no_public_leak(self):
         self.assertEqual(self.send(self.body).status_code, 201)

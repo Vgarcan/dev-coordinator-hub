@@ -1,81 +1,58 @@
-# Responsive coordination workspace
-
-**Status:** implementation candidate for owner review. Public Pages and local Django use the same visual shell and example source; no live coordinator or messaging backend has been implemented.
+# Project cockpit
 
 ## Table of contents
 
-1. [Design intent](#design-intent)
-2. [Workspace model](#workspace-model)
-3. [Architecture and AJAX](#architecture-and-ajax)
-4. [Responsive behaviour](#responsive-behaviour)
-5. [Data and security boundaries](#data-and-security-boundaries)
-6. [Verification and remaining gates](#verification-and-remaining-gates)
+1. [Workspace](#workspace)
+2. [Rendering and navigation](#rendering-and-navigation)
+3. [Responsive behaviour](#responsive-behaviour)
+4. [Trust boundaries](#trust-boundaries)
+5. [Verification](#verification)
 
-## Design intent
+## Workspace
 
-Move from separate editorial screens to a task-oriented central workspace. The owner should immediately see what needs attention, proposed agents, conversations, activity and repository context. Details open in the same context rather than requiring another full page.
+The cockpit opens nine destinations from a shared project selector. The two panels below surface work needing attention and recent example activity. The top bar offers workspace search (Ctrl/Cmd + K), theme selection and a menu with all destinations.
 
-This is a UI evolution of the existing Django foundation (Issues #6, #12, #13), supporting NFR-UX-01, NFR-UX-02 and the future FR-11. It does **not** implement FR-01–FR-13 or change the approved trust model. Real persistent forum communication and execution remain outside this UI-only change.
+| Area | Destinations | Use |
+| --- | --- | --- |
+| Planning | Projects, User stories, Sprints | Choose a project, read acceptance criteria and inspect sprint progress or the unassigned backlog |
+| Delivery | Work items, Board, Repositories | Search and filter work, switch between list and board, inspect repository context |
+| Coordination | Threads, Agents, Agent API | Follow task discussions, explore proposed roles and read the integration guide |
 
-## Workspace model
+A story has one project and at most one sprint within that project. A sprint counts a story as complete when it has at least one work item and all its work items are done. The board counts individual items. The attention panel groups reviews, blocked work, authentication, approval waits and failures.
 
-| Area | Purpose |
-|---|---|
-| Overview | Attention queue, project counts, task-linked conversation previews, example activity and agent roles |
-| Work items | Search by ID/title/repository/agent, filter status/project, switch between compact list and board |
-| Conversations | Read example task-linked threads; follow links back to the work item |
-| Activity | Read example handoffs linked to work items; not an audit trail |
-| Agents | Proposed worker profile details; no connection or discovery |
-| Repositories | Django staff-only inventory; public demo fictional projects |
-| Security & limits | Explain approval, isolation, private control channel and unknown quota |
+Try [Design System](https://vgarcan.github.io/dev-coordinator-hub/#overview?project=ui) → User stories → US-124 → View sprint → US-124 → DEMO-003 → Related conversations. Select Backlog in User stories for US-127. These are synthetic examples.
 
-Project scope is carried in GET navigation links (Django) or hash parameters (public demo). Work-item/threads links retain the originating project. The real staff inventory is intentionally independent of the fictional project scope. Selecting the project example never implies approval to execute.
+## Rendering and navigation
 
-## Architecture and AJAX
-
-- `backend/templates/base.html`: persistent Django document, sidebar, top bar, mobile menu and bottom nav, detail dialog, shared assets.
-- `backend/templates/partials/`: navigation, topbar, bottom nav and native dialog. Navigation remains accessible without JavaScript.
-- `backend/dashboard/templates/dashboard/`: overview and distinct server-rendered views with reusable task, agent, event and thread components.
-- `backend/repositories/templates/repositories/`: same shell and reusable record presentation; original staff access and GET filtering preserved.
-- `backend/dashboard/static/dashboard/css/app.css`: app-only namespaced styles, responsive layout and dark/light theme; Bootstrap and the original upstream Glassmorphism Pro stylesheet are loaded first. No upstream stylesheet is copied or modified. Semantic theme tokens are consumed with offline fallbacks.
-- `workspace.js`: native dialog opened from the existing details record, focus restoration, Escape/backdrop handling, menu disclosure and local theme preference. Without JS, native details expand in place.
-- `navigation.js`: progressive enhancement of same-origin allowlisted Django GET links and filters using Fetch. It parses the ordinary server-rendered HTML response and replaces only main content, refreshes nav scope, preserves history, cancels obsolete requests, displays loading/error states and follows authentication redirects as full normal navigations. No router framework and no write API.
-- `data/workspace.json`: single, fictional fixture shared by Django and Pages.
-- `index.html` and `demo.js`: public demo shell and AJAX load of the fixture. Hash navigation is local presentation state; the public site does not call Django. Deep links and project-scoped navigation remain available after refresh.
-
-The previous public mock's in-memory pseudo-approval, worker enable/disable and change-creation actions are intentionally not presented as operational controls in this version. It is a deterministic read-only review of the coordination experience. A future private task/approval/message API should be designed and validated separately.
+- The shared catalogue in `backend/dashboard/static/dashboard/data/workspace.json` supplies examples and the three module groups. Django reads it through `dashboard/catalogue.py`. Keep every story, sprint, task and thread identifier unique in its collection.
+- Django uses `backend/templates/base.html`, shared partials and app templates. The server renders GET routes, filters, details and links even with JavaScript disabled. Bootstrap and the upstream Glassmorphism Pro stylesheet load before the local styles. No upstream theme files are copied.
+- `navigation.js` uses Fetch on allowlisted same-origin GET destinations. It cancels stale requests, imports the new main content, updates project links and active navigation, supports browser history and follows authentication redirects as ordinary full-page loads.
+- Pages uses `index.html` and `demo.js` with relative local assets. A single GET loads the JSON catalogue. Hash routes preserve project scope and filters under the GitHub Pages repository prefix, including on refresh. Serve over HTTP for local preview.
+- Both use `app.css`, the SVGs in `icons.js` and the shared `workspace.js` behaviour for dialogs, keyboard control, search, the decorative contour drawing and local theme preference.
 
 ## Responsive behaviour
 
-Desktop: persistent left navigation, sticky contextual header, two-column overview and responsive board. Below 820 px, a four-destination bottom navigation bar and header menu replace the sidebar. Project filters stack at narrow widths. The detail dialog becomes a bottom sheet on phones, with native keyboard handling. Both layouts use the same content and routes.
+Wide layouts show three columns of labelled buttons with contextual counts. At 860 px and below, the bottom bar provides persistent Cockpit, Work, Threads and Agents links. At 720 px and below each group occupies one row of three buttons. At 520 px and below details open as a bottom sheet. The board reflows from four columns to two and then one.
 
-Contrast, touch targets, keyboard focus, 320/390/768/1024/1440 px overflow checks and external CSS availability must be confirmed in a real browser. Source styles aim for 44 px minimum touch controls and reduced-motion support; these are not yet accessibility certification.
+The default light theme uses pine, slate and ochre accents on an off-white background. The alternate dark palette follows the same grouping. Labels identify destinations independently of icon or colour. Native dialogs support Escape and restore focus. Motion follows the reduced-motion preference.
 
-## Data and security boundaries
+## Trust boundaries
 
-- Public fixture contains only fictional data. No private source or runtime information is copied.
-- No live task creation, message sending, execution, approval, authentication or quota measurement is enabled. No credentials, CLI codes or telemetry are accepted by the UI.
-- Repository inventory remains guarded server-side by `staff_member_required`; navigation and AJAX cannot grant permission.
-- The ajax client does not cache private responses and never embeds redirected admin login pages.
-- A displayed example task or a selected example project is not an execution authorisation. Actual messages and approvals must use a future private, identity-validated channel.
+All public records are fictional. The staff-only Django inventory is independent of the selected demo project. Its permission check runs on the server. The cockpit never requests credentials or private integration messages. [Agent API v1](AGENT_API.md) is a separate opt-in Django interface for test clients. A message cannot approve or trigger work.
 
-## Verification and remaining gates
+Related work includes #6, #12, #13, NFR-UX-01 and NFR-UX-02. The UI and messaging prototype explore part of FR-11 and D-010. A live private forum, authenticated audit viewer and worker remain future work.
 
-Executed in the implementation environment:
+## Verification
 
-- `python -m unittest backend.scripts.test_frontend_contract -v` — 7/7 source contracts passed.
-- `node --test backend/scripts/test_demo_render.cjs` — 6/6 mock-render/URL-scope checks passed (Node VM, not browser).
-- Node syntax checks of all three JS modules, Python compile checks, and Git whitespace check passed.
-
-Django runtime and visual browser checks were **blocked**: the pinned Django dependency could not be installed in the restricted environment; Chromium's executable was absent and the browser could not reach this local server. Existing and added Django tests are included but their runtime results must not be claimed. Run the following on a suitable machine before merging:
+Run from the repository root in a disposable environment with Python, Node and Google Chrome installed.
 
 ```sh
-cd backend
-python -m pip install -r requirements.txt
-# Set required local DJANGO_SECRET_KEY and allowed hosts according to README.
-python manage.py check
-python manage.py test
-python manage.py runserver
+python -m pip install -r backend/requirements.txt
+python -m pip install playwright
+(cd backend && python -m unittest discover -s scripts -p 'test_*.py')
+node --test backend/scripts/*.cjs
+python backend/scripts/verify.py --full
+python backend/scripts/check_browser.py
 ```
 
-For the Pages mock, run `python -m http.server 8000` at repository root and open `http://localhost:8000/`. Verify the actual rendered desktop/mobile views, dialogs (including Escape and focus return), navigation/back/forward, loading/error handling, project filtering and staff-only redirects. No merge or deployment is authorised by this documentation.
+The Workspace checks workflow runs these commands on pull requests and main. Browser checks use loopback servers for the Pages project prefix and Django. They exercise navigation, responsive overflow, dialogs, theme, project changes, history, search and the anonymous staff redirect with third-party CSS blocked. These checks cover Chrome emulation. Physical-device, assistive-technology and other browser validation remain separate.

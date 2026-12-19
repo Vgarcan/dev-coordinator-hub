@@ -3,7 +3,7 @@
 {% block content %}
 <header class="dc-banner">
   <canvas aria-hidden="true"></canvas>
-  <div><h1>Project cockpit</h1>
+  <div><h1>Project cockpit</h1><span class="dc-demo-label">Demo</span>
     <p>{{ active_count }} active sprint{{ active_count|pluralize }} <span>·</span> {{ attention_count }} item{{ attention_count|pluralize }} requiring attention</p>
   </div>
   {% include 'dashboard/_project_scope.html' %}

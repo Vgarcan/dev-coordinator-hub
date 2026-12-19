@@ -75,7 +75,8 @@
       data.projects.map(p=>'<option value="'+e(p.id)+'"'+(p.id===state.project?' selected':'')+'>'+e(p.name)+'</option>').join('')+'</select></div>';
   }
   function head(label, scope=true) {
-    return '<div class="dc-crumb">'+link(href('overview'),'← Cockpit')+' / '+e(projectName(state.project))+'</div>'+
+    return '<div class="dc-crumb">'+link(href('overview'),'← Cockpit')+' / '+e(projectName(state.project))+
+      '<span class="dc-demo-label">Demo</span></div>'+
       '<header class="dc-page-head"><h1>'+e(label)+'</h1>'+(scope?selector():'')+'</header>';
   }
 
@@ -109,12 +110,13 @@
   function overview() {
     const tasks=scoped(data.tasks), queue=tasks.filter(needsReview);
     const active=scoped(data.sprints).filter(s=>s.state==='Active').length;
+    const threads=scoped(data.threads).length;
     const captions = {
       projects:data.projects.length+' projects', stories:scoped(data.stories).length+' in scope',
       sprints:active+' active', tasks:tasks.length+' in scope',
       board:tasks.filter(t=>t.status==='done').length+' of '+tasks.length+' complete',
-      repositories:scoped(data.projects.map(p=>({project:p.id}))).length+' project sources',
-      conversations:scoped(data.threads).length+' discussions',
+      repositories:state.project?'1 project source':data.projects.length+' project sources',
+      conversations:threads+' discussion'+(threads===1?'':'s'),
       agents:data.agents.length+' worker profiles', api:'Integration guide'
     };
     const groups=data.modules.map(group=>'<section class="dc-'+e(group.key)+'"><h2>'+e(group.label)+'</h2>'+
@@ -122,7 +124,7 @@
         '<a class="dc-tile" href="'+e(href(key))+'">'+icon(glyph,'dc-tile-icon')+
         '<span><strong>'+e(label)+'</strong><small>'+e(captions[key])+'</small></span>'+icon('next')+'</a>'
       ).join('')+'</div></section>').join('');
-    return '<header class="dc-banner"><canvas aria-hidden="true"></canvas><div><h1>Project cockpit</h1><p>'+
+    return '<header class="dc-banner"><canvas aria-hidden="true"></canvas><div><h1>Project cockpit</h1><span class="dc-demo-label">Demo</span><p>'+
       active+' active sprint'+(active===1?'':'s')+' <span>·</span> '+queue.length+' item'+(queue.length===1?'':'s')+
       ' requiring attention</p></div>'+selector()+'</header><nav class="dc-launcher" aria-label="Cockpit modules">'+groups+
       '</nav><div class="dc-dashboard-grid">'+

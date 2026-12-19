@@ -84,6 +84,14 @@ def check(page, url, django):
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), width
         if width <= 390:
             expect(tiles.last).to_be_in_viewport(ratio=1)
+    # Visit every public module on a narrow viewport before the linked journey.
+    for name in ('Projects', 'User stories', 'Sprints', 'Work items', 'Board',
+                 'Threads', 'Agents', 'Agent API'):
+        tiles.filter(has_text=name).click()
+        expect(page.locator('main h1')).to_have_text('Work items' if name == 'Board' else name)
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), name
+        page.locator('.dc-bottom-nav a').first.click()
+        expect(tiles).to_have_count(9)
     page.set_viewport_size({'width': 390, 'height': 844})
     page.locator('[data-dc-theme-toggle]').click()
     expect(page.locator('html')).to_have_attribute('data-dc-theme', 'dark')
@@ -155,4 +163,14 @@ if __name__ == '__main__':
             tab = browser.new_page()
             check(tab, address, django=bool(index))
             tab.close()
+        # The Django fallback keeps planning navigable with JS turned off.
+        tab = browser.new_page(java_script_enabled=False, viewport={'width': 320, 'height': 720})
+        tab.route('https://**/*', lambda route: route.abort())
+        tab.goto(urls[1])
+        tab.locator('#project-scope').select_option('ui')
+        tab.locator('.dc-scope-form button').click()
+        tab.locator('.dc-tile').filter(has_text='User stories').click()
+        tab.locator('summary').filter(has_text='US-124').click()
+        expect(tab.get_by_text('Acceptance criteria').first).to_be_visible()
+        print('Browser checks passed for Django without JavaScript')
         browser.close()

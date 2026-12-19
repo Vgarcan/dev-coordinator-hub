@@ -9,7 +9,7 @@
     {% elif key == 'tasks' %}{{ tasks|length }} in scope
     {% elif key == 'board' %}{{ done_count }} of {{ tasks|length }} complete
     {% elif key == 'repositories' %}Staff inventory
-    {% elif key == 'conversations' %}{{ threads|length }} discussions
+    {% elif key == 'conversations' %}{{ threads|length }} discussion{{ threads|length|pluralize }}
     {% elif key == 'agents' %}{{ agents|length }} worker profiles
     {% else %}Integration guide{% endif %}
   </small>{% endif %}</span>

@@ -22,7 +22,7 @@
         <div class="dc-workspace">
 
             <main id="main-content" class="dc-main" tabindex="-1">
-                {% if request.resolver_match.url_name != 'home' %}<div class="dc-crumb"><a href="{% url 'dashboard:home' %}?project={{ selected_project }}">← Cockpit</a>{% for item in projects %}{% if item.id == selected_project %} / {{ item.name }}{% endif %}{% endfor %}</div>{% endif %}
+                {% if request.resolver_match.url_name != 'home' %}<div class="dc-crumb"><a href="{% url 'dashboard:home' %}?project={{ selected_project }}">← Cockpit</a>{% for item in projects %}{% if item.id == selected_project %} / {{ item.name }}{% endif %}{% endfor %}<span class="dc-demo-label">Demo</span></div>{% endif %}
                 {% block content %}{% endblock %}
             </main>
         </div>

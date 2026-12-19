@@ -23,6 +23,12 @@
     try { localStorage.setItem('dch-theme',root.dataset.dcTheme); } catch (_) {}
     updateTheme();
   }));
+  // Preserve the demo hash when skipping navigation on a deep link.
+  document.querySelector('.dc-skip-link').addEventListener('click', event => {
+    event.preventDefault();
+    document.querySelector('#main-content').focus({preventScroll:true});
+    window.scrollTo(0,0);
+  });
   // Every record retains its native details content as a no-JS fallback.
   document.addEventListener('click', event => {
     const summary = event.target.closest('.dc-record > summary');

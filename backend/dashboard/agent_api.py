@@ -25,8 +25,16 @@ def _identity(request, project, permission):
     config = os.environ.get('DCH_AGENT_GRANTS')
     if not config:
         return _error('API disabled', 404)
-    if not request.is_secure() and request.META.get('REMOTE_ADDR') not in ('127.0.0.1', '::1'):
-        return _error('HTTPS required', 403)
+    # A local reverse proxy may have a loopback peer address. Reserve plain
+    # HTTP for direct development clients with an explicit local Host.
+    if not request.is_secure():
+        local_host = re.fullmatch(r'(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?',
+                                  request.get_host().lower())
+        forwarded = any(name in request.headers for name in (
+            'Forwarded', 'X-Forwarded-For', 'X-Forwarded-Proto', 'X-Forwarded-Host',
+        ))
+        if forwarded or not local_host or request.META.get('REMOTE_ADDR') not in ('127.0.0.1', '::1'):
+            return _error('HTTPS required', 403)
     header = request.headers.get('Authorization', '')
     if not re.fullmatch(r'Bearer [A-Za-z0-9_-]{43,128}', header):
         return _error('Bearer token required', 401)
