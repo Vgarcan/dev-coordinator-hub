@@ -4,6 +4,8 @@ from uuid import UUID, uuid4
 
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.exceptions import PermissionDenied, RequestDataTooBig, TooManyFilesSent
+from django.db import transaction
+from django.db.models import F
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -14,10 +16,12 @@ from PIL import Image, ImageOps
 
 from .agent_api import _identity
 from .catalogue import DATA, STORIES
-from .models import AgentMessage, Evidence
+from .models import AgentMessage, Evidence, EvidenceUsage
 
 MAX_BYTES = 4 * 1024 * 1024
 MAX_PIXELS = 12_000_000
+MAX_PROJECT_IMAGES = 1000
+MAX_PROJECT_BYTES = 128 * 1024 * 1024
 
 
 def _story(project, story):
@@ -53,10 +57,23 @@ def _save(request, project, story, actor, reply=None):
             TooManyFilesSent, RequestDataTooBig):
         return None, 'Invalid image, caption or evidence ID.', 400
     image = normalized.getvalue()
-    row, created = Evidence.objects.get_or_create(pk=key, defaults={
-        'project': project, 'story': story, 'reply': reply, 'actor': actor,
-        'caption': caption, 'image': image,
-    })
+    row = Evidence.objects.filter(pk=key).first()
+    created = False
+    if row is None:
+        with transaction.atomic():
+            EvidenceUsage.objects.get_or_create(project=project)
+            reserved = EvidenceUsage.objects.filter(
+                project=project, count__lt=MAX_PROJECT_IMAGES,
+                total_bytes__lte=MAX_PROJECT_BYTES - len(image),
+            ).update(count=F('count') + 1, total_bytes=F('total_bytes') + len(image))
+            if not reserved:
+                return None, 'Project evidence storage quota reached.', 413
+            row, created = Evidence.objects.get_or_create(pk=key, defaults={
+                'project': project, 'story': story, 'reply': reply, 'actor': actor,
+                'caption': caption, 'image': image,
+            })
+            if not created:
+                transaction.set_rollback(True)  # Release a concurrent duplicate's reservation.
     if not created and (row.project, row.story, row.reply_id, row.actor, row.caption, bytes(row.image)) != (
         project, story, getattr(reply, 'pk', None), actor, caption, image
     ):

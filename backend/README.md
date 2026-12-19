@@ -230,3 +230,8 @@ See [frontend architecture](../docs/FRONTEND.md) for layout blocks, static asset
 - Later Issues/PRs should decide login, private audit views, worker integration, GitHub bridge, database lifecycle, secrets management and deployment separately.
 
 See the [documentation foundation PR](https://github.com/Vgarcan/dev-coordinator-hub/pull/7) for the proposed PDD, collaboration and security context. That PR is intentionally not a dependency of this scaffold.
+
+
+## Updating an existing installation
+
+Install the updated `requirements.txt`, apply `python manage.py migrate`, and then restart the application process. The evidence feature requires dashboard migrations through `0003_evidenceusage`. The quota migration accounts for existing screenshots. Review [Agent API](../docs/AGENT_API.md) for the separate evidence grants and staff permissions.

@@ -59,7 +59,7 @@ Generate a new UUID for each logical message. Retry the same body with the same 
 
 ## Screenshot evidence
 
-Apply migration `dashboard.0002_evidence` before using these routes. Add `evidence:write` and/or `evidence:read` to each agent's existing grant, with the approved projects. Existing grants keep their original permissions.
+Apply the dashboard migrations through `0003_evidenceusage` before switching the application to the new code. Install requirements, run `python manage.py migrate`, then restart the application. This keeps existing message readers available during the schema update. Add `evidence:write` and/or `evidence:read` to each agent's existing grant, with the approved projects. Existing grants keep their original permissions.
 
 | Method and route | Scope | Result |
 | --- | --- | --- |
@@ -94,9 +94,9 @@ with Path('mobile-check.png').open('rb') as screenshot:
 response.raise_for_status()
 ```
 
-Message reads include an `evidence` list with IDs, captions, timestamps and protected URLs. `messages:read` permits this reply metadata. Fetching image bytes still requires `evidence:read`. Partial completion is explicit. If a message succeeds and its screenshot fails, retry the screenshot separately using its retained UUID.
+Message reads include an `evidence_url` for each reply. Fetch that endpoint with `evidence:read` to discover its screenshots. Captions, timestamps and image URLs remain behind that scope. A screenshot can arrive after the message. Poll the reply evidence endpoint independently until the expected evidence arrives, even after advancing the message cursor. Partial completion is explicit. If a message succeeds and its screenshot fails, retry the screenshot separately using its retained UUID.
 
-Staff with `dashboard.view_evidence` can open `/private/projects/ui/stories/US-124/evidence/` after signing in. `dashboard.add_evidence` additionally permits the CSRF-protected upload form. These permissions grant access across story galleries. The gallery shows actor, timestamp, caption and the associated reply. Authorised staff see an Open private evidence link in story details. Public story/thread views use archived fictional examples only. Pages image drafts stay in memory and are cleared on navigation. Production storage quotas, backup, retention and deletion policies remain deployment work, alongside the existing API limitations.
+Staff with `dashboard.view_evidence` can open `/private/projects/ui/stories/US-124/evidence/` after signing in. `dashboard.add_evidence` additionally permits the CSRF-protected upload form. These permissions grant access across story galleries. The gallery shows actor, timestamp, caption and the associated reply. Authorised staff see an Open private evidence link in story details. Public story/thread views use archived fictional examples only. Pages image drafts stay in memory and are cleared on navigation. Each project has an aggregate limit of 1,000 screenshots and 128 MiB of normalized image bytes. Storage is reserved atomically and duplicate retries release their extra reservation. Deleting evidence or its parent reply releases the reservation. Backup, retention and a user-facing deletion workflow remain deployment work, alongside the existing API limitations.
 
 ## Verification
 

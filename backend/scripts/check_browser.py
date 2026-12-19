@@ -87,6 +87,7 @@ def check_feed(page):
     for width in (1280, 390):
         page.set_viewport_size({'width': width, 'height': 844})
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), width
+        page.screenshot(path=str(EVIDENCE / f'work-{width}.jpg'), type='jpeg', quality=85, scale='css')
         if width == 1280:
             page.locator('.dc-topbar [data-start-guide]').click()
             expect(page.locator('.dc-instructions h2')).to_have_text('Elige un proyecto')
@@ -171,6 +172,9 @@ def check_trace_and_images(page, django):
     assert len(page.requests()) == before, 'Local preview issued a request'
     picker.get_by_role('button', name='Remove image 1').click()
     expect(picker.locator('img')).to_have_count(0)
+    oversized_header = bytes([137,80,78,71,13,10,26,10]) + b'\x00\x00\x00\x0dIHDR' + (5000).to_bytes(4,'big')*2
+    picker.locator('input').set_input_files({'name':'huge.png','mimeType':'image/png','buffer':oversized_header})
+    expect(picker.locator('[role=status]')).to_contain_text('12 megapixels')
     picker.locator('input').set_input_files({'name': 'fake.png', 'mimeType': 'image/png', 'buffer': b'not an image'})
     expect(picker.locator('[role=status]')).to_contain_text('Choose PNG or JPEG')
     post.locator('.dc-story-link').click()
@@ -204,6 +208,14 @@ def check(page, url, django):
     expect(tiles).to_have_count(9)
     expect(page.locator('.dc-tile-icon svg:visible')).to_have_count(9)
     page.evaluate('window.sameDocument = true')
+    if not django:
+        clean = page.evaluate("""() => {
+            const target=document.createElement('div');
+            window.DCHContent.replace(target, '<script>window.untrusted=true</script><img src="javascript:alert(1)" onerror="alert(1)"><a href="javascript:alert(1)">Unsafe</a>');
+            return !target.querySelector('script') && !target.querySelector('[onerror]') && !target.querySelector('[href]') && !target.querySelector('[src]');
+        }""")
+        assert clean, 'Unsafe markup survived the DOM allowlist'
+
     for width in (1440, 1280, 1024, 768, 390, 360, 320):
         page.set_viewport_size({'width': width, 'height': 844})
         page.wait_for_timeout(70)

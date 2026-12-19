@@ -20,7 +20,7 @@ async function harness(hash='', fixture=data, fail=false) {
       '#demo-retry':{addEventListener(){}}}[selector];},
     querySelectorAll(){return [nav];}, addEventListener(){}, dispatchEvent(){}, title:''
   };
-  const context={document,Event,location,URLSearchParams,FormData,window:{scrollTo(){},addEventListener(k,v){handlers[k]=v;}},
+  const context={document,Event,location,URLSearchParams,FormData,window:{DCHContent:{replace(target,markup){target.innerHTML=markup;}},scrollTo(){},addEventListener(k,v){handlers[k]=v;}},
     fetch:async()=>({ok:!fail,json:async()=>fixture})};
   vm.createContext(context);vm.runInContext(code,context);
   await new Promise(resolve=>setImmediate(resolve));

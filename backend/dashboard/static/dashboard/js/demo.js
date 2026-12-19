@@ -38,7 +38,7 @@
       sprint:(p.get('sprint') || '').slice(0,40), mode:p.get('mode') === 'board' ? 'board' : 'list'};
   }
   function navItem(key) {
-    const [label, glyph] = views[key];
+    const [label, glyph] = views[key] || [key, 'layers'];
     const active = state.view === key;
     return '<a class="dc-nav-link" data-dc-nav href="'+e(href(key))+'"'+(active?' aria-current="page"':'')+'>'+
       icon(glyph)+e(label)+'</a>';
@@ -328,8 +328,9 @@
     nav();
     document.querySelector('#dc-detail-dialog').close();
     const renderer=renderers[state.view];
-    main.innerHTML=typeof renderer==='function' ? renderer() :
+    const markup=typeof renderer==='function' ? renderer() :
       head(views[state.view][0])+notice('A workspace update is available. Reload this page to open this module.');
+    window.DCHContent.replace(main,markup);
     document.title=views[state.view][0]+' · Dev Coordination Hub';
     document.dispatchEvent(new Event('dc:render'));
     window.scrollTo(0,0);

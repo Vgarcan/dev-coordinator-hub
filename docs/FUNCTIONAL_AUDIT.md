@@ -27,7 +27,7 @@ Affected requirements are FR-06, FR-08, FR-11, NFR-SEC-03, NFR-QA-01 and NFR-UX-
 - Browser checks cover viewport widths 320, 360, 390, 768, 1024, 1280 and 1440. The contexts enable mobile/touch behaviour. Image checks follow Timeline → flagged task → reply → story, validate thumbnails, local uploads/removal and confirm previews issue no request.
 - CI retains viewport and story screenshots in the `browser-audit-evidence` artifact for review. Check the PR's Workspace checks run for the final outcome.
 
-Local verification passed 32 standard-library tests, 12 Node tests and 79 Django tests, including migration drift/application checks. The local Chrome download was blocked by network access. Responsive browser execution therefore runs in GitHub Actions before merge.
+Local and CI verification passed 32 standard-library tests, 12 Node tests and 80 Django tests, including migration drift/application checks. The local Chrome download was blocked by network access. Responsive browser execution runs in GitHub Actions before merge. A completed run has passed both renderers and the no-JavaScript fallback. Follow the PR checks for the latest revision.
 
 ## Limits
 

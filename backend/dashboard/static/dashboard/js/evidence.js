@@ -35,13 +35,34 @@
         figure.append(img,caption,remove); grid.append(figure);
       });
     }
+    function dimensions(bytes) {
+      const view=new DataView(bytes.buffer);
+      if(bytes[0]===137 && bytes.length>=24) return [view.getUint32(16),view.getUint32(20)];
+      // JPEG dimensions live in a bounded start-of-frame header before the scan.
+      const frames=new Set([192,193,194,195,197,198,199,201,202,203,205,206,207]);
+      let offset=2;
+      while(offset+8<bytes.length) {
+        if(bytes[offset++]!==255) break;
+        while(bytes[offset]===255) offset++;
+        const marker=bytes[offset++];
+        if(marker===218 || marker===217) break;
+        const length=view.getUint16(offset);
+        if(length<2 || offset+length>bytes.length) break;
+        if(frames.has(marker) && length>=8) return [view.getUint16(offset+5),view.getUint16(offset+3)];
+        offset+=length;
+      }
+      throw new Error('Choose a valid PNG or JPEG image.');
+    }
     async function read(file) {
-      const signature=new Uint8Array(await file.slice(0,8).arrayBuffer());
+      if(file.size>4*1024*1024) throw new Error('Choose images up to 4 MiB each.');
+      const signature=new Uint8Array(await file.arrayBuffer());
       const png=[137,80,78,71,13,10,26,10].every((byte,i)=>signature[i]===byte);
       const jpg=signature[0]===255 && signature[1]===216 && signature[2]===255;
       if(!['image/png','image/jpeg'].includes(file.type) || !(png||jpg) || file.size>4*1024*1024) {
         throw new Error('Choose PNG or JPEG images up to 4 MiB each.');
       }
+      const [width,height]=dimensions(signature);
+      if(!width || !height || width*height>12000000) throw new Error('Choose images up to 12 megapixels.');
       const bitmap=await createImageBitmap(file);
       try {
         if(bitmap.width*bitmap.height>12000000) throw new Error('Choose images up to 12 megapixels.');

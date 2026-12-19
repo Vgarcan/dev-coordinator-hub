@@ -2,6 +2,9 @@
 from uuid import uuid4
 
 from django.db import models
+from django.db.models import F
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
 
 
 class AgentMessage(models.Model):
@@ -34,3 +37,19 @@ class Evidence(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=['project', 'story', 'created'], name='story_evidence_date')]
+
+
+class EvidenceUsage(models.Model):
+    """Reserve project storage atomically, including concurrent upload attempts."""
+
+    project = models.SlugField(primary_key=True)
+    count = models.PositiveIntegerField(default=0)
+    total_bytes = models.PositiveBigIntegerField(default=0)
+
+
+@receiver(post_delete, sender=Evidence)
+def release_evidence_storage(sender, instance, **kwargs):
+    # Cascading reply deletion also releases the screenshot's reservation.
+    EvidenceUsage.objects.filter(project=instance.project).update(
+        count=F('count') - 1, total_bytes=F('total_bytes') - len(instance.image),
+    )

@@ -11,7 +11,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase
 from PIL import Image
 
-from .models import AgentMessage, Evidence
+from .models import AgentMessage, Evidence, EvidenceUsage
 
 
 class EvidenceTests(TestCase):
@@ -36,7 +36,9 @@ class EvidenceTests(TestCase):
 
     def upload(self, path=None, token=None, **changes):
         image = BytesIO()
-        Image.new('RGB', (20, 12), 'white').save(image, 'PNG')
+        metadata = Image.Exif()
+        metadata[315] = 'Discard this author metadata'
+        Image.new('RGB', (20, 12), 'white').save(image, 'PNG', exif=metadata)
         body = {'evidence_id': self.key, 'caption': 'Example mobile check',
                 'image': SimpleUploadedFile('screen.png', image.getvalue(), 'image/png')}
         return self.client.post(path or self.story, {**body, **changes},
@@ -69,8 +71,10 @@ class EvidenceTests(TestCase):
         self.assertEqual(self.upload(path, evidence_id=str(uuid4())).status_code, 201)
         self.assertEqual(len(self.read(self.story).json()['evidence']), 2)
         listing = self.read('/api/v1/projects/ui/threads/THR-001/messages/').json()['messages']
-        self.assertEqual(len(listing[0]['evidence']), 2)
-        self.assertEqual(self.read(listing[0]['evidence'][0]['url']).status_code, 200)
+        self.assertNotIn('evidence', listing[0])
+        attachments = self.read(listing[0]['evidence_url']).json()['evidence']
+        self.assertEqual(len(attachments), 2)
+        self.assertEqual(self.read(attachments[0]['url']).status_code, 200)
         reply.actor = 'someone_else'
         reply.save()
         self.assertEqual(self.upload(path, evidence_id=str(uuid4())).status_code, 403)
@@ -112,6 +116,8 @@ class EvidenceTests(TestCase):
         staff.save()
         page = self.client.get(self.private)
         self.assertContains(page, 'Story evidence')
+        self.assertContains(page, 'href="/static/dashboard/css/app.css?v=')
+        self.assertContains(page, 'src="/static/dashboard/js/evidence.js?v=')
         self.assertEqual(self.client.post(self.private, {}).status_code, 403)
         self.assertEqual(self.upload(caption='<script>marker</script>').status_code, 201)
         self.assertContains(self.client.get(self.private), '&lt;script&gt;marker&lt;/script&gt;')
@@ -131,3 +137,17 @@ class EvidenceTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(Evidence.objects.get().actor, 'staff-' + str(user.pk))
         self.assertContains(self.client.get('/stories/?project=ui&story=US-124'), self.private)
+
+    def test_storage_limits_preserve_retries_and_release_deleted_evidence(self):
+        with patch('dashboard.evidence.MAX_PROJECT_IMAGES', 1):
+            self.assertEqual(self.upload().status_code, 201)
+            self.assertEqual(self.upload().status_code, 200)
+            self.assertEqual(EvidenceUsage.objects.get().count, 1)
+            self.assertEqual(self.upload(evidence_id=str(uuid4())).status_code, 413)
+            Evidence.objects.get().delete()
+            usage = EvidenceUsage.objects.get()
+            self.assertEqual((usage.count, usage.total_bytes), (0, 0))
+            self.assertEqual(self.upload().status_code, 201)
+        with patch('dashboard.evidence.MAX_PROJECT_BYTES', 1):
+            self.assertEqual(self.upload(evidence_id=str(uuid4())).status_code, 413)
+        self.assertEqual(Evidence.objects.count(), 1)

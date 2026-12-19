@@ -14,7 +14,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods
 
 from .catalogue import DATA, scoped, timeline_data
-from .models import AgentMessage, Evidence
+from .models import AgentMessage
 
 
 def _error(reason, status):
@@ -100,15 +100,8 @@ def messages(request, project, thread):
             'id', 'message_id', 'actor', 'created', 'text',
         )[:100]
         page = list(page)
-        evidence = Evidence.objects.filter(reply_id__in=[row['id'] for row in page]).defer('image')
-        grouped = {}
-        for item in evidence.order_by('created'):
-            grouped.setdefault(item.reply_id, []).append({
-                'id': item.pk, 'caption': item.caption, 'created': item.created,
-                'url': reverse('dashboard:evidence-image', args=[project, item.pk]),
-            })
         for row in page:
-            row['evidence'] = grouped.get(row['id'], [])
+            row['evidence_url'] = reverse('dashboard:reply-evidence', args=[project, thread, row['id']])
         return JsonResponse({'messages': page})
     if request.content_type != 'application/json':
         return _error('Expected JSON', 415)
