@@ -3,7 +3,6 @@
 Requires the Django environment, Playwright for Python and Google Chrome.
 Run from a disposable checkout after running verify.py --full.
 """
-import base64
 from contextlib import contextmanager
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -85,11 +84,6 @@ def check(page, url, django):
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), width
         if width <= 390:
             expect(tiles.last).to_be_in_viewport(ratio=1)
-        if not django and width in (390, 1280):
-            jpg = page.screenshot(type='jpeg', quality=68)
-            preview = base64.b64encode(jpg).decode()
-            for offset in range(0, len(preview), 2000):
-                print(f'PREVIEW-{width}-' + preview[offset:offset+2000], flush=True)
     page.set_viewport_size({'width': 390, 'height': 844})
     page.locator('[data-dc-theme-toggle]').click()
     expect(page.locator('html')).to_have_attribute('data-dc-theme', 'dark')
@@ -102,7 +96,7 @@ def check(page, url, django):
     dialog = page.locator('dialog')
     page.locator('summary').filter(has_text='Design System').click()
     dialog.get_by_text('Open project cockpit').click()
-    expect(page.locator('#project-scope')).to_have_value('ui')
+    expect(page.locator('.dc-banner #project-scope')).to_have_value('ui')
     tiles.filter(has_text='User stories').click()
     summaries = page.locator('.dc-record > summary')
     expect(summaries).to_have_count(4)
@@ -133,7 +127,7 @@ def check(page, url, django):
     expect(summaries).to_have_count(1)
     expect(summaries.first).to_contain_text('DEMO-011')
     page.locator('.dc-bottom-nav a').first.click()
-    expect(page.locator('#project-scope')).to_have_value('ui')
+    expect(page.locator('.dc-banner #project-scope')).to_have_value('ui')
     page.locator('#project-scope').select_option('docs')
     expect(tiles.filter(has_text='User stories')).to_contain_text('2 in scope')
     assert page.evaluate('window.sameDocument === true'), 'Unexpected page reload'
