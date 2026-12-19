@@ -1,6 +1,8 @@
 <nav class="dc-bottom-nav" aria-label="Quick navigation">
-    <a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:home' %}{% if selected_project %}?project={{ selected_project|urlencode }}{% endif %}" {% if request.resolver_match.view_name == 'dashboard:home' %}aria-current="page"{% endif %}><span class="dc-nav-icon" aria-hidden="true">▦</span>Overview</a>
-    <a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:tasks' %}{% if selected_project %}?project={{ selected_project|urlencode }}{% endif %}" {% if request.resolver_match.view_name == 'dashboard:tasks' %}aria-current="page"{% endif %}><span class="dc-nav-icon" aria-hidden="true">▤</span>Work items</a>
-    <a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:conversations' %}{% if selected_project %}?project={{ selected_project|urlencode }}{% endif %}" {% if request.resolver_match.view_name == 'dashboard:conversations' %}aria-current="page"{% endif %}><span class="dc-nav-icon" aria-hidden="true">□</span>Threads</a>
-    <a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:agents' %}{% if selected_project %}?project={{ selected_project|urlencode }}{% endif %}" {% if request.resolver_match.view_name == 'dashboard:agents' %}aria-current="page"{% endif %}><span class="dc-nav-icon" aria-hidden="true">✧</span>Agents</a>
+  {% with here=request.resolver_match.url_name %}
+  <a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:home' %}{% if selected_project %}?project={{ selected_project }}{% endif %}" {% if here == 'home' %}aria-current="page"{% endif %}><i data-glyph="grid"></i>Cockpit</a>
+  <a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:tasks' %}{% if selected_project %}?project={{ selected_project }}{% endif %}" {% if here == 'tasks' %}aria-current="page"{% endif %}><i data-glyph="list"></i>Work</a>
+  <a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:conversations' %}{% if selected_project %}?project={{ selected_project }}{% endif %}" {% if here == 'conversations' %}aria-current="page"{% endif %}><i data-glyph="chat"></i>Threads</a>
+  <a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:agents' %}{% if selected_project %}?project={{ selected_project }}{% endif %}" {% if here == 'agents' %}aria-current="page"{% endif %}><i data-glyph="users"></i>Agents</a>
+  {% endwith %}
 </nav>

@@ -1,0 +1,17 @@
+{% if key == 'board' %}{% url 'dashboard:tasks' as destination %}{% elif key == 'repositories' %}{% url 'repositories:list' as destination %}{% else %}{% url 'dashboard:'|add:key as destination %}{% endif %}
+<a class="{% if tile %}dc-tile{% else %}dc-nav-link{% endif %}" data-dc-nav href="{{ destination }}{% if key == 'board' %}?mode=board{% if selected_project %}&amp;project={{ selected_project|urlencode }}{% endif %}{% elif selected_project and key != 'repositories' %}?project={{ selected_project|urlencode }}{% endif %}"
+ {% if here == key and mode != 'board' or key == 'board' and mode == 'board' or here == 'list' and key == 'repositories' %}aria-current="page"{% endif %}>
+  <i class="dc-tile-icon" data-glyph="{{ glyph }}" aria-hidden="true"></i>
+  <span><strong>{{ label }}</strong>{% if tile %}<small>
+    {% if key == 'projects' %}{{ projects|length }} projects
+    {% elif key == 'stories' %}{{ stories|length }} in scope
+    {% elif key == 'sprints' %}{{ active_count }} active
+    {% elif key == 'tasks' %}{{ tasks|length }} in scope
+    {% elif key == 'board' %}{{ done_count }} of {{ tasks|length }} complete
+    {% elif key == 'repositories' %}Staff inventory
+    {% elif key == 'conversations' %}{{ threads|length }} discussions
+    {% elif key == 'agents' %}{{ agents|length }} worker profiles
+    {% else %}Integration guide{% endif %}
+  </small>{% endif %}</span>
+  {% if tile %}<i data-glyph="next" aria-hidden="true"></i>{% endif %}
+</a>

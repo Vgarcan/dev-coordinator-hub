@@ -15,7 +15,7 @@ def source(path):
 
 class WorkspaceSourceTests(unittest.TestCase):
     def test_views_share_shell_and_have_heading(self):
-        for name in ("home", "tasks", "agents", "conversations", "activity", "governance"):
+        for name in ("home", "tasks", "agents", "conversations", "activity", "governance", "planning", "api"):
             with self.subTest(name=name):
                 markup = source(TEMPLATES / (name + ".html"))
                 self.assertIn("{% extends 'base.html' %}", markup)
@@ -53,10 +53,18 @@ class WorkspaceSourceTests(unittest.TestCase):
         fixture = json.loads(source(STATIC / "data/workspace.json"))
         task_ids = {task["id"] for task in fixture["tasks"]}
         projects = {project["id"] for project in fixture["projects"]}
+        stories = {story["id"]: story for story in fixture["stories"]}
+        sprints = {sprint["id"]: sprint for sprint in fixture["sprints"]}
+        self.assertEqual(len(stories), len(fixture["stories"]))
+        self.assertEqual(len(sprints), len(fixture["sprints"]))
+        for story in stories.values():
+            self.assertIn(story["project"], projects)
+            if story["sprint"]:
+                self.assertEqual(story["project"], sprints[story["sprint"]]["project"])
         statuses = dict(fixture["statuses"])
         self.assertEqual(len(task_ids), len(fixture["tasks"]))
         for task in fixture["tasks"]:
-            self.assertIn(task["project"], projects)
+            self.assertEqual(task["project"], stories[task["story"]]["project"])
             self.assertEqual(task["status_label"], statuses[task["status"]])
         for item in fixture["threads"] + fixture["events"]:
             self.assertIn(item["task"], task_ids)

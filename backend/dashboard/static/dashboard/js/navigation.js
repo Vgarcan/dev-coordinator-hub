@@ -8,10 +8,6 @@
   const loadStatus = document.querySelector('#dc-load-status');
   const allowed = new Set(Array.from(document.querySelectorAll('a[data-dc-nav]'), a => new URL(a.href).pathname));
   const isInternal = url => url.origin === location.origin && allowed.has(url.pathname);
-  const updateNav = url => document.querySelectorAll('a[data-dc-nav]').forEach(link => {
-    if (new URL(link.href).pathname === url.pathname) link.setAttribute('aria-current','page');
-    else link.removeAttribute('aria-current');
-  });
   async function navigate(url, push = true) {
     if (!isInternal(url)) { location.assign(url.href); return; }
     // Cancel stale requests to prevent out-of-order rendering on rapid taps.
@@ -34,14 +30,18 @@
       document.title = page.title;
       if (push) history.pushState({workspace:true},'',url.href);
       // Refresh scope-aware URLs without replacing the persistent navigation shell.
-      const navLinks = page.querySelectorAll('a[data-dc-nav]');
-      document.querySelectorAll('a[data-dc-nav]').forEach((link,index) => {
+      const selector = '.dc-topbar [data-dc-nav], .dc-bottom-nav [data-dc-nav], .dc-brand';
+      const navLinks = page.querySelectorAll(selector);
+      document.querySelectorAll(selector).forEach((link,index) => {
         const next = navLinks[index];
-        if (next && isInternal(new URL(next.getAttribute('href'),url.href))) link.href = new URL(next.getAttribute('href'),url.href).href;
+        if (!next) return;
+        const destination = new URL(next.getAttribute('href'),url.href);
+        if (!isInternal(destination)) return;
+        link.href = destination.href;
+        if (next.hasAttribute('aria-current')) link.setAttribute('aria-current','page');
+        else link.removeAttribute('aria-current');
       });
-      updateNav(url);
-      const view = page.querySelector('#dc-current-view');
-      if (view) document.querySelector('#dc-current-view').textContent = view.textContent;
+      document.dispatchEvent(new Event('dc:render'));
       document.querySelector('#dc-detail-dialog')?.close();
       window.scrollTo(0,0);
       main.focus({preventScroll:true});
@@ -67,6 +67,14 @@
     if (!form.matches('form[data-dc-filter]') || form.method.toLowerCase() !== 'get') return;
     const url = new URL(form.action); if (!isInternal(url)) return;
     event.preventDefault(); url.search = new URLSearchParams(new FormData(form)).toString(); navigate(url);
+  });
+  document.addEventListener('change',event => {
+    if (event.target.id === 'project-scope') event.target.form.requestSubmit();
+    // A story belongs to exactly one project. Drop it if the user changes project.
+    if (event.target.id === 'task-project') {
+      const story = event.target.form.elements.namedItem('story');
+      if (story) story.value = '';
+    }
   });
   window.addEventListener('popstate', () => navigate(new URL(location.href),false));
 })();

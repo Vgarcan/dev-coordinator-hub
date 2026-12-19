@@ -1,106 +1,110 @@
-"""Read-only workspace presentation; no task dispatch or runtime discovery."""
-import json
-from pathlib import Path
-
+"""Server-rendered destinations with scoped GET links and progressive Fetch."""
 from django.shortcuts import render
 
-# Shared public-safe examples also consumed by the static Pages mock.
-DATA = json.loads(
-    (Path(__file__).parent / 'static/dashboard/data/workspace.json').read_text(encoding='utf-8')
-)
-DEMO_TASKS = DATA['tasks']
-DEMO_STATUS_CHOICES = DATA['statuses']
-DEMO_AGENT_PROFILES = DATA['agents']
-ATTENTION = {'blocked', 'auth_required', 'waiting_approval', 'review'}
+from .catalogue import ATTENTION, DATA, STORIES, navigation, planning_records, scoped
 
 
 def _project(request):
-    selected = request.GET.get('project', '')
-    return selected if selected in {item['id'] for item in DATA['projects']} else ''
-
-
-def _scoped(items, project):
-    return [item for item in items if not project or item['project'] == project]
-
-
-def _scope_context(project):
-    return {'projects': DATA['projects'], 'selected_project': project}
+    return navigation(request)['selected_project']
 
 
 def home(request):
-    """Keep attention items and communication visible on one dashboard."""
+    """Bring all modules and the priority queue within a single tap."""
     project = _project(request)
-    tasks = _scoped(DEMO_TASKS, project)
+    tasks = scoped('tasks', project)
+    threads = scoped('threads', project)
+    stories, sprints = planning_records(project)
+    attention = [task for task in tasks if task['status'] in ATTENTION]
     return render(request, 'dashboard/home.html', {
-        **_scope_context(project),
-        'tasks': tasks,
-        'attention_tasks': [task for task in tasks if task['status'] in ATTENTION],
-        'agents': DEMO_AGENT_PROFILES,
-        'threads': _scoped(DATA['threads'], project),
-        'events': _scoped(DATA['events'], project),
-        'attention_count': sum(t['status'] in ATTENTION for t in tasks),
-        'view_label': 'Overview',
+        'tasks': tasks, 'attention_tasks': attention, 'attention_count': len(attention),
+        'threads': threads, 'events': scoped('events', project), 'view_label': 'Cockpit',
+        'stories': stories, 'sprints': sprints, 'agents': DATA['agents'],
+        'active_count': sum(s['state'] == 'Active' for s in sprints),
+        'done_count': sum(t['status'] == 'done' for t in tasks),
+    })
+
+
+def planning(request, section):
+    """Stories may be in the backlog or assigned to one sprint in their project."""
+    project = '' if section == 'projects' else _project(request)
+    stories, sprints = planning_records(project)
+    story = request.GET.get('story', '')[:40]
+    if story and section == 'stories':
+        stories = [s for s in stories if s['id'] == story]
+    sprint = request.GET.get('sprint', '')[:40]
+    if sprint and section == 'stories':
+        stories = [s for s in stories if (s['sprint'] or 'backlog') == sprint]
+    if sprint and section == 'sprints':
+        sprints = [s for s in sprints if s['id'] == sprint]
+    label = {'projects': 'Projects', 'stories': 'User stories', 'sprints': 'Sprints'}[section]
+    return render(request, 'dashboard/planning.html', {
+        'section': section, 'view_label': label, 'stories': stories, 'sprints': sprints,
+        'sprint_filter': sprint, 'story_filter': story, 'project_rows': [
+            {**p, 'count': len(scoped('stories', p['id']))} for p in DATA['projects']
+        ],
     })
 
 
 def task_list(request):
-    """Filter mock work items using validated GET parameters only."""
-    selected_status = request.GET.get('status', '')
-    if selected_status not in dict(DEMO_STATUS_CHOICES) and selected_status != 'attention':
-        selected_status = ''
+    """Preserve project/story filters while switching between list and board."""
+    status = request.GET.get('status', '')
+    if status not in dict(DATA['statuses']) and status != 'attention':
+        status = ''
     query = request.GET.get('q', '').strip()[:100]
     project = _project(request)
+    story = request.GET.get('story', '')[:40]
+    candidates = scoped('tasks', project)
     tasks = [
-        task for task in DEMO_TASKS
-        if (not selected_status or task['status'] == selected_status or
-            (selected_status == 'attention' and task['status'] in ATTENTION))
-        and (not project or task['project'] == project)
+        task for task in candidates
+        if (not status or task['status'] == status or
+            (status == 'attention' and task['status'] in ATTENTION))
+        and (not story or task['story'] == story)
         and (not query or query.casefold() in ' '.join(
-            (task['id'], task['title'], task['repository'], task['agent'])
+            (task['id'], task['title'], task['repository'], task['agent'], task['story'])
         ).casefold())
     ]
     mode = 'board' if request.GET.get('mode') == 'board' else 'list'
     groups = (
-        ('Planning', {'draft', 'ready', 'preparing'}),
-        ('Attention', ATTENTION | {'failed'}),
-        ('Execution & outcome', {'running', 'done', 'cancelled'}),
+        ('Planned', {'draft', 'ready', 'preparing'}),
+        ('In progress', {'running', 'review', 'waiting_approval'}),
+        ('Blocked', {'blocked', 'failed', 'auth_required'}),
+        ('Closed', {'done', 'cancelled'}),
     )
     return render(request, 'dashboard/tasks.html', {
-        'mode': mode,
-        'board_columns': [(name, [task for task in tasks if task['status'] in statuses])
-                          for name, statuses in groups],
-        'tasks': tasks, 'total_tasks': len(DEMO_TASKS),
-        'status_choices': [('attention', 'Needs attention'), *DEMO_STATUS_CHOICES], 'selected_status': selected_status,
-        'search': query, **_scope_context(project),
-        'is_filtered': bool(selected_status or query or project), 'view_label': 'Work items',
+        'mode': mode, 'selected_story': story, 'story': STORIES.get(story),
+        'board_columns': [(name, [t for t in tasks if t['status'] in states])
+                          for name, states in groups],
+        'tasks': tasks, 'total_tasks': len(candidates),
+        'status_choices': [('attention', 'Needs attention'), *DATA['statuses']],
+        'selected_status': status, 'search': query,
+        'is_filtered': bool(status or query or project or story), 'view_label': 'Work items',
     })
 
 
 def agent_gallery(request):
-    """Render proposed roles without querying the CLI or local models."""
     return render(request, 'dashboard/agents.html', {
-        **_scope_context(_project(request)), 'agents': DEMO_AGENT_PROFILES, 'view_label': 'Agents',
+        'agents': DATA['agents'], 'view_label': 'Agents',
     })
 
 
 def conversations(request):
-    """Read-only examples of task-linked agent/human threads (not a forum backend)."""
-    project = _project(request)
+    """Public examples only. Private API messages never enter this response."""
     task_id = request.GET.get('task', '')[:40]
-    threads = [t for t in _scoped(DATA['threads'], project) if not task_id or t['task'] == task_id]
+    threads = [t for t in scoped('threads', _project(request)) if not task_id or t['task'] == task_id]
     return render(request, 'dashboard/conversations.html', {
-        **_scope_context(project), 'threads': threads, 'selected_task': task_id, 'view_label': 'Conversations',
+        'threads': threads, 'selected_task': task_id, 'view_label': 'Threads',
     })
 
 
 def activity(request):
-    """Fictional activity; never claims to be a real audit trail."""
-    project = _project(request)
     return render(request, 'dashboard/activity.html', {
-        **_scope_context(project), 'events': _scoped(DATA['events'], project), 'view_label': 'Activity',
+        'events': scoped('events', _project(request)), 'view_label': 'Activity',
     })
 
 
 def governance(request):
-    """Explain the currently unimplemented trust and runtime boundaries."""
-    return render(request, 'dashboard/governance.html', {**_scope_context(_project(request)), 'view_label': 'Security & limits'})
+    return render(request, 'dashboard/governance.html', {'view_label': 'Security & limits'})
+
+
+def api_guide(request):
+    return render(request, 'dashboard/api.html', {'view_label': 'Agent API'})

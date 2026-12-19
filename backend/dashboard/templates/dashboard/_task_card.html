@@ -1,11 +1,12 @@
 {# Fictional examples; native details degrade gracefully without JavaScript. #}
 <details class="dc-record">
     <summary>
-        <span class="dc-record-icon" aria-hidden="true">▤</span>
+        <i class="dc-record-icon" data-glyph="list"></i>
         <span class="dc-record-copy"><strong>{{ task.title }}</strong><small>{{ task.id }} · {{ task.repository }}</small></span>
         <span class="dc-tag dc-state-{{ task.status }}">{{ task.status_label }}</span><span class="dc-chevron" aria-hidden="true">›</span>
     </summary>
     <article class="dc-record-detail">
+        <p>{{ task.id }} · {{ task.story }}</p>
         <p>{{ task.description }}</p>
         <dl>
             <div><dt>Example repository</dt><dd>{{ task.repository }}</dd></div>
@@ -14,6 +15,7 @@
             <div><dt>Illustrative next step</dt><dd>{{ task.next_step }}</dd></div>
         </dl>
         {% if task.status == 'auth_required' %}{% include 'dashboard/_auth_required_help.html' with task=task %}{% endif %}
+        <a class="dc-button" href="{% url 'dashboard:stories' %}?project={{ task.project }}&amp;story={{ task.story }}">User story · {{ task.story }}</a>
         <a class="dc-button dc-button-secondary" href="{% url 'dashboard:conversations' %}?task={{ task.id|urlencode }}&amp;project={{ task.project|urlencode }}">Related conversations</a>
         <p class="dc-status-line">Fictional example · No execution available</p>
     </article>

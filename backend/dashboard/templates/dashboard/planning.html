@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+{% block title %}{{ view_label }} — Dev Coordination Hub{% endblock %}
+{% block content %}
+<header class="dc-page-head"><h1>{{ view_label }}</h1>
+  {% if section == 'projects' %}<a class="dc-button" href="{% url 'dashboard:home' %}">All projects</a>
+  {% else %}{% include 'dashboard/_project_scope.html' %}{% endif %}
+</header>
+{% if section == 'stories' %}<div class="dc-filter-actions">
+  <a class="dc-button" href="{% url 'dashboard:stories' %}?project={{ selected_project }}">All stories</a>
+  <a class="dc-button" href="{% url 'dashboard:stories' %}?project={{ selected_project }}&amp;sprint=backlog">Backlog</a>
+  {% if sprint_filter or story_filter %}<span class="dc-tag">{{ sprint_filter|default:story_filter }}</span>{% endif %}
+</div>{% endif %}
+{% if section == 'sprints' and sprint_filter %}<div class="dc-filter-actions"><a class="dc-button" href="{% url 'dashboard:sprints' %}?project={{ selected_project }}">All sprints</a></div>{% endif %}
+<div class="dc-panel">
+{% if section == 'projects' %}
+  {% for project in project_rows %}
+  <details class="dc-record"><summary><i class="dc-record-icon" data-glyph="layers"></i><span class="dc-record-copy"><strong>{{ project.name }}</strong><small>{{ project.description }}</small></span><span class="dc-tag">{{ project.count }} stories</span></summary>
+    <article class="dc-record-detail"><p>{{ project.description }}</p>
+      <a class="dc-button dc-button-primary" href="{% url 'dashboard:home' %}?project={{ project.id }}">Open project cockpit</a>
+      <a class="dc-button" href="{% url 'dashboard:stories' %}?project={{ project.id }}">User stories</a>
+      <a class="dc-button" href="{% url 'dashboard:sprints' %}?project={{ project.id }}">Sprints</a>
+    </article>
+  </details>
+  {% endfor %}
+{% elif section == 'stories' %}
+  {% for story in stories %}
+  <details class="dc-record"><summary><i class="dc-record-icon" data-glyph="book"></i><span class="dc-record-copy"><strong>{{ story.title }}</strong><small>{{ story.id }} · {{ story.project_name }} · {{ story.points }} pts · {{ story.sprint|default:"Backlog" }}</small></span><span class="dc-tag">{% if story.done %}Done{% elif story.sprint %}Planned{% else %}Backlog{% endif %}</span></summary>
+    <article class="dc-record-detail"><p>{{ story.goal }}</p><div><h3>Acceptance criteria</h3><p>{{ story.criteria }}</p></div>
+      <a class="dc-button dc-button-primary" href="{% url 'dashboard:tasks' %}?project={{ story.project }}&amp;story={{ story.id }}">Work items ({{ story.tasks|length }})</a>
+      {% if story.sprint %}<a class="dc-button" href="{% url 'dashboard:sprints' %}?project={{ story.project }}&amp;sprint={{ story.sprint }}">View sprint · {{ story.sprint }}</a>{% else %}<p>Backlog · No sprint assigned</p>{% endif %}
+    </article>
+  </details>
+  {% empty %}<p class="dc-empty-state">No stories match this scope.</p>{% endfor %}
+{% else %}
+  {% for sprint in sprints %}
+  <details class="dc-record"><summary><i class="dc-record-icon" data-glyph="cycle"></i><span class="dc-record-copy"><strong>{{ sprint.name }} · {{ sprint.goal }}</strong><small>{{ sprint.project_name }} · {{ sprint.period }} · {{ sprint.completed }}/{{ sprint.stories|length }} stories complete</small></span><span class="dc-tag">{{ sprint.state }}</span></summary>
+    <article class="dc-record-detail"><p>{{ sprint.id }} · {{ sprint.period }} · {{ sprint.state }}</p>
+      {% for story in sprint.stories %}<a class="dc-button" href="{% url 'dashboard:tasks' %}?project={{ sprint.project }}&amp;story={{ story.id }}">{{ story.id }} · {{ story.title }}</a>{% endfor %}
+      <a class="dc-button dc-button-primary" href="{% url 'dashboard:stories' %}?project={{ sprint.project }}&amp;sprint={{ sprint.id }}">View sprint stories</a>
+    </article>
+  </details>
+  {% empty %}<p class="dc-empty-state">No sprints match this scope.</p>{% endfor %}
+{% endif %}
+</div>
+{% endblock %}

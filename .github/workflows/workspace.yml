@@ -25,3 +25,7 @@ jobs:
         run: |
           python -m pip install -r backend/requirements.txt
           python backend/scripts/verify.py --full
+      - name: Test the Pages subpath and Django AJAX in Chrome
+        run: |
+          python -m pip install playwright
+          python backend/scripts/check_browser.py

@@ -2,17 +2,18 @@
 {% block title %}Work items — Dev Coordination Hub{% endblock %}
 {% block content %}
 <header class="dc-page-head"><div><h1>Work items</h1><p>Find an example task and open its context, next step and related conversations.</p></div></header>
-<div class="dc-notice"><strong>Simulation only.</strong> All {{ total_tasks }} records are fictional. No agents are connected. No approval or dispatch is available.</div>
+<div class="dc-notice"><strong>Simulation only.</strong> The {{ total_tasks }} records in scope are fictional. No agents are connected. No approval or dispatch is available.</div>
 <form class="dc-task-filter" method="get" action="{% url 'dashboard:tasks' %}" data-dc-filter>
+    {% if selected_story %}<input type="hidden" name="story" value="{{ selected_story }}"><span class="dc-tag">{{ selected_story }} · {{ story.title }}</span>{% endif %}
     {% if mode == 'board' %}<input type="hidden" name="mode" value="board">{% endif %}
-    <div class="dc-filter-field dc-filter-grow"><label for="task-query">Search</label><input type="search" id="task-query" name="q" maxlength="100" value="{{ search }}" placeholder="Task, ID, repository or agent"></div>
+    <div class="dc-filter-field dc-filter-grow"><label for="task-query">Search</label><input type="search" id="task-query" name="q" maxlength="100" value="{{ search }}" placeholder="Task, ID, story, repository or agent"></div>
     <div class="dc-filter-field"><label for="task-project">Project</label><select id="task-project" name="project"><option value="">All projects</option>{% for project in projects %}<option value="{{ project.id }}" {% if selected_project == project.id %}selected{% endif %}>{{ project.name }}</option>{% endfor %}</select></div>
     <div class="dc-filter-field"><label for="task-status">Lifecycle status</label><select id="task-status" name="status"><option value="">All statuses</option>{% for value, label in status_choices %}<option value="{{ value }}" {% if selected_status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
-    <div class="dc-filter-actions"><button class="dc-button dc-button-primary" type="submit">Apply filters</button>{% if is_filtered %}<a class="dc-button" href="{% url 'dashboard:tasks' %}">Clear</a>{% endif %}</div>
+    <div class="dc-filter-actions"><button class="dc-button dc-button-primary" type="submit">Apply filters</button>{% if is_filtered %}<a class="dc-button" href="{% url 'dashboard:tasks' %}?project={{ selected_project }}&amp;mode={{ mode }}">Clear</a>{% endif %}</div>
 </form>
-<div class="dc-filter-actions" style="margin-bottom:14px">
-    <a class="dc-button {% if mode == 'list' %}dc-button-primary{% endif %}" href="{% url 'dashboard:tasks' %}?project={{ selected_project|urlencode }}&amp;q={{ search|urlencode }}&amp;status={{ selected_status|urlencode }}">List</a>
-    <a class="dc-button {% if mode == 'board' %}dc-button-primary{% endif %}" href="{% url 'dashboard:tasks' %}?project={{ selected_project|urlencode }}&amp;q={{ search|urlencode }}&amp;status={{ selected_status|urlencode }}&amp;mode=board">Board</a>
+<div class="dc-filter-actions">
+    <a class="dc-button {% if mode == 'list' %}dc-button-primary{% endif %}" href="{% url 'dashboard:tasks' %}?story={{ selected_story|urlencode }}&amp;project={{ selected_project|urlencode }}&amp;q={{ search|urlencode }}&amp;status={{ selected_status|urlencode }}">List</a>
+    <a class="dc-button {% if mode == 'board' %}dc-button-primary{% endif %}" href="{% url 'dashboard:tasks' %}?story={{ selected_story|urlencode }}&amp;project={{ selected_project|urlencode }}&amp;q={{ search|urlencode }}&amp;status={{ selected_status|urlencode }}&amp;mode=board">Board</a>
 </div>
 <p class="dc-filter-count" role="status">Showing {{ tasks|length }} of {{ total_tasks }} fictional tasks.</p>
 {% if mode == 'board' %}

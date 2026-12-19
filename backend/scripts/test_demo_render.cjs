@@ -15,20 +15,21 @@ async function harness(hash='', fixture=data, fail=false) {
   const location={hash};
   const document={
     querySelector(selector){return {'#main-content':main,'#dc-load-status':status,
-      '[data-demo-quick-nav]':nav,'#dc-current-view':label,'#dc-detail-dialog':{open:false},
+      '[data-demo-quick-nav]':nav,'#dc-current-view':label,'#dc-detail-dialog':{open:false,close(){}},
+      '[data-demo-primary]':{},'[data-demo-nav]':{},'.dc-brand':{},
       '#demo-retry':{addEventListener(){}}}[selector];},
-    querySelectorAll(){return [nav];}, addEventListener(){}, title:''
+    querySelectorAll(){return [nav];}, addEventListener(){}, dispatchEvent(){}, title:''
   };
-  const context={document,location,URLSearchParams,FormData,window:{scrollTo(){},addEventListener(k,v){handlers[k]=v;}},
+  const context={document,Event,location,URLSearchParams,FormData,window:{scrollTo(){},addEventListener(k,v){handlers[k]=v;}},
     fetch:async()=>({ok:!fail,json:async()=>fixture})};
   vm.createContext(context);vm.runInContext(code,context);
   await new Promise(resolve=>setImmediate(resolve));
   return {main,label,location,change(hash){location.hash=hash;handlers.hashchange();}};
 }
 test('overview contains central work, conversations and truthful status',async()=>{
-  const app=await harness();assert.match(app.main.innerHTML,/Workspace overview/);
-  assert.match(app.main.innerHTML,/Needs attention/);assert.match(app.main.innerHTML,/Conversations/);
-  assert.match(app.main.innerHTML,/No agents or private GitHub bridge connected/);
+  const app=await harness();assert.match(app.main.innerHTML,/Project cockpit/);
+  assert.match(app.main.innerHTML,/Needs attention/);assert.match(app.main.innerHTML,/Threads/);
+  assert.match(app.main.innerHTML,/No agents connected/);
 });
 test('project scope flows through work and threads',async()=>{
   const app=await harness('#overview?project=ui');assert.match(app.main.innerHTML,/DEMO-003/);
@@ -56,6 +57,28 @@ test('fixture content and filter input are HTML escaped',async()=>{
   app.change('#tasks?q=%22%3E%3Cscript%3E');assert.doesNotMatch(app.main.innerHTML,/<script>/);
 });
 test('failed fetch has actionable error',async()=>{
-  const app=await harness('',data,true);assert.match(app.main.innerHTML,/Demo data could not be loaded/);
+  const app=await harness('',data,true);assert.match(app.main.innerHTML,/Could not load the demo/);
   assert.match(app.main.innerHTML,/Retry/);
+});
+test('nine scoped modules with valid destinations',async()=>{
+  const app=await harness('#overview?project=ui');
+  const links=[...app.main.innerHTML.matchAll(/class="dc-tile" href="(#\w+\?project=ui)"/g)];
+  assert.equal(links.length,9);
+  for(const [,href] of links){
+    app.change(href);
+    assert.match(app.main.innerHTML,/<h1>/);
+    assert.doesNotMatch(app.main.innerHTML,/Project cockpit/);
+  }
+});
+test('sprint, backlog and work item links preserve the selected project',async()=>{
+  const app=await harness('#stories?project=ui&story=US-124');
+  assert.match(app.main.innerHTML,/#sprints\?project=ui&amp;sprint=SP-12/);
+  assert.match(app.main.innerHTML,/#tasks\?project=ui&amp;story=US-124/);
+  app.change('#sprints?project=ui&sprint=SP-12');
+  assert.match(app.main.innerHTML,/1\/2 stories complete/);
+  app.change('#stories?project=ui&sprint=backlog');
+  assert.match(app.main.innerHTML,/US-127/);
+  assert.doesNotMatch(app.main.innerHTML,/US-124|US-042/);
+  app.change('#board?project=ui&story=US-124');
+  assert.match(app.main.innerHTML,/Showing 2 of 5/);
 });
