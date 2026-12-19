@@ -45,7 +45,7 @@ class WorkspaceSourceTests(unittest.TestCase):
         for name in ("tasks", "agents", "conversations", "activity", "governance", "_auth_required_help"):
             self.assertNotIn('method="post"', source(TEMPLATES / (name + ".html")))
         self.assertIn('method="get"', source(TEMPLATES / "tasks.html"))
-        self.assertIn("task.status == 'auth_required'", source(TEMPLATES / "_task_card.html"))
+        self.assertIn("task.status == 'auth_required'", source(TEMPLATES / "_task_detail.html"))
         self.assertIn("same non-root Linux account", source(TEMPLATES / "_auth_required_help.html"))
         self.assertIn("@staff_member_required", source(BACKEND / "repositories/views.py"))
 

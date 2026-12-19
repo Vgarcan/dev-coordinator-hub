@@ -8,8 +8,10 @@
   <title>Project cockpit · Dev Coordination Hub</title>
   <!-- Local styles are complete even when external stylesheets are unavailable. -->
   <link rel="stylesheet" href="backend/dashboard/static/dashboard/css/app.css">
+  <link rel="stylesheet" href="backend/dashboard/static/dashboard/css/feed.css">
   <script src="backend/dashboard/static/dashboard/js/icons.js" defer></script>
   <script src="backend/dashboard/static/dashboard/js/workspace.js" defer></script>
+  <script src="backend/dashboard/static/dashboard/js/guide.js" defer></script>
   <script src="backend/dashboard/static/dashboard/js/demo.js" defer></script>
 </head>
 <body class="dc-shell">
@@ -22,6 +24,7 @@
       </a>
       <nav class="dc-desktop-nav" aria-label="Primary navigation" data-demo-primary></nav>
       <div class="dc-topbar-actions">
+        <button type="button" data-start-guide disabled class="dc-guide-start" lang="es" aria-label="Guía interactiva"><i data-glyph="guide"></i>Guía</button>
         <span class="dc-status-pill" title="Public demo · No agents connected">Demo</span>
         <button type="button" class="dc-icon-button" data-dc-search aria-label="Search workspace" title="Search workspace (Ctrl + K)"><i data-glyph="search"></i></button>
         <button type="button" class="dc-icon-button" data-dc-theme-toggle aria-label="Switch theme"><i data-glyph="moon"></i></button>
@@ -36,7 +39,13 @@
     <div class="dc-panel dc-panel-inner" role="status">Loading demo workspace…</div>
     <noscript>Enable JavaScript to explore the demo or read the <a href="https://github.com/Vgarcan/dev-coordinator-hub">project documentation</a>.</noscript>
   </main>
-  <nav class="dc-bottom-nav" data-demo-quick-nav aria-label="Quick navigation"></nav>
+  <nav class="dc-bottom-nav" data-demo-quick-nav aria-label="Quick navigation">
+    <a class="dc-nav-link" data-view="overview" href="#overview"><i data-glyph="grid"></i>Cockpit</a>
+    <a class="dc-nav-link" data-view="tasks" href="#tasks"><i data-glyph="list"></i>Work</a>
+    <a class="dc-nav-link" data-view="conversations" href="#conversations"><i data-glyph="chat"></i>Threads</a>
+    <a class="dc-nav-link" data-view="agents" href="#agents"><i data-glyph="users"></i>Agents</a>
+    <button type="button" data-start-guide disabled class="dc-guide-start" lang="es" aria-label="Guía interactiva"><i data-glyph="guide"></i>Guía</button>
+  </nav>
   <dialog id="dc-detail-dialog" class="dc-dialog" aria-labelledby="dc-dialog-title">
     <header class="dc-dialog-header"><h2 id="dc-dialog-title">Details</h2><button type="button" class="dc-icon-button dc-dialog-close" data-dc-close aria-label="Close details">×</button></header>
     <div id="dc-dialog-body"></div>

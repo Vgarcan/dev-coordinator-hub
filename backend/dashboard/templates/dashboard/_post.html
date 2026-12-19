@@ -1,0 +1,34 @@
+{% with thread=task.thread %}
+<article class="dc-post dc-panel" data-item="{{ task.id }}">
+  <details class="dc-record">
+    <summary>
+      <span class="dc-byline">
+        <span class="dc-monogram dc-project-{{ task.project }}" aria-hidden="true">{{ task.initials }}</span>
+        <span class="dc-source">{{ task.project_name }}<small>{{ task.id }}</small></span>
+        <span class="dc-tag dc-state-{{ task.status }}">{{ task.status_label }}</span>
+      </span>
+      <strong>{{ task.title }}</strong>
+      <span class="dc-excerpt">{{ task.description }}</span>
+    </summary>
+    {% include 'dashboard/_task_detail.html' %}
+  </details>
+  <footer>
+    {% if thread %}
+      {% with last=thread.messages|last %}
+      <details class="dc-discussion">
+        <summary>
+          <span class="dc-last"><b>{{ last.actor }}</b> {{ last.text }} <time>{{ last.time }}</time></span>
+          <span class="dc-post-action"><i data-glyph="chat"></i>{{ thread.messages|length }} message{{ thread.messages|length|pluralize }} <i data-glyph="down"></i></span>
+        </summary>
+        <div class="dc-discussion-body">
+          {% include 'dashboard/_messages.html' %}
+          <div data-practice></div>
+          <a href="{% url 'dashboard:conversations' %}?project={{ task.project }}&amp;task={{ task.id }}">Open in Threads →</a>
+        </div>
+      </details>
+      {% endwith %}
+    {% endif %}
+    <a class="dc-post-action dc-story-link" href="{% url 'dashboard:stories' %}?project={{ task.project }}&amp;story={{ task.story }}"><i data-glyph="book"></i>{{ task.story }}</a>
+  </footer>
+</article>
+{% endwith %}

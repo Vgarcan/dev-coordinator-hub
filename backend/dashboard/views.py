@@ -1,7 +1,7 @@
 """Server-rendered destinations with scoped GET links and progressive Fetch."""
 from django.shortcuts import render
 
-from .catalogue import ATTENTION, DATA, STORIES, navigation, planning_records, scoped
+from .catalogue import ATTENTION, DATA, PROJECTS, STORIES, navigation, planning_records, scoped
 
 
 def _project(request):
@@ -53,9 +53,18 @@ def task_list(request):
     query = request.GET.get('q', '').strip()[:100]
     project = _project(request)
     story = request.GET.get('story', '')[:40]
+    # Native form submission can keep a hidden story from the previous project.
+    if project and story in STORIES and STORIES[story]['project'] != project:
+        story = ''
     candidates = scoped('tasks', project)
+    threads = {t['task']: t for t in scoped('threads', project) if t['messages']}
+    # Surface the most recent discussions first. Never read private API messages.
+    feed = sorted(candidates, key=lambda t: threads[t['id']]['messages'][-1]['time']
+                  if t['id'] in threads else '', reverse=True)
     tasks = [
-        task for task in candidates
+        {**task, 'thread': threads.get(task['id']), 'project_name': PROJECTS[task['project']],
+         'initials': ''.join(word[0] for word in PROJECTS[task['project']].split())[:2]}
+        for task in feed
         if (not status or task['status'] == status or
             (status == 'attention' and task['status'] in ATTENTION))
         and (not story or task['story'] == story)
@@ -71,6 +80,9 @@ def task_list(request):
         ('Closed', {'done', 'cancelled'}),
     )
     return render(request, 'dashboard/tasks.html', {
+        'quick_filters': [('', 'All'), ('attention', 'Attention'), ('ready', 'Ready'), ('done', 'Done')],
+        'status_text': dict(DATA['statuses']).get(status, ''),
+        'events': scoped('events', project),
         'mode': mode, 'selected_story': story, 'story': STORIES.get(story),
         'board_columns': [(name, [t for t in tasks if t['status'] in states])
                           for name, states in groups],

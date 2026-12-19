@@ -37,11 +37,11 @@
       task:(p.get('task') || '').slice(0,40), story:(p.get('story') || '').slice(0,40),
       sprint:(p.get('sprint') || '').slice(0,40), mode:p.get('mode') === 'board' ? 'board' : 'list'};
   }
-  function navItem(key, shortLabel) {
+  function navItem(key) {
     const [label, glyph] = views[key];
-    const active = state.view === key || (state.view === 'board' && key === 'tasks' && shortLabel);
+    const active = state.view === key;
     return '<a class="dc-nav-link" data-dc-nav href="'+e(href(key))+'"'+(active?' aria-current="page"':'')+'>'+
-      icon(glyph)+e(shortLabel || label)+'</a>';
+      icon(glyph)+e(label)+'</a>';
   }
   function nav() {
     const primary = ['overview','activity','governance'].map(key => navItem(key)).join('');
@@ -50,8 +50,13 @@
       '<span class="dc-nav-heading">'+e(group.label)+'</span>'+group.items.map(([key])=>navItem(key)).join('')
     ).join('') + '<span class="dc-nav-heading">Workspace</span>'+navItem('activity')+navItem('governance');
     document.querySelector('[data-demo-nav]').innerHTML = menu;
-    document.querySelector('[data-demo-quick-nav]').innerHTML =
-      navItem('overview','Cockpit')+navItem('tasks','Work')+navItem('conversations','Threads')+navItem('agents','Agents');
+    const quick=document.querySelector('[data-demo-quick-nav]');
+    for(const anchor of quick.querySelectorAll('a[data-view]')) {
+      const key=anchor.dataset.view;
+      anchor.href=href(key);
+      if(state.view===key || (state.view==='board' && key==='tasks')) anchor.setAttribute('aria-current','page');
+      else anchor.removeAttribute('aria-current');
+    }
     document.querySelector('.dc-brand').href = href('overview');
   }
   const link = (url, label, cls='') => '<a class="'+cls+'" href="'+e(url)+'">'+e(label)+'</a>';
@@ -80,19 +85,25 @@
       '<header class="dc-page-head"><h1>'+e(label)+'</h1>'+(scope?selector():'')+'</header>';
   }
 
-  function taskCard(task) {
+  function taskDetail(task) {
     const auth = task.auth_provider ? '<div class="dc-auth-help"><strong>Example authentication pause</strong>'+
       '<p>Sign-in belongs in a trusted terminal. Never enter credentials or device codes here.</p></div>' : '';
     const args = {project:task.project};
-    return record('list',task.title,task.id+' · '+projectName(task.project),tag(task.status_label,task.status),
-      '<p>'+e(task.description)+'</p>'+defs([['Work item', task.id],['Repository',task.repository],
+    return '<p>'+e(task.description)+'</p>'+defs([['Work item', task.id],['Repository',task.repository],
         ['Agent',task.agent],['Status',task.status_label],['Next step',task.next_step]])+auth+
       button(href('stories',{...args,story:task.story}),'User story · '+task.story)+
-      button(href('conversations',{...args,task:task.id}),'Related conversations'));
+      button(href('conversations',{...args,task:task.id}),'Related conversations');
+  }
+  function taskCard(task) {
+    return record('list',task.title,task.id+' · '+projectName(task.project),tag(task.status_label,task.status),
+      taskDetail(task));
+  }
+  function messageList(thread) {
+    return thread.messages.map(m=>'<div class="dc-message"><header><strong>'+e(m.actor)+
+      ' <small>'+e(m.role)+'</small></strong><time>'+e(m.time)+'</time></header><p>'+e(m.text)+'</p></div>').join('');
   }
   function threadCard(thread) {
-    const messages = thread.messages.map(m=>'<div class="dc-message"><header><strong>'+e(m.actor)+
-      ' <small>'+e(m.role)+'</small></strong><time>'+e(m.time)+'</time></header><p>'+e(m.text)+'</p></div>').join('');
+    const messages=messageList(thread);
     return record('chat',thread.title,thread.task+' · '+thread.messages.length+' messages',tag(thread.topic),
       '<p>Sample thread · '+e(thread.id)+'</p>'+messages+
       button(href('tasks',{project:thread.project,q:thread.task}),'View related work item'));
@@ -171,31 +182,77 @@
           button(href('stories',{project:s.project,sprint:s.id}),'View sprint stories',true));
       },'No sprints match this scope.')+'</section>';
   }
+  // A task and its latest discussion form one post. All content is fictional.
+  function post(task,thread) {
+    const name=projectName(task.project);
+    const initials=name.split(' ').map(word=>word[0]).join('').slice(0,2);
+    let conversation='';
+    if(thread?.messages.length) {
+      const last=thread.messages.at(-1), count=thread.messages.length;
+      conversation='<details class="dc-discussion"><summary><span class="dc-last"><b>'+e(last.actor)+'</b> '+
+        e(last.text)+' <time>'+e(last.time)+'</time></span><span class="dc-post-action">'+icon('chat')+count+
+        ' message'+(count===1?'':'s')+icon('down')+'</span></summary><div class="dc-discussion-body">'+
+        messageList(thread)+'<div data-practice></div>'+
+        link(href('conversations',{project:task.project,task:task.id}),'Open in Threads →')+'</div></details>';
+    }
+    return '<article class="dc-post dc-panel" data-item="'+e(task.id)+'"><details class="dc-record">'+
+      '<summary><span class="dc-byline"><span aria-hidden="true" class="dc-monogram dc-project-'+e(task.project)+'">'+
+      e(initials)+'</span><span class="dc-source">'+e(name)+'<small>'+e(task.id)+'</small></span>'+
+      tag(task.status_label,task.status)+'</span><strong>'+e(task.title)+'</strong><span class="dc-excerpt">'+
+      e(task.description)+'</span></summary><article class="dc-record-detail">'+taskDetail(task)+'</article></details>'+
+      '<footer>'+conversation+'<a class="dc-post-action dc-story-link" href="'+
+      e(href('stories',{project:task.project,story:task.story}))+'">'+icon('book')+e(task.story)+'</a></footer></article>';
+  }
   function tasksView() {
     const board=state.mode==='board'||state.view==='board';
     const tasks=scoped(data.tasks).filter(t=>(!state.status || t.status===state.status ||
       state.status==='attention'&&needsReview(t)) && (!state.story||t.story===state.story) &&
       [t.id,t.title,t.repository,t.agent,t.story].join(' ').toLowerCase().includes(state.q.toLowerCase()));
-    const filter='<form class="dc-filter-form" id="demo-filter"><div class="dc-filter-field dc-filter-grow">'+
-      '<label for="task-query">Search work items</label><input id="task-query" name="q" type="search" maxlength="100" value="'+
-      e(state.q)+'" placeholder="Task, ID, story, repository or agent"></div><div class="dc-filter-field">'+
-      '<label for="task-status">Status</label><select id="task-status" name="status"><option value="">All statuses</option>'+
-      [['attention','Needs attention'],...data.statuses].map(([value,label])=>'<option value="'+e(value)+'"'+
-        (value===state.status?' selected':'')+'>'+e(label)+'</option>').join('')+'</select></div>'+
-      '<div class="dc-filter-actions"><button class="dc-button dc-button-primary" type="submit">Apply filters</button>'+
-      button(href(board?'board':'tasks'),'Clear')+'</div></form>';
+    const view=board?'board':'tasks';
     const args={q:state.q,status:state.status,story:state.story};
-    const toggle='<div class="dc-filter-actions">'+button(href('tasks',args),'List',!board)+
-      button(href('board',args),'Board',board)+(state.story?tag(state.story):'')+'</div>';
+    const scopedLink=changes=>href(view,{...args,...changes});
+    const layout=(key,label,glyph)=>'<a class="dc-button" href="'+e(href(key,args))+'"'+
+      (view===key?' aria-current="page"':'')+'>'+icon(glyph)+e(label)+'</a>';
+    const heading='<div class="dc-crumb">'+link(href('overview'),'← Cockpit')+' / '+e(projectName(state.project))+
+      '<span class="dc-demo-label">Demo · Fictional data</span></div>';
+    const header='<header class="dc-work-head"><h1>Work items</h1><nav class="dc-switch" aria-label="Work layout">'+
+      layout('tasks','Feed','list')+layout('board','Board','kanban')+'</nav></header>';
+    const options=(values,selected)=>values.map(([value,label])=>'<option value="'+e(value)+'"'+
+      (value===selected?' selected':'')+'>'+e(label)+'</option>').join('');
+    const filter='<form class="dc-find" id="demo-filter"><div class="dc-search-box">'+
+      '<button type="submit" aria-label="Search work items">'+icon('search')+'</button>'+
+      '<input type="search" id="task-query" name="q" maxlength="100" placeholder="Search work…" aria-label="Search work items" value="'+
+      e(state.q)+'"></div><details class="dc-refine"><summary>'+icon('filter')+'Filters</summary><div class="dc-pop">'+
+      '<label>Project<select name="project" id="task-project"><option value="">All projects</option>'+
+      options(data.projects.map(p=>[p.id,p.name]),state.project)+'</select></label>'+
+      '<label>Status<select name="status" id="task-status"><option value="">All statuses</option>'+
+      options([['attention','Needs attention'],...data.statuses],state.status)+'</select></label>'+
+      '<button class="dc-button dc-button-primary" type="submit">Apply filters</button>'+
+      link(href(view,{project:''}),'Reset all')+'</div></details></form>';
+    const shortcuts=[['','All'],['attention','Attention'],['ready','Ready'],['done','Done']];
+    const chips='<nav class="dc-chips" aria-label="Quick filters">'+shortcuts.map(([status,label])=>
+      '<a href="'+e(scopedLink({status}))+'"'+(state.status===status?' aria-current="page"':'')+'>'+label+'</a>').join('')+
+      (shortcuts.some(([id])=>state.status===id)?'':link(scopedLink({status:''}),new Map(data.statuses).get(state.status)+' ×'))+
+      (state.story?link(scopedLink({story:''}),state.story+' ×'):'')+
+      (state.q?link(scopedLink({q:''}),'“'+state.q+'” ×'):'')+'</nav>';
     const groups=[['Planned',['draft','ready','preparing']],['In progress',['running','review','waiting_approval']],
       ['Blocked',['blocked','failed','auth_required']],['Closed',['done','cancelled']]];
+    const threads=new Map(scoped(data.threads).map(thread=>[thread.task,thread]));
+    const time=t=>threads.get(t.id)?.messages.at(-1)?.time||'';
+    tasks.sort((a,b)=>time(b).localeCompare(time(a)));
     const results=board?'<div class="dc-board">'+groups.map(([title,statuses])=>{
       const items=tasks.filter(t=>statuses.includes(t.status));
       return '<section class="dc-board-column"><h2>'+e(title)+tag(items.length)+'</h2>'+
         list(items,taskCard,'No items')+'</section>';
-    }).join('')+'</div>':'<section class="dc-panel">'+list(tasks,taskCard,'No matching tasks')+'</section>';
-    return head('Work items')+filter+toggle+'<p class="dc-filter-count" role="status">Showing '+tasks.length+
-      ' of '+scoped(data.tasks).length+' example work items.</p>'+results;
+    }).join('')+'</div>':'<section class="dc-feed" aria-label="Work feed">'+
+      (tasks.length?tasks.map(t=>post(t,threads.get(t.id))).join(''):
+        '<div class="dc-empty-state">No matching tasks<br>'+button(href(view),'Clear filters')+'</div>')+'</section>';
+    const side=board?'':'<aside class="dc-rail">'+panel('Recent activity',
+      list(scoped(data.events).slice(0,3),eventCard,'No updates yet.'),href('activity'))+
+      '<p>Demo · Fictional tasks and conversations</p></aside>';
+    return heading+'<div class="dc-stream'+(board?' dc-wide':'')+'"><div>'+header+filter+chips+
+      '<p class="dc-assist" role="status">Showing '+tasks.length+' of '+scoped(data.tasks).length+
+      ' example work items.</p>'+results+'</div>'+side+'</div>';
   }
   function conversationsView(){
     const threads=scoped(data.threads).filter(t=>!state.task||t.task===state.task);
@@ -244,11 +301,23 @@
     if(event.target.id!=='demo-filter') return;
     event.preventDefault();
     const form=new FormData(event.target);
-    location.hash=href(state.view,{q:String(form.get('q')||'').trim(),status:form.get('status'),
-      story:state.story,mode:state.mode==='board'?'board':''});
+    const project=form.get('project');
+    event.target.querySelector('.dc-refine').open=false;
+    location.hash=href(state.view,{project,q:String(form.get('q')||'').trim(),status:form.get('status'),
+      story:project===state.project?state.story:'',mode:state.mode==='board'?'board':''});
   });
   window.addEventListener('hashchange',()=>{
     if(data && location.hash!=='#main-content'){render(); main.focus({preventScroll:true});}
+  });
+  document.addEventListener('dc:guide-sample',event=>{
+    if(!data) return;
+    const previous=state;
+    try {
+      state={...readState(), project:'ui',view:'overview',q:'',story:'',status:'',mode:'list'};
+      event.detail.home=overview();
+      state.view='tasks';
+      event.detail.work=tasksView();
+    } finally { state=previous; }
   });
   async function load() {
     loading.hidden=false;
@@ -260,6 +329,7 @@
         for (const [key,label,glyph] of group.items) views[key]=[label,glyph];
       }
       render();
+      document.querySelectorAll('[data-start-guide]').forEach(button=>{button.disabled=false;});
     } catch(error) {
       data=null;
       console.error(error);

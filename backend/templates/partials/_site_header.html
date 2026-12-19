@@ -8,7 +8,8 @@
       {% include 'partials/_nav_links.html' with primary=True %}
     </nav>
     <div class="dc-topbar-actions">
-      <span class="dc-status-pill" title="Fictional workspace. No worker is connected.">Demo</span>
+      <button type="button" data-start-guide class="dc-guide-start" lang="es" aria-label="Guía interactiva"><i data-glyph="guide"></i>Guía</button>
+        <span class="dc-status-pill" title="Fictional workspace. No worker is connected.">Demo</span>
       <button type="button" class="dc-icon-button" data-dc-search aria-label="Search workspace" title="Search workspace (Ctrl + K)"><i data-glyph="search"></i></button>
       <button type="button" class="dc-icon-button" data-dc-theme-toggle aria-label="Switch theme"><i data-glyph="moon"></i></button>
       {% include 'partials/_topbar.html' %}

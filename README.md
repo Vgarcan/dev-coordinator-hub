@@ -21,6 +21,8 @@ An auditable, human-supervised development coordinator: plan work in ChatGPT, ex
 
 The **read-only cockpit** groups nine modules under Planning, Delivery and Coordination. Select [Design System](https://vgarcan.github.io/dev-coordinator-hub/#overview?project=ui) to follow a user story through its sprint, work items and discussion. The public demo uses fictional data only.
 
+Tap **Guía** in the top bar (bottom bar on phones) for a Spanish tour. In [Work](https://vgarcan.github.io/dev-coordinator-hub/#tasks), expand a message count to follow a discussion or preview a sample reply locally. Nothing is sent or saved.
+
 The optional [Agent API](docs/AGENT_API.md) runs separately in local Django. It supports scoped context reads and persistent test messages, with no worker execution. It is disabled by default.
 
 ## Start with the documentation
