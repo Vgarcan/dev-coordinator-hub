@@ -1,7 +1,7 @@
 """Server-rendered destinations with scoped GET links and progressive Fetch."""
 from django.shortcuts import render
 
-from .catalogue import ATTENTION, DATA, PROJECTS, STORIES, navigation, planning_records, scoped
+from .catalogue import ATTENTION, DATA, PROJECTS, STORIES, navigation, planning_records, scoped, timeline_data
 
 
 def _project(request):
@@ -120,3 +120,9 @@ def governance(request):
 
 def api_guide(request):
     return render(request, 'dashboard/api.html', {'view_label': 'Agent API'})
+
+
+def timeline(request):
+    return render(request, 'dashboard/timeline.html', {
+        'schedule': timeline_data(_project(request)), 'view_label': 'Timeline',
+    })

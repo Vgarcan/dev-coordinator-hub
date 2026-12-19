@@ -59,3 +59,5 @@ Generate a new UUID for each logical message. Retry the same body with the same 
 ## Verification
 
 Run `python manage.py test dashboard.test_agent_api` with the local Django settings configured. Tests use disposable secrets and the Django test database. They check permission separation, transport, pagination, retries, project boundaries and isolation from public views.
+
+The project context response includes a read-only `timeline` with inclusive ISO dates, sprint progress, attention counts and the unscheduled backlog count. Attention follows the work-item statuses used by the cockpit. Calendar dates are explicit sprint commitments in the fictional catalogue.

@@ -50,6 +50,11 @@ class AgentApiTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertIn('no-store', resp['Cache-Control'])
         self.assertEqual(resp.json()['project']['id'], 'ui')
+        timeline = resp.json()['timeline']
+        self.assertEqual(timeline['backlog'], 1)
+        self.assertEqual([row['id'] for row in timeline['sprints']], ['SP-12', 'SP-13'])
+        self.assertEqual(timeline['sprints'][0]['status'], 'Needs attention')
+        self.assertEqual(timeline['sprints'][0]['duration'], 12)
         self.assertNotContains(resp, 'DEMO-005')
         self.assertEqual(self.get('/api/v1/projects/docs/').status_code, 403)
         self.assertEqual(self.get(self.url.replace('THR-001','THR-002')).status_code, 404)

@@ -14,6 +14,7 @@ urlpatterns = [
     path('', views.home, name='home'),
     path('projects/', views.planning, {'section': 'projects'}, name='projects'),
     path('stories/', views.planning, {'section': 'stories'}, name='stories'),
+    path('timeline/', views.timeline, name='timeline'),
     path('sprints/', views.planning, {'section': 'sprints'}, name='sprints'),
     path('agent-api/', views.api_guide, name='api'),
     # Public-safe presentation only; never dispatches or approves work.

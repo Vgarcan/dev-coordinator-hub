@@ -15,13 +15,15 @@ The cockpit opens nine destinations from a shared project selector. The two pane
 
 | Area | Destinations | Use |
 | --- | --- | --- |
-| Planning | Projects, User stories, Sprints | Choose a project, read acceptance criteria and inspect sprint progress or the unassigned backlog |
+| Planning | User stories, Sprints, Timeline | Choose a project, read acceptance criteria and inspect sprint progress or the unassigned backlog |
 | Delivery | Work items, Board, Repositories | Search and filter work, switch between list and board, inspect repository context |
 | Coordination | Threads, Agents, Agent API | Follow task discussions, explore proposed roles and read the integration guide |
 
 A story has one project and at most one sprint within that project. A sprint counts a story as complete when it has at least one work item and all its work items are done. The board counts individual items. The attention panel groups reviews, blocked work, authentication, approval waits and failures.
 
 Try [Design System](https://vgarcan.github.io/dev-coordinator-hub/#overview?project=ui) → User stories → US-124 → View sprint → US-124 → DEMO-003 → Related conversations. Select Backlog in User stories for US-127. These are synthetic examples.
+
+The project selector scopes Timeline to one project. Each bar spans the inclusive sprint dates. Open a bar to inspect its stories. The project directory remains under Workspace in the menu.
 
 ## Work feed and guide
 
@@ -43,7 +45,7 @@ Press **Guía** in the desktop header or mobile bottom bar for the ten-step Span
 
 ## Responsive behaviour
 
-Wide layouts show three columns of labelled buttons with contextual counts. At 860 px and below, the bottom bar provides Cockpit, Work, Threads and Agents links plus the Guía button. At 720 px and below each group occupies one row of three buttons. At 520 px and below details open as a bottom sheet. The board reflows from four columns to two and then one.
+Wide layouts show three columns of labelled buttons with contextual counts. At 860 px and below, the bottom bar provides Cockpit, Work, Threads and Agents links plus the Guía button. At 720 px and below each group wraps its buttons according to the available width. At 520 px and below details open as a bottom sheet. The board reflows from four columns to two and then one.
 
 The default light theme uses a navy header, white surfaces and cobalt actions on a cool grey background. The alternate dark palette follows the same grouping. Labels identify destinations independently of icon or colour. Native dialogs support Escape and restore focus. Motion follows the reduced-motion preference.
 

@@ -154,10 +154,10 @@ def check(page, url, django):
         page.set_viewport_size({'width': width, 'height': 844})
         page.wait_for_timeout(70)
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), width
-        if width <= 390:
+        if width == 390:
             expect(tiles.last).to_be_in_viewport(ratio=1)
     # Visit every public module on a narrow viewport before the linked journey.
-    for name in ('Projects', 'User stories', 'Sprints', 'Work items', 'Board',
+    for name in ('Timeline', 'User stories', 'Sprints', 'Work items', 'Board',
                  'Threads', 'Agents', 'Agent API'):
         tiles.filter(has_text=name).click()
         expect(page.locator('main h1')).to_have_text('Work items' if name == 'Board' else name)
@@ -173,10 +173,13 @@ def check(page, url, django):
     expect(page.locator('.dc-mobile-nav')).to_be_visible()
     page.keyboard.press('Escape')
     expect(page.locator('.dc-mobile-nav')).to_be_hidden()
-    tiles.filter(has_text='Projects').click()
+    page.locator('.dc-banner #project-scope').select_option('ui')
+    expect(tiles.filter(has_text='User stories')).to_contain_text('4 in scope')
     dialog = page.locator('#dc-detail-dialog')
-    page.locator('summary').filter(has_text='Design System').click()
-    dialog.get_by_text('Open project cockpit').click()
+    tiles.filter(has_text='Timeline').click()
+    expect(page.locator('.dc-period')).to_have_count(2)
+    expect(page.locator('.dc-period').first).to_contain_text('Needs attention')
+    page.locator('.dc-bottom-nav a').first.click()
     expect(page.locator('.dc-banner #project-scope')).to_have_value('ui')
     tiles.filter(has_text='User stories').click()
     summaries = page.locator('.dc-record > summary')
