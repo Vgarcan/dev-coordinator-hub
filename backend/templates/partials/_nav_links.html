@@ -1,10 +1,19 @@
-<!-- A single source for both the mobile and desktop navigation destinations. -->
-<a class="dc-nav-link" href="{% url 'dashboard:home' %}"
-   {% if request.resolver_match.view_name == 'dashboard:home' %}aria-current="page"{% endif %}>Overview</a>
-<a class="dc-nav-link" href="{% url 'dashboard:tasks' %}"
-   {% if request.resolver_match.view_name == 'dashboard:tasks' %}aria-current="page"{% endif %}>Tasks (demo)</a>
-<a class="dc-nav-link" href="{% url 'dashboard:agents' %}"
-   {% if request.resolver_match.view_name == 'dashboard:agents' %}aria-current="page"{% endif %}>Agents (demo)</a>
-<a class="dc-nav-link" href="{% url 'repositories:list' %}"
-   {% if request.resolver_match.namespace == 'repositories' %}aria-current="page"{% endif %}>Repositories</a>
-<a class="dc-nav-link dc-nav-admin" href="{% url 'admin:index' %}">Django Admin <span aria-hidden="true">↗</span></a>
+{# One navigation source; visible in sidebar or mobile menu. #}
+<span class="dc-nav-heading">Workspace</span>
+<a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:home' %}{% if selected_project %}?project={{ selected_project|urlencode }}{% endif %}"
+ {% if request.resolver_match.view_name == 'dashboard:home' %}aria-current="page"{% endif %}><span class="dc-nav-icon" aria-hidden="true">▦</span> Overview</a>
+<a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:tasks' %}{% if selected_project %}?project={{ selected_project|urlencode }}{% endif %}"
+ {% if request.resolver_match.view_name == 'dashboard:tasks' %}aria-current="page"{% endif %}><span class="dc-nav-icon" aria-hidden="true">▤</span> Work items</a>
+<a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:conversations' %}{% if selected_project %}?project={{ selected_project|urlencode }}{% endif %}"
+ {% if request.resolver_match.view_name == 'dashboard:conversations' %}aria-current="page"{% endif %}><span class="dc-nav-icon" aria-hidden="true">□</span> Conversations</a>
+<a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:activity' %}{% if selected_project %}?project={{ selected_project|urlencode }}{% endif %}"
+ {% if request.resolver_match.view_name == 'dashboard:activity' %}aria-current="page"{% endif %}><span class="dc-nav-icon" aria-hidden="true">◷</span> Activity</a>
+<span class="dc-nav-heading">Resources</span>
+<a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:agents' %}{% if selected_project %}?project={{ selected_project|urlencode }}{% endif %}"
+ {% if request.resolver_match.view_name == 'dashboard:agents' %}aria-current="page"{% endif %}><span class="dc-nav-icon" aria-hidden="true">✧</span> Agents</a>
+<a class="dc-nav-link" data-dc-nav href="{% url 'repositories:list' %}"
+ {% if request.resolver_match.namespace == 'repositories' %}aria-current="page"{% endif %}><span class="dc-nav-icon" aria-hidden="true">▱</span> Repositories</a>
+<span class="dc-nav-heading">Control</span>
+<a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:governance' %}{% if selected_project %}?project={{ selected_project|urlencode }}{% endif %}"
+ {% if request.resolver_match.view_name == 'dashboard:governance' %}aria-current="page"{% endif %}><span class="dc-nav-icon" aria-hidden="true">◇</span> Security &amp; limits</a>
+<a class="dc-nav-link" href="{% url 'admin:index' %}"><span class="dc-nav-icon" aria-hidden="true">⚙</span> Django Admin</a>

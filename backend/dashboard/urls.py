@@ -13,4 +13,7 @@ urlpatterns = [
     path('tasks/', views.task_list, name='tasks'),
     # Fictional capability catalogue; no CLI or local LLM is queried.
     path('agents/', views.agent_gallery, name='agents'),
+    path('conversations/', views.conversations, name='conversations'),
+    path('activity/', views.activity, name='activity'),
+    path('governance/', views.governance, name='governance'),
 ]

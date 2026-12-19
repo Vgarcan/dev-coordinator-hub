@@ -19,7 +19,7 @@ An auditable, human-supervised development coordinator: plan work in ChatGPT, ex
 
 [Dev Coordination Hub — GitHub Pages](https://vgarcan.github.io/dev-coordinator-hub/)
 
-The page is a **simulated, mobile-first mock-up** with fictional repositories, agents, task statuses and usage numbers. It makes no external write requests and does not execute work.
+The workspace is a **read-only, mobile-first demo** with fictional repositories, task-linked conversations, agent roles and activity. It loads a shared fictional JSON fixture, offers scoped browsing and details, and does not execute work or measure provider usage.
 
 ## Start with the documentation
 
@@ -33,7 +33,7 @@ The page is a **simulated, mobile-first mock-up** with fictional repositories, a
 - [ChatGPT–agent collaboration](docs/CHATGPT_AGENT_COLLABORATION.md) — how ChatGPT plans, recommends, delegates and supervises.
 - [Model selection and budget policy](docs/MODEL_SELECTION_POLICY.md) — verified model choice, reasoning depth and efficiency.
 - [Django backend setup](backend/README.md) — local development, Django Admin and a staff-only repository inventory.
-- [Frontend templates and theme](docs/FRONTEND.md) — shared Django partials and Glassmorphism Pro styling.
+- [Frontend workspace](docs/FRONTEND.md) — responsive navigation, shared Django partials, AJAX, detail dialogs and Glassmorphism Pro integration.
 - [Decision register](docs/DECISIONS.md) and [risk register](docs/RISKS.md).
 - [Security](docs/SECURITY.md).
 - [Codex project instructions](AGENTS.md) and [Claude Code project instructions](CLAUDE.md) — small agent briefs; they do **not** replace enforced runtime security.

@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block title %}Security &amp; limits — Dev Coordination Hub{% endblock %}
+{% block content %}
+<header class="dc-page-head"><div><h1>Security &amp; limits</h1><p>Trust boundaries and proposed execution safeguards.</p></div></header>
+<div class="dc-notice"><strong>Not operational.</strong> No private control channel or agent runner is connected to this workspace.</div>
+<div class="dc-card-grid">
+    <section class="dc-panel"><header class="dc-panel-head"><h2>Private GitHub bridge</h2><span class="dc-tag">Planned</span></header><div class="dc-panel-inner"><p>Real instructions and execution evidence belong in a separate protected channel, never this public repository.</p></div></section>
+    <section class="dc-panel"><header class="dc-panel-head"><h2>Human approval</h2><span class="dc-tag">Required</span></header><div class="dc-panel-inner"><p>Approval must bind to the exact task version. No autonomous merge, deployment or destructive operations.</p></div></section>
+    <section class="dc-panel"><header class="dc-panel-head"><h2>Usage reserve</h2><span class="dc-tag">Unverified</span></header><div class="dc-panel-inner"><p>20% reserve is a preference, not measured telemetry. Actual quota is unknown.</p></div></section>
+    <section class="dc-panel"><header class="dc-panel-head"><h2>Worker isolation</h2><span class="dc-tag">Required</span></header><div class="dc-panel-inner"><p>Non-root execution, isolated workspaces, bounded retries and verified provider eligibility.</p></div></section>
+</div>
+{% endblock %}

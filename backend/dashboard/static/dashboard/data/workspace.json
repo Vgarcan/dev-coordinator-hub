@@ -1,0 +1,285 @@
+{
+  "projects": [
+    {
+      "id": "docs",
+      "name": "Docs Lab",
+      "repo": "example/docs-lab",
+      "description": "Documentation and acceptance criteria"
+    },
+    {
+      "id": "site",
+      "name": "Sample Site",
+      "repo": "example/sample-site",
+      "description": "Read-only application inspection"
+    },
+    {
+      "id": "ui",
+      "name": "UI Lab",
+      "repo": "example/ui-lab",
+      "description": "Review and test evidence"
+    },
+    {
+      "id": "cli",
+      "name": "CLI Sandbox",
+      "repo": "example/cli-sandbox",
+      "description": "Authorization and safety checks"
+    },
+    {
+      "id": "auth",
+      "name": "CLI authentication",
+      "repo": "example/auth-codex, example/auth-claude",
+      "description": "Illustrative human intervention"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "DEMO-001",
+      "title": "Prepare a documentation update",
+      "description": "Scope a small, testable edit before choosing an implementation tool.",
+      "repository": "example/docs-lab",
+      "status": "draft",
+      "agent": "Unassigned",
+      "next_step": "Define acceptance criteria",
+      "project": "docs",
+      "status_label": "Draft"
+    },
+    {
+      "id": "DEMO-002",
+      "title": "Inspect a sample repository",
+      "description": "Illustrate a read-only review without modifying repository files.",
+      "repository": "example/sample-site",
+      "status": "ready",
+      "agent": "Not connected",
+      "next_step": "Would need independent authorisation",
+      "project": "site",
+      "status_label": "Ready"
+    },
+    {
+      "id": "DEMO-003",
+      "title": "Review fictional test evidence",
+      "description": "Show how a reviewer might assess checks before owner acceptance.",
+      "repository": "example/ui-lab",
+      "status": "review",
+      "agent": "Not connected",
+      "next_step": "Human review in a future workflow",
+      "project": "ui",
+      "status_label": "Review"
+    },
+    {
+      "id": "DEMO-004",
+      "title": "Resolve a simulated blocker",
+      "description": "Demonstrate why missing authorisation must remain visible.",
+      "repository": "example/cli-sandbox",
+      "status": "blocked",
+      "agent": "Unassigned",
+      "next_step": "No action available in this demo",
+      "project": "cli",
+      "status_label": "Blocked"
+    },
+    {
+      "id": "DEMO-005",
+      "title": "Codex session needs attention",
+      "description": "Illustrate an expired CLI sign-in before any authorised work starts.",
+      "repository": "example/auth-codex",
+      "status": "auth_required",
+      "agent": "Codex CLI (fictional)",
+      "auth_provider": "codex",
+      "next_step": "Sign in manually; verify and reconcile before any future resumption.",
+      "project": "auth",
+      "status_label": "Authentication required"
+    },
+    {
+      "id": "DEMO-006",
+      "title": "Claude Code session needs attention",
+      "description": "Illustrate the same pause for a different CLI provider.",
+      "repository": "example/auth-claude",
+      "status": "auth_required",
+      "agent": "Claude Code (fictional)",
+      "auth_provider": "claude",
+      "next_step": "Sign in manually; verify and reconcile before any future resumption.",
+      "project": "auth",
+      "status_label": "Authentication required"
+    }
+  ],
+  "statuses": [
+    [
+      "draft",
+      "Draft"
+    ],
+    [
+      "ready",
+      "Ready"
+    ],
+    [
+      "preparing",
+      "Preparing"
+    ],
+    [
+      "auth_required",
+      "Authentication required"
+    ],
+    [
+      "running",
+      "Running"
+    ],
+    [
+      "review",
+      "Review"
+    ],
+    [
+      "waiting_approval",
+      "Waiting approval"
+    ],
+    [
+      "done",
+      "Done"
+    ],
+    [
+      "blocked",
+      "Blocked"
+    ],
+    [
+      "failed",
+      "Failed"
+    ],
+    [
+      "cancelled",
+      "Cancelled"
+    ]
+  ],
+  "agents": [
+    {
+      "id": "01",
+      "key": "codex",
+      "name": "Codex CLI",
+      "category": "External CLI · proposed",
+      "role": "Scoped implementation",
+      "summary": "Potentially handles bounded code changes and test-driven fixes.",
+      "appropriate_for": "A reviewed task with a precise repository scope and acceptance checks.",
+      "guardrail": "No execution until CLI eligibility, credentials and sandbox policy are validated."
+    },
+    {
+      "id": "02",
+      "key": "claude",
+      "name": "Claude Code",
+      "category": "External CLI · proposed",
+      "role": "Implementation or independent review",
+      "summary": "Potentially reviews another worker’s diff or implements a separately approved task.",
+      "appropriate_for": "Evidence-based review with the approved specification and relevant changes.",
+      "guardrail": "Organisation permission and supported headless usage remain unverified."
+    },
+    {
+      "id": "03",
+      "key": "ollama",
+      "name": "Ollama · local",
+      "category": "Local model · experimental",
+      "role": "Small, low-risk diagnostics",
+      "summary": "A future option for narrow classifications with deterministic validation.",
+      "appropriate_for": "Non-sensitive text examples after measuring quality on the local machine.",
+      "guardrail": "The separate opt-in smoke pilot is not connected to this page or task dispatch."
+    }
+  ],
+  "threads": [
+    {
+      "id": "THR-001",
+      "task": "DEMO-003",
+      "project": "ui",
+      "title": "Review test evidence",
+      "topic": "Review",
+      "messages": [
+        {
+          "actor": "ChatGPT",
+          "role": "Coordinator",
+          "text": "The example acceptance criteria are defined. Please review the test evidence before owner acceptance.",
+          "time": "09:10"
+        },
+        {
+          "actor": "Codex CLI",
+          "role": "Worker · fictional",
+          "text": "The review would compare the diff with the acceptance criteria and identify missing tests. No real review has run.",
+          "time": "09:24"
+        },
+        {
+          "actor": "Owner",
+          "role": "Human · fictional",
+          "text": "Keep the final decision pending until evidence is available.",
+          "time": "09:40"
+        }
+      ]
+    },
+    {
+      "id": "THR-002",
+      "task": "DEMO-004",
+      "project": "cli",
+      "title": "Missing authorisation",
+      "topic": "Blocker",
+      "messages": [
+        {
+          "actor": "ChatGPT",
+          "role": "Coordinator",
+          "text": "The sample task is blocked because no immutable approval has been validated.",
+          "time": "10:02"
+        },
+        {
+          "actor": "Owner",
+          "role": "Human · fictional",
+          "text": "Do not dispatch. Confirm the intended repository and scope first.",
+          "time": "10:08"
+        }
+      ]
+    },
+    {
+      "id": "THR-003",
+      "task": "DEMO-001",
+      "project": "docs",
+      "title": "Define the documentation change",
+      "topic": "Planning",
+      "messages": [
+        {
+          "actor": "ChatGPT",
+          "role": "Coordinator",
+          "text": "Propose a small documentation change and define acceptance checks before selecting a worker.",
+          "time": "08:20"
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "id": "EVT-004",
+      "task": "DEMO-005",
+      "project": "auth",
+      "actor": "Codex CLI",
+      "title": "Manual sign-in required",
+      "detail": "Fictional authentication pause.",
+      "time": "10:20"
+    },
+    {
+      "id": "EVT-002",
+      "task": "DEMO-004",
+      "project": "cli",
+      "actor": "Owner",
+      "title": "Dispatch blocked",
+      "detail": "No valid approval in this example.",
+      "time": "10:08"
+    },
+    {
+      "id": "EVT-003",
+      "task": "DEMO-003",
+      "project": "ui",
+      "actor": "ChatGPT",
+      "title": "Review requested",
+      "detail": "Example test evidence awaits human review.",
+      "time": "09:40"
+    },
+    {
+      "id": "EVT-001",
+      "task": "DEMO-001",
+      "project": "docs",
+      "actor": "ChatGPT",
+      "title": "Draft prepared",
+      "detail": "Example task scope is being defined.",
+      "time": "08:20"
+    }
+  ]
+}

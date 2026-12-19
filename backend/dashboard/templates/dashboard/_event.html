@@ -1,0 +1,1 @@
+<div class="dc-event"><span class="dc-event-marker" aria-hidden="true"></span><div><strong>{{ event.title }}</strong><p>{{ event.detail }}</p><time>{{ event.time }} · {{ event.actor }} · <a href="{% url 'dashboard:tasks' %}?q={{ event.task|urlencode }}&amp;project={{ event.project|urlencode }}">{{ event.task }}</a></time></div></div>

@@ -1,0 +1,11 @@
+<header class="dc-topbar">
+    <div class="dc-topbar-context"><span>Workspace /</span><strong id="dc-current-view">{{ view_label|default:"Overview" }}</strong></div>
+    <div class="dc-topbar-actions">
+        <span class="dc-status-pill" title="No agents or worker are connected">Local preview</span>
+        <button class="dc-icon-button" type="button" data-dc-theme-toggle aria-label="Switch theme">☀</button>
+        <details class="dc-mobile-menu">
+            <summary class="dc-icon-button" aria-label="Open navigation">☰</summary>
+            <nav class="dc-mobile-nav" aria-label="All workspace views">{% include 'partials/_nav_links.html' %}</nav>
+        </details>
+    </div>
+</header>

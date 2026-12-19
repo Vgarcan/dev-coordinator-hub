@@ -1,19 +1,4 @@
-<!-- Presentation only: access permission is enforced by the Django view. -->
-<article class="card dc-panel dc-repository-card">
-    <div class="dc-repository-main">
-        <div>
-            <p class="dc-panel-kicker">GitHub repository</p>
-            <h2 class="dc-repository-name">
-                <a href="{{ repository.github_url }}" target="_blank" rel="noopener noreferrer">{{ repository.full_name }}</a>
-            </h2>
-            {% if repository.description %}
-                <p class="dc-repository-description">{{ repository.description }}</p>
-            {% endif %}
-        </div>
-        <span class="dc-repository-status dc-repository-status-{{ repository.tracking_status }}">{{ repository.get_tracking_status_display }}</span>
-    </div>
-    <div class="dc-repository-meta">
-        <span>Local record</span>
-        <span>Read-only browsing</span>
-    </div>
-</article>
+<details class="dc-record">
+    <summary><span class="dc-record-icon" aria-hidden="true">▱</span><span class="dc-record-copy"><strong>{{ repository.full_name }}</strong><small>Local record</small></span><span class="dc-tag">{{ repository.get_tracking_status_display }}</span><span class="dc-chevron" aria-hidden="true">›</span></summary>
+    <article class="dc-record-detail"><p>{{ repository.description|default:"No description." }}</p><dl><div><dt>Tracking status</dt><dd>{{ repository.get_tracking_status_display }}</dd></div><div><dt>Access</dt><dd>Read-only browsing</dd></div></dl><a class="dc-button" href="{{ repository.github_url }}" target="_blank" rel="noopener noreferrer">Open GitHub repository ↗</a></article>
+</details>

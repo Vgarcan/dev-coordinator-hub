@@ -1,161 +1,81 @@
-# Django frontend architecture — reusable templates and Glassmorphism Pro
+# Responsive coordination workspace
 
-**Status:** initial shared UI implementation; Django runtime and browser visual tests are not yet executed. Tracked in Issue #12.
+**Status:** implementation candidate for owner review. Public Pages and local Django use the same visual shell and example source; no live coordinator or messaging backend has been implemented.
 
 ## Table of contents
 
-1. [Objective](#objective)
-2. [Templates and partials](#templates-and-partials)
-3. [Theme contract and asset order](#theme-contract-and-asset-order)
-4. [Mobile-first and accessibility](#mobile-first-and-accessibility)
-5. [How to add a page](#how-to-add-a-page)
-6. [Validation and boundaries](#validation-and-boundaries)
-7. [Repository inventory filters](#repository-inventory-filters)
-8. [Fictional agent-role gallery](#fictional-agent-role-gallery)
-9. [Authentication pause preview](#authentication-pause-preview)
+1. [Design intent](#design-intent)
+2. [Workspace model](#workspace-model)
+3. [Architecture and AJAX](#architecture-and-ajax)
+4. [Responsive behaviour](#responsive-behaviour)
+5. [Data and security boundaries](#data-and-security-boundaries)
+6. [Verification and remaining gates](#verification-and-remaining-gates)
 
-## Objective
+## Design intent
 
-Make the local Django frontend navigable and maintainable while preserving a familiar **vanilla Django** project. Templates share their HTML shell and components; each app owns its own page content. The existing GitHub Pages concept remains untouched.
+Move from separate editorial screens to a task-oriented central workspace. The owner should immediately see what needs attention, proposed agents, conversations, activity and repository context. Details open in the same context rather than requiring another full page.
 
-## Templates and partials
+This is a UI evolution of the existing Django foundation (Issues #6, #12, #13), supporting NFR-UX-01, NFR-UX-02 and the future FR-11. It does **not** implement FR-01–FR-13 or change the approved trust model. Real persistent forum communication and execution remain outside this UI-only change.
 
-| Location | Responsibility |
-| --- | --- |
-| `backend/templates/base.html` | Shared document, CSS includes, content blocks, landmarks |
-| `backend/templates/partials/_site_header.html` | Site branding with independently visible desktop and mobile navigation |
-| `backend/templates/partials/_nav_links.html` | One source for nav destinations/active-page state |
-| `backend/templates/partials/_feature_tile.html` | Reusable editorial feature tile on overview |
-| `backend/templates/partials/_status_strip.html` | Static non-operational status disclaimer |
-| `backend/templates/partials/_site_footer.html` | Small common footer |
-| `backend/dashboard/templates/dashboard/home.html` | Django home/overview |
-| `backend/dashboard/templates/dashboard/agents.html` | Fictional agent roles, not a connection status page |
-| `backend/dashboard/templates/dashboard/_agent_card.html` | Repeated presentation-only agent profile |
-| `backend/dashboard/static/dashboard/css/agents.css` | Agent-page-only responsive styling |
-| `backend/repositories/templates/repositories/list.html` | Staff-only inventory page and empty state |
-| `backend/repositories/templates/repositories/_repository_card.html` | Reusable, presentation-only repository card |
-| `backend/dashboard/static/dashboard/css/app.css` | App-only presentation and responsive adjustments |
+## Workspace model
 
-The project-level `TEMPLATES[0]['DIRS']` adds `BASE_DIR / 'templates'`; default `APP_DIRS=True` remains. No custom template loader, frontend framework or bundler is added.
+| Area | Purpose |
+|---|---|
+| Overview | Attention queue, project counts, task-linked conversation previews, example activity and agent roles |
+| Work items | Search by ID/title/repository/agent, filter status/project, switch between compact list and board |
+| Conversations | Read example task-linked threads; follow links back to the work item |
+| Activity | Read example handoffs linked to work items; not an audit trail |
+| Agents | Proposed worker profile details; no connection or discovery |
+| Repositories | Django staff-only inventory; public demo fictional projects |
+| Security & limits | Explain approval, isolation, private control channel and unknown quota |
 
-## Theme contract and asset order
+Project scope is carried in GET navigation links (Django) or hash parameters (public demo). Work-item/threads links retain the originating project. The real staff inventory is intentionally independent of the fictional project scope. Selecting the project example never implies approval to execute.
 
-The separate [Bootstrap theme collection](https://github.com/Vgarcan/botstrap-css-styles) defines [13 semantic `--theme-*` tokens](https://github.com/Vgarcan/botstrap-css-styles/blob/main/docs/THEME_CONTRACT.md). We load:
+## Architecture and AJAX
 
-1. Bootstrap CSS 5.3.
-2. **Exactly one upstream** Glassmorphism Pro stylesheet.
-3. Our namespaced `dc-*` adjustments via Django's `{% static %}` template tag.
+- `backend/templates/base.html`: persistent Django document, sidebar, top bar, mobile menu and bottom nav, detail dialog, shared assets.
+- `backend/templates/partials/`: navigation, topbar, bottom nav and native dialog. Navigation remains accessible without JavaScript.
+- `backend/dashboard/templates/dashboard/`: overview and distinct server-rendered views with reusable task, agent, event and thread components.
+- `backend/repositories/templates/repositories/`: same shell and reusable record presentation; original staff access and GET filtering preserved.
+- `backend/dashboard/static/dashboard/css/app.css`: app-only namespaced styles, responsive layout and dark/light theme; Bootstrap and the original upstream Glassmorphism Pro stylesheet are loaded first. No upstream stylesheet is copied or modified. Semantic theme tokens are consumed with offline fallbacks.
+- `workspace.js`: native dialog opened from the existing details record, focus restoration, Escape/backdrop handling, menu disclosure and local theme preference. Without JS, native details expand in place.
+- `navigation.js`: progressive enhancement of same-origin allowlisted Django GET links and filters using Fetch. It parses the ordinary server-rendered HTML response and replaces only main content, refreshes nav scope, preserves history, cancels obsolete requests, displays loading/error states and follows authentication redirects as full normal navigations. No router framework and no write API.
+- `data/workspace.json`: single, fictional fixture shared by Django and Pages.
+- `index.html` and `demo.js`: public demo shell and AJAX load of the fixture. Hash navigation is local presentation state; the public site does not call Django. Deep links and project-scoped navigation remain available after refresh.
 
-The app does **not** fork, rewrite or relicense the original theme. When updating its upstream design, edit the theme repository, not a duplicated stylesheet here. The Django custom CSS references the semantic contract and adds a small set of local presentation tokens. Optional Glassmorphism JS is intentionally excluded initially: the original CSS already supplies the complete visual identity and the site navigation needs no JavaScript.
+The previous public mock's in-memory pseudo-approval, worker enable/disable and change-creation actions are intentionally not presented as operational controls in this version. It is a deterministic read-only review of the coordination experience. A future private task/approval/message API should be designed and validated separately.
 
-The upstream CSS and Bootstrap are loaded from public CDNs. Development with no internet can use the application CSS fallback, but will not reproduce the complete theme. Pin/vendor external assets with a reviewed dependency policy before production deployment.
+## Responsive behaviour
 
-## Mobile-first and accessibility
+Desktop: persistent left navigation, sticky contextual header, two-column overview and responsive board. Below 820 px, a four-destination bottom navigation bar and header menu replace the sidebar. Project filters stack at narrow widths. The detail dialog becomes a bottom sheet on phones, with native keyboard handling. Both layouts use the same content and routes.
 
-- Desktop links live in a separate, ordinary `<nav>` and are never descendants of a closed `<details>` (which would hide them). The mobile `<details>`/`<summary>` remains keyboard-operable without JavaScript; both containers include the same `_nav_links.html`.
-- A skip-to-main link, semantic header/nav/main/footer, keyboard focus styles and `aria-current` identify navigation and location.
-- Grid layout begins as one column, expanding at 768 px; tiny phone widths use wrapped or full-width controls.
-- Editorial serif display headings contrast with the unchanged upstream sans-serif body. Added geometric light and layered material details are static (no looping decorative animation).
-- Feature tiles and repository cards use template includes only for genuinely repeated markup, not a new component framework.
-- Respect `prefers-reduced-motion: reduce`; ornamental pointer tracking is not necessary for usability.
-- Repository browsing is still protected by the server-side `staff_member_required` decorator. Hiding links is **not** an authorization mechanism.
+Contrast, touch targets, keyboard focus, 320/390/768/1024/1440 px overflow checks and external CSS availability must be confirmed in a real browser. Source styles aim for 44 px minimum touch controls and reduced-motion support; these are not yet accessibility certification.
 
-## How to add a page
+## Data and security boundaries
 
-Use `{% extends 'base.html' %}` in a conventional app template; override `title`, `meta_description` and `content` as needed. Put reusable UI sections under `backend/templates/partials/`, and app-specific styles under app static directories. Prefer a shared component only when multiple pages genuinely need it.
+- Public fixture contains only fictional data. No private source or runtime information is copied.
+- No live task creation, message sending, execution, approval, authentication or quota measurement is enabled. No credentials, CLI codes or telemetry are accepted by the UI.
+- Repository inventory remains guarded server-side by `staff_member_required`; navigation and AJAX cannot grant permission.
+- The ajax client does not cache private responses and never embeds redirected admin login pages.
+- A displayed example task or a selected example project is not an execution authorisation. Actual messages and approvals must use a future private, identity-validated channel.
 
-Do not paste new `<!doctype html>` boilerplate or repeat Bootstrap/theme links into page templates. Keep class selectors namespaced `dc-*` to avoid accidentally overriding upstream component styles.
+## Verification and remaining gates
 
-## Validation and boundaries
+Executed in the implementation environment:
 
-Source-file checks confirm both pages extend `base.html`, shared navigation and card partials are referenced, CSS load order is stable and existing route/test assertions are kept. Issue #13 documents the additional navigation fix and reusable components. **Django `manage.py test` and actual responsive-browser checks are still pending** because Django has not been installed in the execution environment.
+- `python -m unittest backend.scripts.test_frontend_contract -v` — 7/7 source contracts passed.
+- `node --test backend/scripts/test_demo_render.cjs` — 6/6 mock-render/URL-scope checks passed (Node VM, not browser).
+- Node syntax checks of all three JS modules, Python compile checks, and Git whitespace check passed.
 
-This frontend does not execute agents, use GitHub credentials, approve tasks, expose live audits, or alter the static GitHub Pages site.
+Django runtime and visual browser checks were **blocked**: the pinned Django dependency could not be installed in the restricted environment; Chromium's executable was absent and the browser could not reach this local server. Existing and added Django tests are included but their runtime results must not be claimed. Run the following on a suitable machine before merging:
 
-## Repository inventory filters
+```sh
+cd backend
+python -m pip install -r requirements.txt
+# Set required local DJANGO_SECRET_KEY and allowed hosts according to README.
+python manage.py check
+python manage.py test
+python manage.py runserver
+```
 
-The staff-only `/repositories/` page now provides two server-side GET filters:
-case-insensitive repository name search (`q`) and an allowlisted tracking status
-(`status`). They can be combined. Unknown statuses are ignored and search input
-is trimmed and capped at 100 characters. The template renders a separate filtered
-empty state and an explicit clear action. All controls work without JavaScript.
-
-This is **local browsing only**: the `@staff_member_required` guard remains on
-the view; filters do not fetch or clone from GitHub, grant execution permission,
-or disclose data to anonymous users.
-
-Source inspection confirms the intended view/template/test references. Actual
-Django tests and browser visual checks are still pending until an environment
-with Django installed is available.
-
-
-## Fictional agent-role gallery
-
-`/agents/` is a **public-safe, static Django demo**, not an agent manager.
-It shows ChatGPT in a coordination/review role and exactly three invented
-*potential worker* profiles: Codex CLI, Claude Code and Ollama local. All
-profiles are explicitly labelled *Not connected*. They are generated from
-fixed presentation data in `dashboard/views.py` and rendered through
-`dashboard/_agent_card.html`, the shared base layout and the dedicated
-`dashboard/css/agents.css` stylesheet. The existing Glassmorphism Pro
-stylesheet is unchanged.
-
-The screen includes no models, database tables, API polling, network
-connection, credentials, CLI execution, activation controls, task dispatch,
-permissions or usage telemetry. It does **not** connect to the separate,
-opt-in Ollama diagnostic pilot. Navigation is reused on desktop and mobile,
-with `aria-current` applied only to the active Django page. Mobile uses
-a single editorial column, widening to two and then three columns.
-
-`DashboardAgentGalleryTests` in `dashboard/tests.py` checks routing,
-templates, content, absence of execution controls and navigation. Django
-runtime tests and visual viewport checks remain **pending** until run in a
-suitable environment. The GitHub Pages prototype is unchanged.
-
-
-## Cross-page source review — 8 November 2026
-
-The three-page source review identified two UI issues and corrected them:
-
-- **Mobile menu visibility:** the author CSS `.dc-mobile-nav { display: grid; }`
-  overrode browser-native hiding of a closed `<details>` menu.
-  An explicit `.dc-mobile-menu:not([open]) > .dc-mobile-nav { display: none; }`
-  rule restores collapsed behaviour. The issue was reproduced in Chromium
-  using an isolated HTML/CSS reproduction, not by running Django.
-- **Tablet navigation width:** the full desktop navigation gained five links
-  and would risk overflow at 768 px. Its display breakpoint is now 1200 px;
-  narrower viewports use the native mobile disclosure control.
-- **Overview first action:** `Explore repositories` redirected anonymous
-  visitors to staff login. The primary action now opens the public-safe
-  `/tasks/` demo. Staff inventory remains available from navigation.
-
-`backend/scripts/test_frontend_contract.py` adds standard-library checks
-for these source contracts, and the Django home assertions were extended.
-These **do not** prove that Django renders correctly, the real frontend is
-visually correct on all devices, or that external Bootstrap/theme CSS loads.
-
-**Remaining runtime gates:** Django system checks, migrations, Django test
-suite, and real-browser inspection of `/`, `/tasks/` and `/agents/` after
-installing dependencies. The current execution environment has Chromium but
-cannot install Django because its package index is unreachable. A real
-viewport review should cover 320, 390, 768, 1024 and 1440 px, keyboard
-disclosure and focus states, and external CSS availability.
-
-
-## Authentication pause preview
-
-The public-safe Django `/tasks/` mock includes two additional **fictional**
-tasks in `AUTH_REQUIRED`, explicitly attached to `codex` and `claude`
-respectively. The task cards use `dashboard/_auth_required_help.html` for
-provider-specific **manual** SSH/CLI login guidance. `Authentication required`
-is available in the read-only GET filter, and its display label comes from
-the fixed allowlisted status catalogue.
-
-No CLI process is launched, no live authentication status is inferred, no
-credentials or one-time codes are displayed, and no browser login or remote
-execution feature exists. This demo does **not** authorise work on any server.
-Real authentication events will require a private, protected task service and
-the trust gates in [the task protocol](TASK_PROTOCOL.md) and
-[security policy](SECURITY.md).
-
-Django runtime tests and real full-page browser validation remain pending.
+For the Pages mock, run `python -m http.server 8000` at repository root and open `http://localhost:8000/`. Verify the actual rendered desktop/mobile views, dialogs (including Escape and focus return), navigation/back/forward, loading/error handling, project filtering and staff-only redirects. No merge or deployment is authorised by this documentation.

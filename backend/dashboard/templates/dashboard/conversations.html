@@ -1,0 +1,8 @@
+{% extends 'base.html' %}
+{% block title %}Conversations — Dev Coordination Hub{% endblock %}
+{% block content %}
+<header class="dc-page-head"><div><h1>Conversations</h1><p>See decisions, questions and handoffs alongside the work they refer to.</p></div>{% include 'dashboard/_project_scope.html' %}</header>
+<div class="dc-notice"><strong>Read-only preview.</strong> These are fictional conversations, not messages sent by agents. No messaging backend exists.</div>
+{% if selected_task %}<p class="dc-filter-count">Threads for {{ selected_task }}</p>{% endif %}
+<section class="dc-panel">{% for thread in threads %}{% include 'dashboard/_thread_card.html' %}{% empty %}<div class="dc-empty-state"><h2>No example threads</h2><p>No fictional conversation is associated with this filter.</p></div>{% endfor %}</section>
+{% endblock %}

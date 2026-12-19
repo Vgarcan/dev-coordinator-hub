@@ -1,148 +1,106 @@
+"""Read-only workspace presentation; no task dispatch or runtime discovery."""
+import json
+from pathlib import Path
+
 from django.shortcuts import render
 
-# Create your views here.
+# Shared public-safe examples also consumed by the static Pages mock.
+DATA = json.loads(
+    (Path(__file__).parent / 'static/dashboard/data/workspace.json').read_text(encoding='utf-8')
+)
+DEMO_TASKS = DATA['tasks']
+DEMO_STATUS_CHOICES = DATA['statuses']
+DEMO_AGENT_PROFILES = DATA['agents']
+ATTENTION = {'blocked', 'auth_required', 'waiting_approval', 'review'}
+
+
+def _project(request):
+    selected = request.GET.get('project', '')
+    return selected if selected in {item['id'] for item in DATA['projects']} else ''
+
+
+def _scoped(items, project):
+    return [item for item in items if not project or item['project'] == project]
+
+
+def _scope_context(project):
+    return {'projects': DATA['projects'], 'selected_project': project}
 
 
 def home(request):
-    """Render the initial backend landing page; it does not control agents."""
-    return render(request, 'dashboard/home.html')
-
-# Purely fictional display data; this is NOT an operational task queue.
-DEMO_TASKS = (
-    {
-        'id': 'DEMO-001',
-        'title': 'Prepare a documentation update',
-        'description': 'Scope a small, testable edit before choosing an implementation tool.',
-        'repository': 'example/docs-lab',
-        'status': 'draft',
-        'agent': 'Unassigned',
-        'next_step': 'Define acceptance criteria',
-    },
-    {
-        'id': 'DEMO-002',
-        'title': 'Inspect a sample repository',
-        'description': 'Illustrate a read-only review without modifying repository files.',
-        'repository': 'example/sample-site',
-        'status': 'ready',
-        'agent': 'Not connected',
-        'next_step': 'Would need independent authorisation',
-    },
-    {
-        'id': 'DEMO-003',
-        'title': 'Review fictional test evidence',
-        'description': 'Show how a reviewer might assess checks before owner acceptance.',
-        'repository': 'example/ui-lab',
-        'status': 'review',
-        'agent': 'Not connected',
-        'next_step': 'Human review in a future workflow',
-    },
-    {
-        'id': 'DEMO-004',
-        'title': 'Resolve a simulated blocker',
-        'description': 'Demonstrate why missing authorisation must remain visible.',
-        'repository': 'example/cli-sandbox',
-        'status': 'blocked',
-        'agent': 'Unassigned',
-        'next_step': 'No action available in this demo',
-    },
-    {
-        'id': 'DEMO-005',
-        'title': 'Codex session needs attention',
-        'description': 'Illustrate an expired CLI sign-in before any authorised work starts.',
-        'repository': 'example/auth-codex',
-        'status': 'auth_required',
-        'agent': 'Codex CLI (fictional)',
-        'auth_provider': 'codex',
-        'next_step': 'Sign in manually; verify and reconcile before any future resumption.',
-    },
-    {
-        'id': 'DEMO-006',
-        'title': 'Claude Code session needs attention',
-        'description': 'Illustrate the same pause for a different CLI provider.',
-        'repository': 'example/auth-claude',
-        'status': 'auth_required',
-        'agent': 'Claude Code (fictional)',
-        'auth_provider': 'claude',
-        'next_step': 'Sign in manually; verify and reconcile before any future resumption.',
-    },
-)
-
-# Display labels reflect docs/TASK_PROTOCOL.md; this does not validate transitions.
-DEMO_STATUS_CHOICES = (
-    ('draft', 'Draft'),
-    ('ready', 'Ready'),
-    ('preparing', 'Preparing'),
-    ('auth_required', 'Authentication required'),
-    ('running', 'Running'),
-    ('review', 'Review'),
-    ('waiting_approval', 'Waiting approval'),
-    ('done', 'Done'),
-    ('blocked', 'Blocked'),
-    ('failed', 'Failed'),
-    ('cancelled', 'Cancelled'),
-)
+    """Keep attention items and communication visible on one dashboard."""
+    project = _project(request)
+    tasks = _scoped(DEMO_TASKS, project)
+    return render(request, 'dashboard/home.html', {
+        **_scope_context(project),
+        'tasks': tasks,
+        'attention_tasks': [task for task in tasks if task['status'] in ATTENTION],
+        'agents': DEMO_AGENT_PROFILES,
+        'threads': _scoped(DATA['threads'], project),
+        'events': _scoped(DATA['events'], project),
+        'attention_count': sum(t['status'] in ATTENTION for t in tasks),
+        'view_label': 'Overview',
+    })
 
 
 def task_list(request):
-    """Show filtered mock cards using a safe read-only GET request."""
+    """Filter mock work items using validated GET parameters only."""
     selected_status = request.GET.get('status', '')
-    allowed = {key for key, _label in DEMO_STATUS_CHOICES}
-    if selected_status not in allowed:
+    if selected_status not in dict(DEMO_STATUS_CHOICES) and selected_status != 'attention':
         selected_status = ''
-
-    # The display label is sourced from the one allowlisted state catalogue.
-    status_labels = dict(DEMO_STATUS_CHOICES)
+    query = request.GET.get('q', '').strip()[:100]
+    project = _project(request)
     tasks = [
-        {**task, 'status_label': status_labels[task['status']]}
-        for task in DEMO_TASKS
-        if not selected_status or task['status'] == selected_status
+        task for task in DEMO_TASKS
+        if (not selected_status or task['status'] == selected_status or
+            (selected_status == 'attention' and task['status'] in ATTENTION))
+        and (not project or task['project'] == project)
+        and (not query or query.casefold() in ' '.join(
+            (task['id'], task['title'], task['repository'], task['agent'])
+        ).casefold())
     ]
+    mode = 'board' if request.GET.get('mode') == 'board' else 'list'
+    groups = (
+        ('Planning', {'draft', 'ready', 'preparing'}),
+        ('Attention', ATTENTION | {'failed'}),
+        ('Execution & outcome', {'running', 'done', 'cancelled'}),
+    )
     return render(request, 'dashboard/tasks.html', {
-        'tasks': tasks,
-        'total_tasks': len(DEMO_TASKS),
-        'status_choices': DEMO_STATUS_CHOICES,
-        'selected_status': selected_status,
-        'is_filtered': bool(selected_status),
+        'mode': mode,
+        'board_columns': [(name, [task for task in tasks if task['status'] in statuses])
+                          for name, statuses in groups],
+        'tasks': tasks, 'total_tasks': len(DEMO_TASKS),
+        'status_choices': [('attention', 'Needs attention'), *DEMO_STATUS_CHOICES], 'selected_status': selected_status,
+        'search': query, **_scope_context(project),
+        'is_filtered': bool(selected_status or query or project), 'view_label': 'Work items',
     })
-
-# Fictional capability catalogue: labels are design intent, not live discovery.
-# Do not infer CLI availability, Ollama inventory, authentication or GPU usage.
-DEMO_AGENT_PROFILES = (
-    {
-        'id': '01',
-        'key': 'codex',
-        'name': 'Codex CLI',
-        'category': 'External CLI · proposed',
-        'role': 'Scoped implementation',
-        'summary': 'Potentially handles bounded code changes and test-driven fixes.',
-        'appropriate_for': 'A reviewed task with a precise repository scope and acceptance checks.',
-        'guardrail': 'No execution until CLI eligibility, credentials and sandbox policy are validated.',
-    },
-    {
-        'id': '02',
-        'key': 'claude',
-        'name': 'Claude Code',
-        'category': 'External CLI · proposed',
-        'role': 'Implementation or independent review',
-        'summary': 'Potentially reviews another worker’s diff or implements a separately approved task.',
-        'appropriate_for': 'Evidence-based review with the approved specification and relevant changes.',
-        'guardrail': 'Organisation permission and supported headless usage remain unverified.',
-    },
-    {
-        'id': '03',
-        'key': 'ollama',
-        'name': 'Ollama · local',
-        'category': 'Local model · experimental',
-        'role': 'Small, low-risk diagnostics',
-        'summary': 'A future option for narrow classifications with deterministic validation.',
-        'appropriate_for': 'Non-sensitive text examples after measuring quality on the local machine.',
-        'guardrail': 'The separate opt-in smoke pilot is not connected to this page or task dispatch.',
-    },
-)
 
 
 def agent_gallery(request):
-    """Render an invented, read-only catalogue; never probe or start agents."""
+    """Render proposed roles without querying the CLI or local models."""
     return render(request, 'dashboard/agents.html', {
-        'agents': DEMO_AGENT_PROFILES,
+        **_scope_context(_project(request)), 'agents': DEMO_AGENT_PROFILES, 'view_label': 'Agents',
     })
+
+
+def conversations(request):
+    """Read-only examples of task-linked agent/human threads (not a forum backend)."""
+    project = _project(request)
+    task_id = request.GET.get('task', '')[:40]
+    threads = [t for t in _scoped(DATA['threads'], project) if not task_id or t['task'] == task_id]
+    return render(request, 'dashboard/conversations.html', {
+        **_scope_context(project), 'threads': threads, 'selected_task': task_id, 'view_label': 'Conversations',
+    })
+
+
+def activity(request):
+    """Fictional activity; never claims to be a real audit trail."""
+    project = _project(request)
+    return render(request, 'dashboard/activity.html', {
+        **_scope_context(project), 'events': _scoped(DATA['events'], project), 'view_label': 'Activity',
+    })
+
+
+def governance(request):
+    """Explain the currently unimplemented trust and runtime boundaries."""
+    return render(request, 'dashboard/governance.html', {**_scope_context(_project(request)), 'view_label': 'Security & limits'})

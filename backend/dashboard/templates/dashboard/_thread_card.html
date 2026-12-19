@@ -1,0 +1,14 @@
+<details class="dc-record">
+    <summary>
+        <span class="dc-record-icon" aria-hidden="true">□</span>
+        <span class="dc-record-copy"><strong>{{ thread.title }}</strong><small>{{ thread.task }} · {{ thread.messages|length }} example messages</small></span>
+        <span class="dc-tag">{{ thread.topic }}</span><span class="dc-chevron" aria-hidden="true">›</span>
+    </summary>
+    <article class="dc-record-detail">
+        <p>Fictional conversation · {{ thread.id }} · {{ thread.task }}</p>
+        {% for message in thread.messages %}
+        <div class="dc-message"><header><strong>{{ message.actor }} <small>{{ message.role }}</small></strong><time>{{ message.time }}</time></header><p>{{ message.text }}</p></div>
+        {% endfor %}
+        <a class="dc-button dc-button-secondary" href="{% url 'dashboard:tasks' %}?q={{ thread.task|urlencode }}&amp;project={{ thread.project|urlencode }}">View related work item</a>
+    </article>
+</details>
