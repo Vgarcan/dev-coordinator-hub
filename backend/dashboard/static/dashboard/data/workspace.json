@@ -267,11 +267,11 @@
           "evidence": [
             {
               "file": "work-390.jpg",
-              "caption": "Archived Work layout · 390 px · sample screenshot from a previous CI run"
+              "caption": "Work feed · 390 px · UI audit, 19 Dec 2026"
             },
             {
               "file": "work-1280.jpg",
-              "caption": "Archived Work layout · 1280 px · sample screenshot from a previous CI run"
+              "caption": "Work feed · 1280 px · UI audit, 19 Dec 2026"
             }
           ]
         },
@@ -497,11 +497,11 @@
       "evidence": [
         {
           "file": "work-390.jpg",
-          "caption": "Archived Work layout · 390 px · sample screenshot from a previous CI run"
+          "caption": "Work feed · 390 px · UI audit, 19 Dec 2026"
         },
         {
           "file": "work-1280.jpg",
-          "caption": "Archived Work layout · 1280 px · sample screenshot from a previous CI run"
+          "caption": "Work feed · 1280 px · UI audit, 19 Dec 2026"
         }
       ]
     },

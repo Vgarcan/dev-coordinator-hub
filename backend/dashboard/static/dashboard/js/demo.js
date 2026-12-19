@@ -200,7 +200,7 @@
         '<strong>'+e(projectName(sprint.project)+' · '+sprint.name)+'</strong><span>'+e(sprint.goal)+'</span>'+
         '<small>'+e(sprint.start+' → '+sprint.end)+' · '+finished+'/'+stories.length+' stories complete</small>'+
         '<span class="dc-track" aria-hidden="true" style="--days:'+columns+'"><i style="grid-column:'+start+' / span '+length+'"></i></span>'+
-        '<small>'+e(status)+(attention?' · '+attention+' work items to check':'')+'</small><small>View sprint stories →</small></a>'+
+        '<small>'+e(status)+(attention?' · '+attention+' work item'+(attention===1?'':'s')+' to check':'')+'</small><small>View sprint stories →</small></a>'+
         (issues?'<details class="dc-trace"><summary>Inspect '+attention+' flagged work item'+(attention===1?'':'s')+'</summary>'+issues+'</details>':'')+'</article>';
     }).join('');
     return head('Timeline')+'<div class="dc-axis"><b>'+e(first)+'</b><b>'+e(last)+'</b></div>'+
@@ -363,7 +363,7 @@
   async function load() {
     loading.hidden=false;
     try {
-      const response=await fetch('backend/dashboard/static/dashboard/data/workspace.json?v=ed114cb2962e',{cache:'no-store'});
+      const response=await fetch('backend/dashboard/static/dashboard/data/workspace.json?v=8eaf627c9683',{cache:'no-store'});
       if(!response.ok) throw new Error('Could not fetch examples');
       data=await response.json();
       for (const group of data.modules) {

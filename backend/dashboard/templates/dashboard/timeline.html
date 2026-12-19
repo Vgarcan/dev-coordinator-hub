@@ -10,7 +10,7 @@
     <strong>{{ row.project_name }} · {{ row.name }}</strong><span>{{ row.goal }}</span>
     <small>{{ row.start }} → {{ row.end }} · {{ row.completed }}/{{ row.stories }} stories complete</small>
     <span class="dc-track" aria-hidden="true" style="--days:{{ schedule.days }}"><i style="grid-column:{{ row.column }} / span {{ row.duration }}"></i></span>
-    <small>{{ row.status }}{% if row.attention %} · {{ row.attention }} work items to check{% endif %}</small>
+    <small>{{ row.status }}{% if row.attention %} · {{ row.attention }} work item{{ row.attention|pluralize }} to check{% endif %}</small>
     <small>View sprint stories →</small>
   </a>
   {% if row.issues %}<details class="dc-trace"><summary>Inspect {{ row.attention }} flagged work item{{ row.attention|pluralize }}</summary>
