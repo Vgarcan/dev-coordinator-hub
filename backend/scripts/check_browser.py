@@ -67,6 +67,14 @@ def servers():
                 server.shutdown()
 
 
+def load_images(images):
+    """Settle lazy thumbnail requests before measuring a local draft action."""
+    for image in images.all():
+        image.scroll_into_view_if_needed()
+        image.evaluate('(image)=>image.decode()')
+        assert image.evaluate('(image)=>image.naturalWidth>0')
+
+
 def check_feed(page):
     """Start and finish the tour without losing a draft, scroll or filter."""
     page.set_viewport_size({'width': 390, 'height': 844})
@@ -93,6 +101,7 @@ def check_feed(page):
     expect(posts.first).to_contain_text('DEMO-003')
     posts.locator('.dc-discussion summary').click()
     expect(posts.locator('.dc-discussion-body > .dc-message')).to_have_count(3)
+    load_images(posts.locator('.dc-discussion-body > .dc-message img'))
     field = posts.locator('textarea')
     before = len(page.requests())
     field.fill('<b>Local example</b>')
@@ -151,7 +160,7 @@ def check_trace_and_images(page, django):
     expect(post).to_have_count(1)
     post.locator('.dc-discussion summary').click()
     expect(post.locator('.dc-message .dc-evidence-grid img')).to_have_count(2)
-    page.wait_for_function("[...document.querySelectorAll('.dc-discussion-body > .dc-message img')].every(img=>img.complete && img.naturalWidth>0)")
+    load_images(post.locator('.dc-discussion-body > .dc-message img'))
     picker = post.locator('[data-evidence-picker]')
     picker.locator('input').set_input_files(ROOT / 'backend/dashboard/static/dashboard/evidence/work-390.jpg')
     expect(picker.locator('img')).to_have_count(1)
