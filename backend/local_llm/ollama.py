@@ -1,13 +1,14 @@
 """Bounded Ollama adapter for low-risk diagnostics, not code execution.
 
 No shell access, repository mutations, arbitrary tool invocation, background
-worker or coordinator integration is provided by this module.
+worker is provided by this module. The separate opt-in lab worker calls it.
 """
 
 from dataclasses import dataclass
 import ipaddress
 import json
 import os
+import re
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -21,6 +22,11 @@ LABELS = frozenset({'configuration', 'dependency', 'test_failure', 'unknown'})
 MAX_RESPONSE_BYTES = 256 * 1024
 MAX_DIAGNOSTIC_CHARS = 1200
 SAMPLE_DIAGNOSTIC = 'ModuleNotFoundError: No module named example_dependency'
+
+
+def cloud_model(name):
+    # Reject common cloud tag spellings without relying on a single suffix.
+    return bool(re.search(r'(?:^|[-:/. _])cloud(?:$|[-:/. _])', name, re.I))
 
 
 class OllamaError(Exception):
@@ -106,7 +112,7 @@ class OllamaConfig:
         if len(model) > 120 or any(c.isspace() for c in model):
             raise OllamaError('Invalid Ollama model identifier')
         # Cloud-routed Ollama model tags are outside this local-only pilot.
-        if model.lower().endswith(':cloud'):
+        if cloud_model(model):
             raise OllamaError('Cloud models are not allowed in the local pilot')
         raw_timeout = env.get('DCH_OLLAMA_TIMEOUT_SECONDS', '30')
         try:
@@ -166,7 +172,8 @@ class OllamaClient:
             if not isinstance(entry, dict):
                 raise OllamaError('Ollama model entry is malformed')
             name = entry.get('name')
-            if isinstance(name, str) and 0 < len(name) <= 120 and not name.lower().endswith(':cloud'):
+            if isinstance(name, str) and 0 < len(name) <= 120 and not cloud_model(name) and not any(
+                    entry.get(key) for key in ('remote_model', 'remote_host', 'remote')):
                 models.append(name)
         return sorted(set(models))
 
@@ -178,7 +185,7 @@ class OllamaClient:
         """
         if not isinstance(diagnostic, str) or not 0 < len(diagnostic) <= MAX_DIAGNOSTIC_CHARS:
             raise OllamaError('Diagnostic must be 1–1200 characters')
-        if not self.config.model:
+        if not self.config.model or cloud_model(self.config.model):
             raise OllamaError('Select DCH_OLLAMA_MODEL before inference')
         if self.config.model not in self.list_models():
             raise OllamaError('Selected model is not installed locally')

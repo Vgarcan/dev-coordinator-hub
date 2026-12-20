@@ -55,6 +55,16 @@ Persist task ID, version, actor, permission checks, immutable approval reference
 
 The usage reserve target (e.g. 80%) is an **operational preference**. If no official reliable signal exists, never claim a quota has been measured or enforce a false threshold; use local execution budgets instead.
 
+## Experimental private assignment lab
+
+[Integration Lab](INTEGRATION_LAB.md) is a deliberately bounded exception to the
+non-operational public demo: it stores only pre-defined synthetic assignments
+on a private local Django installation. Staff approve and review; worker
+tokens are scoped and the reference worker accepts no free-form input. Do not
+reuse these controls for real repositories or confidential data. The original
+security gates below remain open. No remote installation is authorised by code
+publication.
+
 ## Preimplementation security gates
 
 1. Verify allowed use of enterprise Claude credentials and the data category of target repos.

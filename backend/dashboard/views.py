@@ -1,6 +1,7 @@
 """Server-rendered destinations with scoped GET links and progressive Fetch."""
 from django.shortcuts import render
 
+from .lab import enabled as lab_enabled
 from .catalogue import ATTENTION, DATA, PROJECTS, STORIES, navigation, planning_records, scoped, timeline_data
 
 
@@ -19,6 +20,7 @@ def home(request):
         'tasks': tasks, 'attention_tasks': attention, 'attention_count': len(attention),
         'threads': threads, 'events': scoped('events', project), 'view_label': 'Cockpit',
         'stories': stories, 'sprints': sprints, 'agents': DATA['agents'],
+        'lab_enabled': lab_enabled(),
         'active_count': sum(s['state'] == 'Active' for s in sprints),
         'done_count': sum(t['status'] == 'done' for t in tasks),
     })
@@ -119,7 +121,7 @@ def governance(request):
 
 
 def api_guide(request):
-    return render(request, 'dashboard/api.html', {'view_label': 'Agent API'})
+    return render(request, 'dashboard/api.html', {'view_label': 'Agent API', 'lab_enabled': lab_enabled()})
 
 
 def timeline(request):

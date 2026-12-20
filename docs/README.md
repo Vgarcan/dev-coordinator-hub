@@ -14,6 +14,7 @@
 | [Architecture](ARCHITECTURE.md) | Logical boundaries, components, trust and deployment | Proposed design |
 | [Django frontend](FRONTEND.md) | Shared templates, partials, responsive layout and Glassmorphism Pro integration | Project cockpit · #6, #12, #13, #14 |
 | [Functional audit](FUNCTIONAL_AUDIT.md) | Timeline regression, responsive navigation, screenshot evidence and verification limits | Current audit |
+| [Integration Lab](INTEGRATION_LAB.md) | Private synthetic work assignment, one-shot worker, explicit acceptance and VM guide | Experimental, opt-in |
 | [Agent API](AGENT_API.md) | Scoped example context and local test messaging | Optional Django integration, disabled by default |
 | [Requirements](REQUIREMENTS.md) | Testable FR/NFR identifiers and traceability | Initial baseline |
 | [Task protocol](TASK_PROTOCOL.md) | Data, states, approval and review hand-offs | Proposed design |

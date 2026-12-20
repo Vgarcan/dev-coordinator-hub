@@ -65,6 +65,12 @@ For a strictly read-only, **opt-in** Ollama adapter and six synthetic
 classification examples, see [Local Ollama pilot](../docs/LOCAL_LLM.md).
 This does not start an agent, change repositories or enable auto-routing.
 
+## Integration Lab (opt-in)
+
+The [Integration Lab guide](../docs/INTEGRATION_LAB.md) describes the private
+staff-only assignment page, worker credentials, one-shot pull/claim/result
+protocol, synthetic Ollama pilot and VM setup. The Pages demo is unchanged.
+
 ## Guided installer with Python selection
 
 The optional [local installer](INSTALLER.md) discovers installed Python

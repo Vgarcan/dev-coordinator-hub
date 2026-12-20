@@ -1,6 +1,10 @@
 {% extends 'base.html' %}
 {% block title %}Agent API — Dev Coordination Hub{% endblock %}
 {% block content %}
+{% if lab_enabled and request.user.is_staff and perms.dashboard.view_labjob %}
+<section class="dc-panel dc-panel-inner"><a class="dc-button dc-button-primary" href="{% url 'dashboard:lab' %}">Integration Lab · Assign work</a></section>
+{% endif %}
+
 <header class="dc-page-head"><h1>Agent API</h1></header>
 <div class="dc-notice">Private Django integration · Disabled by default. Credentials stay on the server and in the agent client.</div>
 <section class="dc-panel dc-panel-inner dc-api">

@@ -25,6 +25,7 @@
 | D-012 | No automatic merges, deployment or destructive operation without owner approval | **Agreed** | Human authority over high-impact changes |
 | D-013 | ChatGPT recommends task-specific agent/model/effort and coordination mode, including NO_AI, before owner approval | **Agreed in concept** | Economise token use without sacrificing validation; see #8 |
 | D-014 | Dynamic eligible-model catalog, bounded fallback and routing telemetry in Linux | **Proposed** | Verify exact CLI support and subscriptions first; see #8 |
+| D-015 | Experimental private Django synthetic job queue and pull worker; Ollama first, AI Hub adapter later | **Proposed for review** | [Integration Lab](INTEGRATION_LAB.md); separate from public Issues and original private GitHub/CLI gates |
 
 ## How to change a decision
 
