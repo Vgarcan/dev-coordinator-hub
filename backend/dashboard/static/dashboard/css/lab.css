@@ -1,0 +1,14 @@
+/* Private lab: reuse the cockpit tokens, with compact responsive forms. */
+.dc-lab { overflow-wrap: anywhere; }
+.dc-lab .dc-page-head { margin-bottom: 0; }
+.dc-lab summary { cursor: pointer; font-size: 1.15rem; font-weight: 650; }
+.dc-lab label, .dc-lab select { width: 100%; min-width: 0; }
+.dc-lab-id { font-size: .85rem; color: var(--dc-muted); }
+.dc-lab-row { padding: 14px 0; border-top: 1px solid var(--dc-line); }
+.dc-lab-row p { margin: 4px 0; color: var(--dc-muted); }
+.dc-lab .dc-evidence-form { margin-bottom: 0; }
+@media (min-width: 768px) {
+  .dc-lab-assign { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dc-lab-assign > p, .dc-lab-assign > button { grid-column: 1 / -1; }
+  .dc-lab-assign > button { justify-self: start; }
+}

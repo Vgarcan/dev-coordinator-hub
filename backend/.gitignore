@@ -11,3 +11,6 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 *.log
+
+# Integration Lab credentials, generated locally only.
+.lab-*.env

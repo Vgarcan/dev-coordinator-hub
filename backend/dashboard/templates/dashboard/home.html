@@ -1,6 +1,8 @@
 {% extends 'base.html' %}
 {% block title %}Project cockpit — Dev Coordination Hub{% endblock %}
 {% block content %}
+
+
 <header class="dc-banner">
   <canvas aria-hidden="true"></canvas>
   <div><h1>Project cockpit</h1><span class="dc-demo-label">Demo</span>
@@ -8,6 +10,9 @@
   </div>
   {% include 'dashboard/_project_scope.html' %}
 </header>
+{% if lab_enabled and request.user.is_staff and perms.dashboard.view_labjob %}
+<section class="dc-panel dc-panel-inner"><a class="dc-button dc-button-primary" href="{% url 'dashboard:lab' %}">Integration Lab · Assign work</a></section>
+{% endif %}
 <nav class="dc-launcher" aria-label="Cockpit modules">
   {% for group in module_groups %}
   <section class="dc-{{ group.key }}"><h2>{{ group.label }}</h2>

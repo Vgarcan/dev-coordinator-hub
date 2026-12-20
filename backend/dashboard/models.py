@@ -53,3 +53,53 @@ def release_evidence_storage(sender, instance, **kwargs):
     EvidenceUsage.objects.filter(project=instance.project).update(
         count=F('count') - 1, total_bytes=F('total_bytes') - len(instance.image),
     )
+
+
+class LabJob(models.Model):
+    """An owner-approved synthetic assignment, independent of demo task status."""
+
+    class State(models.TextChoices):
+        QUEUED = 'queued', 'Queued'
+        RUNNING = 'running', 'Running'
+        REVIEW = 'review', 'Review required'
+        DONE = 'done', 'Accepted'
+        FAILED = 'failed', 'Failed'
+        CANCELLED = 'cancelled', 'Cancelled'
+        REJECTED = 'rejected', 'Rejected'
+
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    project = models.SlugField()
+    story = models.SlugField()
+    task = models.SlugField()
+    thread = models.SlugField()
+    case = models.CharField(max_length=32)
+    diagnostic = models.CharField(max_length=1200)
+    expected = models.CharField(max_length=32)
+    worker = models.CharField(max_length=64)
+    provider = models.CharField(max_length=16)
+    model = models.CharField(max_length=120)
+    owner = models.CharField(max_length=64)
+    state = models.CharField(max_length=16, choices=State.choices, default=State.QUEUED)
+    attempt = models.UUIDField(null=True, editable=False)
+    result = models.CharField(max_length=32, blank=True)
+    error = models.CharField(max_length=32, blank=True)
+    reply = models.ForeignKey(AgentMessage, null=True, blank=True, on_delete=models.PROTECT)
+    created = models.DateTimeField(auto_now_add=True)
+    updated = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['worker'], condition=models.Q(state='running'),
+                                    name='lab_one_running_job_per_worker'),
+        ]
+        indexes = [models.Index(fields=['project', 'worker', 'state', 'created'],
+                                name='lab_worker_queue')]
+
+
+class LabEvent(models.Model):
+    """Append-only through application routes; database administrators retain control."""
+
+    job = models.ForeignKey(LabJob, related_name='events', on_delete=models.CASCADE)
+    actor = models.CharField(max_length=64)
+    action = models.CharField(max_length=32)
+    created = models.DateTimeField(auto_now_add=True)

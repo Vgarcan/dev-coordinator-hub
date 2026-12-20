@@ -84,6 +84,7 @@ class OllamaAdapterTests(unittest.TestCase):
             {'DCH_OLLAMA_ENABLED': 'maybe'},
             {'DCH_OLLAMA_TIMEOUT_SECONDS': '300'},
             {'DCH_OLLAMA_MODEL': 'remote:cloud'},
+            {'DCH_OLLAMA_MODEL': 'remote-cloud:latest'},
         ):
             with self.subTest(kwargs=kwargs), self.assertRaises(OllamaError):
                 OllamaConfig.from_env(kwargs)
@@ -95,6 +96,15 @@ class OllamaAdapterTests(unittest.TestCase):
         self.assertEqual(client.list_models(), ['small-demo:4b'])
         self.assertEqual(len(transport.requests), 1)
         self.assertEqual(transport.requests[0][0].get_method(), 'GET')
+
+    def test_cloud_and_remote_inventory_filtered(self):
+        client, transport = self.make_client({
+            'models': [{'name': 'small-demo:4b'}, {'name': 'example-cloud:latest'},
+                       {'name': 'other:latest', 'remote_model': 'example'},
+                       {'name': 'example:cloud'}],
+        })
+        self.assertEqual(client.list_models(), ['small-demo:4b'])
+        self.assertEqual(len(transport.requests), 1)
 
     def test_classification_is_bounded_and_no_tools(self):
         client, transport = self.make_client(

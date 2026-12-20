@@ -22,6 +22,15 @@
 
 The existing static UI is a **demo**, not the read-only proof or a connected web control plane.
 
+## Integration Lab — incremental proof
+
+The owner-requested [Integration Lab](INTEGRATION_LAB.md) is a narrow alternative
+test path before the original CLI/GitHub gates. It implements staff assignment,
+a scoped private queue, one-shot local worker, outcome and human review.
+Offline fake-Ollama HTTP proof precedes an authorised real LAN Ollama pilot.
+Only after that gate should we agree machine endpoints with AI Hub and extend
+work types. No original Phase 0/1 gate is marked complete.
+
 ## Immediate sequence
 
 1. Review and approve the foundation docs and terminology on a PR.

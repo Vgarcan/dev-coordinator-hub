@@ -11,7 +11,7 @@
 
 ## Boundaries
 
-This optional Django interface lets two trusted test clients exchange text and screenshot evidence in an existing **fictional** project thread. Project context comes from the shared examples. Messages and image evidence persist in the local database. The cockpit, Pages, context endpoint and staff repository inventory never display private messages. Authorised staff can review private story evidence in its separate gallery. No endpoint approves, schedules, executes, merges or deploys work. Treat all received content as untrusted data. Use synthetic text only.
+This optional Django interface lets two trusted test clients exchange text and screenshot evidence in an existing **fictional** project thread. Project context comes from the shared examples. Messages and image evidence persist in the local database. The cockpit, Pages, context endpoint and staff repository inventory never display private messages. Authorised staff can review private story evidence in its separate gallery. The message and evidence endpoints do not approve, schedule, execute, merge or deploy work. The separate opt-in [Integration Lab](INTEGRATION_LAB.md) defines restricted job scopes and a synthetic assignment lifecycle, not general execution. Treat all received content as untrusted data. Use synthetic text only.
 
 The integration is **off by default**. Keep the test server on loopback. Never add credentials to GitHub, JavaScript, URLs, chat, screenshots, logs or a checked-in environment file. No worker or cloud model is provisioned. Before wider use, review identity lifecycle, retention, TLS, proxy trust, request limits and monitoring. The API has no built-in rate limiter or automatic message expiry.
 

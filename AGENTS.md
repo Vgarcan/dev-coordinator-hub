@@ -22,4 +22,4 @@ This is the **public development repository** for Dev Coordination Hub, not an o
 - Link affected FR/NFR IDs, Issues and decisions; document tests, evidence and known gaps in PRs.
 - Owner approval is required for material UX, architecture, security and scope changes.
 
-The initial implementation is documentation plus a static HTML demonstration. **The Linux worker and authenticated private coordination channel do not exist yet.**
+The initial implementation is documentation plus a static HTML demonstration. The opt-in Django Integration Lab is a bounded synthetic assignment proof, not the original Linux CLI worker or private GitHub coordination channel. Neither of those production capabilities exists yet.

@@ -116,7 +116,7 @@ Use only invented or explicitly cleared non-sensitive text. Six fictional
 cases in `backend/local_llm/fixtures.py` provide a quick smoke check; their
 score does not prove general capability or production quality.
 
-Do not route tasks to this adapter, elevate its verdicts to approvals, or
-automatically escalate to paid services. First collect measured quality,
+Do not route real tasks to this adapter, elevate its verdicts to approvals, or
+automatically escalate to paid services. The [Integration Lab](INTEGRATION_LAB.md) permits only explicitly assigned synthetic fixture classification, subject to owner review. First collect measured quality,
 latency and memory information on the intended local system, then make a
 separate owner-reviewed routing decision. See [local-model guide](LOCAL_LLM.md).

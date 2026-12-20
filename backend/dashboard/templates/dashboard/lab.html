@@ -1,0 +1,75 @@
+{% extends 'base.html' %}
+{% block title %}Integration Lab — Dev Coordination Hub{% endblock %}
+{% block extra_css %}{% load static %}<link rel="stylesheet" href="{% static 'dashboard/css/lab.css' %}">{% endblock %}
+{% block content %}
+<div class="dc-lab dc-stack">
+<header class="dc-page-head">
+  <div><h1>Integration Lab</h1><p>Private · Synthetic work only · Human review required</p></div>
+  <a class="dc-button" href="{% url 'dashboard:lab' %}{% if selected %}?job={{ selected.pk }}{% endif %}">Refresh</a>
+</header>
+<div class="dc-notice">Local assignment queue. The public cockpit remains a demo. No code, external commands or paid providers are executed.</div>
+{% if error %}<p role="alert" class="dc-notice">{{ error }}</p>{% endif %}
+{% if perms.dashboard.add_labjob %}
+<details class="dc-panel dc-panel-inner" {% if not jobs or error %}open{% endif %}>
+  <summary>Assign work</summary>
+  {% if workers %}
+  <form method="post" class="dc-evidence-form dc-lab-assign">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="assign"><input type="hidden" name="key" value="{{ key }}">
+    <p>UI project · US-124 · DEMO-003 · THR-001</p>
+    <label>Diagnostic case
+      <select name="case" class="form-select" required>{% for id, case in cases %}<option value="{{ id }}">{{ case.0 }}</option>{% endfor %}</select>
+    </label>
+    <label>Assigned worker
+      <select name="worker" class="form-select" required>{% for worker in workers %}<option>{{ worker }}</option>{% endfor %}</select>
+    </label>
+    <label>Execution provider
+      <select name="provider" class="form-select"><option value="fixture">Fixture simulator (no inference)</option><option value="ollama">Ollama (local inference)</option></select>
+    </label>
+    <label>Installed Ollama model (required for Ollama)
+      <input name="model" type="text" maxlength="120" placeholder="Exact installed model tag">
+    </label>
+    <button class="dc-button dc-button-primary" type="submit">Approve &amp; assign</button>
+  </form>
+  {% else %}<p>No configured worker with both job permissions. See the integration guide.</p>{% endif %}
+</details>
+{% endif %}
+{% if selected %}
+<section class="dc-panel dc-panel-inner">
+  <h2>Assignment detail · {{ selected.get_state_display }}</h2>
+  <p class="dc-lab-id"><strong>{{ selected.pk }}</strong></p>
+  <p>{{ selected.worker }} · {{ selected.provider }} / {{ selected.model }}</p>
+  <p>{{ selected.story }} / {{ selected.task }} / {{ selected.thread }}</p>
+  <p>{{ selected.diagnostic }}</p>
+  {% if selected.result %}<p>Expected: <strong>{{ selected.expected }}</strong> · Received: <strong>{{ selected.result }}</strong>{% if selected.expected == selected.result %} · Matches fixture{% else %} · Mismatch{% endif %}</p>{% endif %}
+  {% if selected.error %}<p role="status">Failure: {{ selected.error }}</p>{% endif %}
+  {% if selected.reply %}<p><strong>Thread reply #{{ selected.reply_id }}</strong> · {{ selected.reply.text }}</p>{% endif %}
+  {% if perms.dashboard.view_evidence %}<p><a href="{% url 'dashboard:staff-evidence' selected.project selected.story %}">Story evidence &amp; screenshots</a></p>{% endif %}
+  <h3>Traceability</h3>
+  <ol>{% for event in selected.events.all %}<li>{{ event.created|date:"Y-m-d H:i:s T" }} — {{ event.actor }} · {{ event.action }}</li>{% endfor %}</ol>
+  {% if perms.dashboard.change_labjob %}
+    {% if selected.state == 'review' or selected.state == 'queued' or selected.state == 'running' %}
+    <form method="post" class="dc-evidence-form">
+      {% csrf_token %}<input type="hidden" name="key" value="{{ selected.pk }}">
+      {% if selected.state == 'review' %}
+        {% if selected.result == selected.expected %}<button type="submit" class="dc-button dc-button-primary" name="action" value="accept">Accept result</button>{% endif %}
+        <button type="submit" class="dc-button" name="action" value="reject">Reject result</button>
+      {% endif %}
+      <button type="submit" class="dc-button" name="action" value="cancel">Cancel assignment</button>
+      {% if selected.state == 'running' %}<small>Cancellation closes the record; it cannot stop an inference already in progress. Wait for the worker to exit before assigning another.</small>{% endif %}
+    </form>
+    {% endif %}
+  {% endif %}
+</section>
+{% endif %}
+<section class="dc-panel dc-panel-inner">
+  <h2>Recent assignments</h2>
+  {% for job in jobs %}
+    <article class="dc-lab-row">
+      <a href="?job={{ job.pk }}"><strong>{{ job.case }} · {{ job.get_state_display }}</strong></a>
+      <p>{{ job.worker }} · {{ job.provider }} / {{ job.model }} · {{ job.created|date:"Y-m-d H:i T" }}</p>
+    </article>
+  {% empty %}<p class="dc-empty-state">No assignments yet.</p>{% endfor %}
+</section>
+</div>
+{% endblock %}

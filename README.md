@@ -68,3 +68,7 @@ Open http://127.0.0.1:8000/ from this repository root. For the local backend, fo
 ## Design system
 
 The two renderers share local styles, icons, dialogs and theme preferences. Django retains the original [Glassmorphism Pro](https://vgarcan.github.io/botstrap-css-styles/?theme=glassmorphism-pro) integration. Pages works independently of third-party stylesheets. See [frontend architecture and tests](docs/FRONTEND.md).
+
+### Integration Lab (experimental)
+
+See the [VM and assignment guide](docs/INTEGRATION_LAB.md) for private local staff assignment, a one-shot synthetic worker and Ollama testing. GitHub Pages remains a static mock.
