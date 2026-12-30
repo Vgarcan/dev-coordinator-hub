@@ -20,7 +20,7 @@
 | [ChatGPT–agent collaboration](CHATGPT_AGENT_COLLABORATION.md) | Planning, delegation, approval and communication modes | Proposed design · #8 |
 | [Model selection policy](MODEL_SELECTION_POLICY.md) | Choose models/effort economically, monitor limits, justify escalation | Proposed design · #8 |
 | [Security](SECURITY.md) | Public/private data, access, execution policy | Mandatory constraints |
-| [Project plan](PROJECT_PLAN.md) | Delivery phases and exit criteria | Proposed plan |
+| [Project plan](PROJECT_PLAN.md) | **What works today**, delivery phases and exit criteria | Living reference |
 | [GitHub workflow](GITHUB_WORKFLOW.md) | How to communicate, review and preserve evidence | Working agreement |
 | [Decisions](DECISIONS.md) | Approved, proposed and unresolved architecture decisions | Living register |
 | [Risks](RISKS.md) | Risks, assumptions, dependencies and mitigations | Living register |
@@ -28,8 +28,8 @@
 ## Where decisions and work live
 
 - **Public repository:** product code, public-safe documentation, architectural decisions, generic backlog, PR reviews.
-- **Future private control repository:** real dispatch messages, authorised job requests, scoped execution results and identifiers that must not be disclosed.
-- **Future local coordinator:** runtime state, protected audit events, credentials and isolated agent workspaces.
+- **Private Office installation:** real requests, answers, agents, limits and the record of changes.
+- **Runner on each server:** provider sessions, allowed folders and temporary copies of projects.
 - **GitHub Pages:** visual demonstration only, never an authenticated operational control plane.
 
 See [GitHub workflow](GITHUB_WORKFLOW.md) for message ownership and approval rules.

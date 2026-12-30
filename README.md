@@ -1,8 +1,8 @@
 # Dev Coordination Hub
 
-An auditable, human-supervised development coordinator: plan work in ChatGPT, exchange authorised tasks through **private GitHub**, and run bounded Codex CLI / Claude Code jobs on a headless Linux server.
+An auditable, human-supervised development coordinator: ask for work from the phone in a private site, and run bounded Claude Code / Codex CLI jobs on your own Linux server.
 
-**Current status: public DevOps cockpit and local Django application with staff-only inventory and an optional agent messaging API.** No agent runtime, private control channel or operational coordinator is deployed.
+**Current status:** the private site (Dev Office, `backend/`) and the program that runs agents on each server (`runner/`) work today. Agents can only read projects: they answer requests and write summaries. Nothing can change a project, merge or deploy. See [where the project is](docs/PROJECT_PLAN.md#where-the-project-is).
 
 > **Public-repository boundary:** this repository and its GitHub Pages demo are public. They must never be used for real agent instructions, confidential repo information, credentials, live audit logs, execution authorisations or operational payloads.
 
@@ -40,7 +40,7 @@ The optional [Agent API](docs/AGENT_API.md) runs separately in local Django. It 
 - [Frontend workspace](docs/FRONTEND.md) — responsive navigation, shared Django partials, AJAX, detail dialogs and Glassmorphism Pro integration.
 - [Decision register](docs/DECISIONS.md) and [risk register](docs/RISKS.md).
 - [Security](docs/SECURITY.md).
-- [Configuration](docs/CONFIGURATION.md) — install Office and a runner on any Linux system (Spanish).
+- [Configuration](docs/CONFIGURATION.md) — install Office and a runner on any Linux system.
 - [Claude Code account setup](docs/CLAUDE_PROFILES.md) covers installation, sign-in and switching between profiles.
 
 - [Codex project instructions](AGENTS.md) and [Claude Code project instructions](CLAUDE.md) — small agent briefs; they do **not** replace enforced runtime security.
@@ -49,14 +49,13 @@ The optional [Agent API](docs/AGENT_API.md) runs separately in local Django. It 
 
 **Issues** hold proposals, defects, research and decisions (public-safe only). **Branches and pull requests** hold changes and their reviews. **Markdown documents** hold approved, durable architecture and product context. The **main branch** stays the reviewed source of truth. See [collaboration rules](docs/GITHUB_WORKFLOW.md) and the issue/PR templates.
 
-The future *private control repository* is a separate, access-controlled resource, not this public repository.
+Real requests, answers and logs stay in each private installation, never in this repository.
 
 ## Product boundaries
 
 - User and ChatGPT plan, review and approve; ChatGPT is **not** a continuously-running daemon.
-- The server will eventually fetch approved work using outbound GitHub connections.
-- Agent CLIs will run without VS Code and without root, after authentication/terms-of-use feasibility is established.
-- No public API or open inbound port is required for the initial coordinator.
+- Each server asks the private site for work over outbound HTTPS. It accepts no inbound connections.
+- Agent CLIs run without VS Code and without root, inside a sandbox. Check that your provider's terms allow it for your account.
 - No autonomous merge, deployment, destructive operation, or open-ended agent debate.
 - The 80% subscription reserve can be set as a maximum on Claude accounts, which report their usage. For Codex it is still a **desired policy**.
 

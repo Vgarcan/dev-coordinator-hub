@@ -2,7 +2,7 @@
 
 [Private access, Turnstile and authenticator registration](ACCESS.md)
 
-**Status:** early implementation scaffold, **not** a deployed coordinator or secure production application.
+**Status:** this is the private site, Dev Office. It is in use for read-only work. This page explains local development. To install it on a server, follow [configuration](../docs/CONFIGURATION.md) and [access](ACCESS.md).
 
 ## Table of contents
 
@@ -151,13 +151,14 @@ proposed review-only integration and its required security decisions.
 | URL | Source | Status |
 | --- | --- | --- |
 | `/` | `dashboard.urls` → `dashboard.views.home` | Project cockpit with scope and nine modules |
-| `/projects/`, `/stories/`, `/sprints/` | `dashboard.views.planning` | Example planning hierarchy and backlog |
-| `/conversations/`, `/activity/`, `/governance/` | `dashboard.views` | Task discussions, handoffs and governance |
+| `/stories/`, `/sprints/`, `/timeline/` | `dashboard.views` | Planning screens, empty until they can hold real records |
+| `/conversations/`, `/activity/`, `/governance/` | `dashboard.views` | Answers, latest events and working rules |
 | `/agent-api/` | `dashboard.views.api_guide` | Public integration guide |
 | `/api/v1/projects/…` | `dashboard.agent_api` | [Private test client API](../docs/AGENT_API.md), disabled by default |
 | `/admin/` | `django.contrib.admin` | Standard Django admin with default authentication |
-| `/tasks/` | `dashboard.urls` → `dashboard.views.task_list` | Fictional read-only lifecycle demo, including provider-bound `AUTH_REQUIRED` manual login guidance |
-| `/agents/` | `dashboard.urls` → `dashboard.views.agent_gallery` | Fictional roles for ChatGPT/Codex/Claude/Ollama; no agent connection |
+| `/tasks/` | `dashboard.views.task_list` | Every request sent to an agent, as a list or a board |
+| `/runners/…` | `runners.urls` | Projects, requests, agents and settings |
+| `/runner/v1/…` | `runners.api_urls` | What each server's runner calls, with its own token |
 | `/repositories/` | `repositories.urls` → `repositories.views.repository_list` | Staff-only local inventory; no GitHub requests |
 
 The original `SimpleTestCase` checks verify the home template/content and admin login redirect. Separate `repositories/tests.py` database tests cover model validation, the empty state, staff access, and denial for anonymous/non-staff users.
@@ -193,7 +194,7 @@ The deliberately small deviations are:
 - `config/urls.py`: adds the root URL include.
 - `dashboard/urls.py`, a short view, a template and a test: make the first app usable and verifiable.
 
-Settings register the additional `repositories` app while preserving Django's generated settings sections and comments. They retain **SQLite as Django's development default**. We will decide durable runtime storage later, instead of prematurely adding PostgreSQL/Redis/Docker to an empty scaffold.
+Settings register the additional `repositories` app while preserving Django's generated settings sections and comments. They retain **SQLite as Django's development default**. A server can use PostgreSQL through `backend/.env`.
 
 ## Local repository inventory
 
@@ -212,16 +213,14 @@ The Django page loads the existing public Glassmorphism Pro theme stylesheet. Th
 
 Django's existing `TEMPLATES` configuration now includes `BASE_DIR / 'templates'` for shared layouts while leaving `APP_DIRS=True` unchanged. The workspace views extend `backend/templates/base.html`, and reusable navigation and dialog components live in `backend/templates/partials/`. The UI-specific stylesheet lives at `backend/dashboard/static/dashboard/css/app.css`, keeping Glassmorphism Pro upstream untouched.
 
-See [frontend architecture](../docs/FRONTEND.md) for layout blocks, static asset order, accessibility rules and adding future pages. The `/agents/` catalogue is a presentation-only preview, not live CLI or Ollama connectivity. The `/tasks/` mock includes a provider-specific `AUTH_REQUIRED` pause without executing shell commands, collecting credentials or claiming real login detection. See [browser checks](../docs/FRONTEND.md#verification) for the Chrome smoke test.
+See [frontend architecture](../docs/FRONTEND.md) for layout blocks, static asset order, accessibility rules and adding future pages. See [browser checks](../docs/FRONTEND.md#verification) for the Chrome smoke test.
 
 ## Security and next steps
 
 - No credentials, real agent jobs, private audit records or authorization payloads belong in this **public** repository.
-- No server is being installed, no autonomous job execution is activated, and the public Pages interface remains fictional.
+- Agents only read a copy of each project, inside a sandbox. The public Pages interface remains fictional.
 - Django's `runserver` is a **development server**, not a secure production deployment server. Bind it to loopback during this phase.
-- Later Issues/PRs should decide login, private audit views, worker integration, GitHub bridge, database lifecycle, secrets management and deployment separately.
-
-See the [documentation foundation PR](https://github.com/Vgarcan/dev-coordinator-hub/pull/7) for the proposed PDD, collaboration and security context. That PR is intentionally not a dependency of this scaffold.
+- See [where the project is](../docs/PROJECT_PLAN.md#where-the-project-is) for what comes next.
 
 
 ## Updating an existing installation

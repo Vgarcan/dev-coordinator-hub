@@ -3,7 +3,7 @@
 This is the **public development repository** for Dev Coordination Hub, not an operational task queue.
 
 ## Before editing
-- Read `docs/README.md`, `docs/PDD.md`, `docs/DECISIONS.md` and `docs/SECURITY.md`.
+- Read "Where the project is" in `docs/PROJECT_PLAN.md` for what works today, then `docs/README.md`, `docs/PDD.md`, `docs/DECISIONS.md` and `docs/SECURITY.md`.
 - Inspect existing files and current issues/PRs before proposing changes.
 - Distinguish verified behaviour, unimplemented proposals, risks and unresolved decisions.
 - Work only on the selected, approved scope, in a feature branch; preserve unrelated changes.

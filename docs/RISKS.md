@@ -24,14 +24,13 @@
 
 ## Assumptions
 
-- A permitted headless Linux host will be available; distro and hardware are not yet selected.
-- GitHub identities can access a **separate private** repository with least-privilege permissions.
+- The owner provides a Linux host for each runner.
 - Source repositories will be added deliberately and may have different confidentiality constraints.
 - Official Claude/Codex subscription use and exact quotas are **not** assumed to work for unattended orchestration.
 
 ## Dependencies and open questions
 
-- Which Linux server, service account, sandbox and backup design?
+- Which backup design? The host, the service account and the sandbox are settled (D-015, D-016).
 - What enterprise permission is required for Claude and for which repository data?
 - How will authorised identities and immutable approval payloads be validated?
 - What official signals reveal rate limits and capacity, if any?

@@ -1,6 +1,6 @@
 # Private task and agent hand-off protocol
 
-**Status:** proposed protocol; **not implemented**, and never to be executed through this public repository.
+**Status:** proposed protocol; not implemented as written, and never to be executed through this public repository. For what works today, see [where the project is](PROJECT_PLAN.md#where-the-project-is).
 
 ## Table of contents
 
