@@ -7,7 +7,7 @@
 .rn-pair { display:flex; align-items:center; flex:1 1 100%; }
 .rn-full { flex:1 1 100%; }
 .rn-form label,.rn-label { color:var(--dc-muted); font-size:13px; font-weight:600; }
-.rn-form input:not([type=checkbox]),.rn-form select,.rn-form textarea { width:100%; min-height:44px; padding:9px 11px; background:var(--dc-surface); color:var(--dc-text); border:1px solid var(--dc-line); border-radius:10px; font:400 16px/1.45 inherit; }
+.rn-form input:not([type=checkbox]),.rn-form select,.rn-form textarea { width:100%; min-height:44px; padding:9px 11px; background:var(--dc-surface); color:var(--dc-text); border:1px solid var(--dc-line); border-radius:10px; font-family:inherit; font-size:16px; line-height:1.45; }
 .rn-form textarea { resize:vertical; }
 .rn-form .dc-button,.rn-row .dc-button { min-height:44px; }
 .rn-check { display:flex!important; align-items:center; gap:9px; min-height:44px; color:var(--dc-text)!important; font-size:15px!important; }
