@@ -1,9 +1,11 @@
 """Read and validate the runner's only configuration file.
 
-This file, on the host, decides which folders and accounts exist. Office can only
-choose among them, so a mistake or an intruder on the web cannot widen access.
+This file, on the host, decides which folders exist and the most time a job may take.
+Office chooses inside that zone, so a mistake or an intruder on the web cannot widen it.
+Office may also name accounts. This host decides where they live and which program runs.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+import json
 import os
 from pathlib import Path
 import re
@@ -12,7 +14,7 @@ import tomllib
 from urllib.parse import urlsplit
 
 NAME = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,39}')
-PROVIDERS = ('claude',)
+PROVIDERS = ('claude', 'codex')
 
 
 class ConfigError(Exception):
@@ -41,6 +43,7 @@ class Config:
     name: str
     office_url: str
     token: str
+    token_file: Path
     folders: tuple
     accounts: tuple
     language: str
@@ -49,6 +52,28 @@ class Config:
     bwrap: str
     read_only: tuple
     state_dir: Path
+    programs: dict
+    web_accounts: bool
+
+    def program(self, provider):
+        return self.programs.get(provider, provider)
+
+    def with_web_accounts(self, rows):
+        """Add the accounts named in Office. The ones in this file win and bad rows are left out."""
+        accounts = list(self.accounts)
+        for row in rows if self.web_accounts and isinstance(rows, list) else ():
+            name, provider = (row.get('name'), row.get('provider')) if isinstance(row, dict) else (None, None)
+            if (not isinstance(name, str) or not NAME.fullmatch(name) or provider not in PROVIDERS
+                    or any(item.name == name for item in accounts)):
+                continue
+            home = Path(os.path.realpath(Path(f'~/.config/{provider}-profiles/{name}').expanduser()))
+            try:
+                for folder in self.folders:
+                    check_folder(folder.path, [home])
+            except ConfigError:
+                continue
+            accounts.append(Account(name, provider, home, self.program(provider), ''))
+        return replace(self, accounts=tuple(accounts))
 
 
 def default_path():
@@ -95,6 +120,20 @@ def _path(value, base):
     return Path(os.path.realpath(path if path.is_absolute() else base / path))
 
 
+def toml_text(value):
+    """JSON strings are valid TOML basic strings for the text used here."""
+    return json.dumps(str(value), ensure_ascii=False)
+
+
+def check_url(url):
+    url = url.rstrip('/')
+    parts = urlsplit(url)
+    local = parts.hostname in ('127.0.0.1', 'localhost', '::1')
+    if not parts.hostname or parts.scheme not in ('https', 'http') or (parts.scheme == 'http' and not local):
+        raise ConfigError('La dirección de Office debe empezar por https://.')
+    return url
+
+
 def private_text(path, what):
     try:
         if stat.S_IMODE(path.stat().st_mode) & 0o077:
@@ -129,19 +168,20 @@ def load(path=None):
         data = tomllib.loads(private_text(path, 'La configuración'))
     except tomllib.TOMLDecodeError as error:
         raise ConfigError(f'{path} no es TOML válido: {error}.') from None
-    _table(data, 'Configuración', ('name', 'language', 'state_dir', 'office', 'limits', 'sandbox', 'folders', 'accounts'))
+    _table(data, 'Configuración', ('name', 'language', 'state_dir', 'office', 'limits', 'sandbox',
+                                    'programs', 'folders', 'accounts'))
 
-    office = _table(data.get('office', {}), '[office]', ('url', 'token_file', 'poll_seconds'))
-    url = _get(office, '[office]', 'url', str).rstrip('/')
-    parts = urlsplit(url)
-    local = parts.hostname in ('127.0.0.1', 'localhost', '::1')
-    if not parts.hostname or parts.scheme not in ('https', 'http') or (parts.scheme == 'http' and not local):
-        raise ConfigError('[office]: "url" debe empezar por https://.')
+    office = _table(data.get('office', {}), '[office]', ('url', 'token_file', 'poll_seconds', 'web_accounts'))
+    url = check_url(_get(office, '[office]', 'url', str))
 
     limits = _table(data.get('limits', {}), '[limits]', ('timeout_minutes',))
     sandbox = _table(data.get('sandbox', {}), '[sandbox]', ('bwrap', 'read_only'))
     state_home = os.environ.get('XDG_STATE_HOME') or '~/.local/state'
     state_dir = _path(_get(data, 'Configuración', 'state_dir', str, f'{state_home}/dch-runner'), base)
+
+    programs = _table(data.get('programs', {}), '[programs]', PROVIDERS)
+    for provider in programs:
+        _get(programs, '[programs]', provider, str)
 
     accounts = []
     for number, row in enumerate(_get(data, 'Configuración', 'accounts', list, []), 1):
@@ -154,7 +194,7 @@ def load(path=None):
         accounts.append(Account(
             name=name, provider=provider,
             home=_path(_get(row, where, 'home', str, f'~/.config/{provider}-profiles/{name}'), base),
-            program=_get(row, where, 'program', str, provider),
+            program=_get(row, where, 'program', str, programs.get(provider, provider)),
             model=_get(row, where, 'model', str, ''),
         ))
 
@@ -181,9 +221,11 @@ def load(path=None):
     return Config(
         path=path, name=_name(_get(data, 'Configuración', 'name', str), 'Configuración'),
         office_url=url, token=private_text(token_file, 'El token'),
+        token_file=token_file,
         folders=_unique(folders, 'Carpetas'), accounts=_unique(accounts, 'Cuentas'),
         language=_get(data, 'Configuración', 'language', str, 'español'),
         timeout_minutes=_number(limits, '[limits]', 'timeout_minutes', 15, 1, 240),
         poll_seconds=_number(office, '[office]', 'poll_seconds', 5, 1, 60),
         bwrap=_get(sandbox, '[sandbox]', 'bwrap', str, 'bwrap'), read_only=extra, state_dir=state_dir,
+        programs=programs, web_accounts=_get(office, '[office]', 'web_accounts', bool, True),
     )

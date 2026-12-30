@@ -33,8 +33,8 @@ def program_path(program):
     return Path(os.path.realpath(found))
 
 
-def command(config, program, args, *, account_home, work=None):
-    """Build the bubblewrap command. The project copy is mounted read-only."""
+def command(config, program, args, *, account_home, work=None, files=None):
+    """Build the bubblewrap command. The project copy and ``files`` are mounted read-only."""
     bwrap = shutil.which(config.bwrap)
     if not bwrap:
         raise JailError(f'No se encuentra bubblewrap ("{config.bwrap}").')
@@ -60,7 +60,19 @@ def command(config, program, args, *, account_home, work=None):
     jail += ['--bind', str(account_home), ACCOUNT]
     if work:
         jail += ['--ro-bind', str(work), WORK, '--chdir', WORK]
+    for inside_path, path in (files or {}).items():
+        jail += ['--ro-bind', str(path), inside_path]
     return [*jail, '--', inside, *args]
+
+
+def ask(config, program, args, account_home, env):
+    """Run a short command that needs no project and return its result."""
+    line = command(config, program, args, account_home=account_home)
+    try:
+        return subprocess.run(line, env=env, capture_output=True, text=True, errors='replace',
+                              timeout=60, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise JailError(str(error)) from None
 
 
 def check(config):

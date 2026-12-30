@@ -1,6 +1,6 @@
 # Architecture and trust boundaries
 
-**Status:** the control channel changed on 2026-12-30 (D-001). The private Office site replaces the private GitHub channel shown below, and runners poll it over HTTPS. Read-only project cards are implemented. The rest remains a proposed design.
+**Status:** the control channel changed on 2026-12-30 (D-001). The private Office site replaces the private GitHub channel shown below, and runners poll it over HTTPS. Read-only cards and questions are implemented, with agents defined in Office (D-020). The rest remains a proposed design.
 
 ## Table of contents
 

@@ -1,0 +1,17 @@
+{% extends 'runners/base.html' %}
+{% block title %}Agentes · {{ site_name }}{% endblock %}
+{% block page %}
+<header class="dc-page-head"><div><h1>Agentes</h1><p>Cada agente usa una de tus cuentas, con su modelo y sus instrucciones.</p></div>
+  {% if accounts %}<a class="dc-button dc-button-primary" href="{% url 'runners:agent-new' %}">Crear agente</a>{% endif %}</header>
+{% include 'runners/_messages.html' %}
+<section class="dc-panel" aria-label="Agentes">
+  {% for agent in agents %}
+  <a class="dc-event" href="{% url 'runners:agent' agent.pk %}">
+    <span class="dc-record-icon" aria-hidden="true">{{ agent.name|first|upper }}</span>
+    <span class="dc-record-copy"><strong>{{ agent.name }}</strong>
+      <small>{{ agent.account.get_provider_display }} · cuenta {{ agent.account.name }} en {{ agent.account.runner.name }} · {{ agent.effective_model|default:"modelo del proveedor" }}{% if agent.effort %} · esfuerzo {{ agent.get_effort_display|lower }}{% endif %}</small>
+      {% if agent.instructions %}<small>{{ agent.instructions|truncatechars:120 }}</small>{% endif %}</span>
+    <span class="dc-tag">{% if agent.account.ready %}Listo{% else %}Cuenta sin conectar{% endif %}</span></a>
+  {% empty %}<p class="dc-empty-state">{% if accounts %}Crea el primero.{% else %}Primero conecta una cuenta en <a href="{% url 'runners:settings' %}#cuentas">Ajustes</a>.{% endif %}</p>{% endfor %}
+</section>
+{% endblock %}

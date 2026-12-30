@@ -7,6 +7,7 @@ import tempfile
 from dch_runner import config, jail
 
 FAKE = Path(__file__).with_name('fake_claude.sh')
+FAKE_CODEX = Path(__file__).with_name('fake_codex.sh')
 TOKEN = 't' * 43
 
 
@@ -46,6 +47,9 @@ name = "prueba"
 state_dir = "{self.root}/state"
 [office]
 url = "{url}"
+[programs]
+codex = "{FAKE_CODEX}"
+claude = "{FAKE}"
 [[accounts]]
 name = "personal"
 provider = "claude"

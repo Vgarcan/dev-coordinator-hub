@@ -25,11 +25,14 @@
 | D-012 | No automatic merges, deployment or destructive operation without owner approval | **Agreed** | Human authority over high-impact changes |
 | D-013 | ChatGPT recommends task-specific agent/model/effort and coordination mode, including NO_AI, before owner approval | **Agreed in concept** | Economise token use without sacrificing validation; see #8 |
 | D-014 | Dynamic eligible-model catalog, bounded fallback and routing telemetry in Linux | **Proposed** | Verify exact CLI support and subscriptions first; see #8 |
-| D-015 | One runner per Linux user. Access is granted per folder in a file on that host, never from the web | **Agreed 2026-12-30** | A web mistake or intrusion cannot widen access. No system-wide agent |
+| D-015 | One runner per Linux user. A file on that host sets the allowed zone. Office switches projects on or off inside it and cannot widen it | **Agreed 2026-12-30, changed the same day** | The first version kept every permission on the host. The owner wanted to manage it away from home. An intruder in Office could enable a project of the zone, nothing outside it |
 | D-016 | Agents work in a jail on a copy. Results reach the real project only after owner approval | **Agreed 2026-12-30** | bubblewrap needs neither root nor Docker |
 | D-017 | Everything that differs between installations lives in `backend/.env` or the runner's `config.toml` | **Agreed 2026-12-30** | The project must be reusable. See [configuration](CONFIGURATION.md) |
-| D-018 | Office may show a provider's device code to the signed-in owner. It never receives credentials or pasted codes | **Agreed 2026-12-30, not implemented** | Planned for Codex. Claude accounts sign in on the host |
+| D-018 | Office may show a provider's device code to the signed-in owner. It never receives credentials or pasted codes | **Implemented for Codex** | The code stays in the cache for 15 minutes at most. Claude accounts sign in on the host |
 | D-019 | Do not use an environment MCP (such as container-use) as the security boundary. It may be offered later as a tool inside the jail | **Proposed** | An agent chooses whether to use a tool, and container-based ones need Docker access |
+| D-020 | The owner manages servers, accounts, default models and agents in Office. Changes that widen access need a fresh TOTP code and are recorded | **Agreed 2026-12-30** | Office sends names and limits from a closed list, never commands or paths. The host checks them again |
+| D-021 | A new server pairs with a short code shown in its terminal and typed in Office. The route is open only while the owner allows it | **Agreed 2026-12-30** | The token is never shown or copied |
+| D-022 | Installing, updating, widening the zone and signing in to Claude stay in the host's terminal. Office will not include a terminal | **Agreed 2026-12-30** | They would turn a web intrusion into control of the user account. Remote access goes through SSH on a private network |
 
 ## How to change a decision
 

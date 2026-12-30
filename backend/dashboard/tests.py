@@ -11,7 +11,7 @@ class EmptyWorkspaceTests(SimpleTestCase):
         for key in ('projects', 'tasks', 'stories', 'sprints', 'agents', 'threads', 'events'):
             self.assertEqual(response.context[key], [])
         for path in ('/', '/projects/', '/stories/', '/sprints/', '/timeline/',
-                     '/tasks/', '/tasks/?mode=board', '/agents/', '/activity/', '/conversations/'):
+                     '/tasks/', '/tasks/?mode=board', '/activity/', '/conversations/'):
             with self.subTest(path=path):
                 page = self.client.get(path)
                 self.assertNotContains(page, 'DEMO-')

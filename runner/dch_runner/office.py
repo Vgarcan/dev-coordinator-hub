@@ -20,9 +20,9 @@ class _NoRedirects(HTTPRedirectHandler):
 
 
 class Office:
-    def __init__(self, config):
-        self.base = config.office_url + '/runner/v1/'
-        self.token = config.token
+    def __init__(self, url, token):
+        self.base = url + '/runner/v1/'
+        self.token = token
         self.opener = build_opener(_NoRedirects)
 
     def post(self, path, body):
@@ -34,7 +34,8 @@ class Office:
             with self.opener.open(request, timeout=20) as response:
                 return json.load(response)
         except HTTPError as error:
-            hint = {401: 'token no válido o revocado', 404: 'esa dirección no es un Office con runners'}.get(
+            hint = {401: 'token no válido o revocado', 403: 'abre antes Ajustes y pulsa «Añadir servidor»',
+                    409: 'ya hay un servidor con ese nombre. Revócalo en Ajustes o usa otro', 404: 'esa dirección no es un Office con runners'}.get(
                 error.code, 'respuesta inesperada')
             raise OfficeError(f'Office respondió {error.code}: {hint}.', error.code) from None
         except (URLError, OSError, ValueError) as error:

@@ -1,5 +1,6 @@
 #!/bin/sh
 # Stands in for the official program. It reports what the jail lets it see.
+if [ "$1" = --version ]; then echo '2.0.0 (Claude Code)'; exit 0; fi
 if [ "$1" = auth ]; then
   if [ -e "$CLAUDE_CONFIG_DIR/session" ]; then echo '{"loggedIn": true}'; else echo '{"loggedIn": false}'; exit 1; fi
   exit 0
@@ -10,6 +11,7 @@ case "$mode" in
   login) echo '{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login"}'; exit 1;;
   crash) echo 'boom' >&2; exit 3;;
   slow) sleep 60;;
+  model) echo '{"type":"result","subtype":"success","is_error":true,"result":"There is an issue with the selected model (x)"}'; exit 1;;
   shapeless) echo '{"type":"result","subtype":"success","is_error":false,"result":"hola"}'; exit 0;;
 esac
 seen=

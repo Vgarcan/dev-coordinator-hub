@@ -7,11 +7,12 @@ a Office por HTTPS. Office nunca se conecta al runner.
 | Qué quieres cambiar | Dónde |
 | --- | --- |
 | Dirección, nombre, claves, zona horaria y datos de la web | `backend/.env` |
-| Carpetas, cuentas, límites y jaula de un servidor | `~/.config/dch-runner/config.toml` |
-| Runners y sus tokens | Pantalla Proyectos de Office |
+| Zona permitida, tiempo máximo y jaula de un servidor | `~/.config/dch-runner/config.toml` |
+| Servidores, proyectos activos, cuentas, modelos, idioma y pausa | Ajustes, en Office |
+| Agentes: cuenta, modelo, esfuerzo e instrucciones | Agentes, en Office |
 
-Ninguno de esos archivos va a Git. Las carpetas y cuentas se definen solo en el
-servidor. Office elige entre ellas y no puede añadir otras.
+Ninguno de esos archivos va a Git. La zona permitida se define solo en el servidor.
+Office elige dentro de ella y no puede ampliarla. Tampoco envía comandos ni rutas.
 
 ## Office
 
@@ -58,48 +59,76 @@ el archivo puede dejar fuera los últimos cambios, que están en `db.sqlite3-wal
 
 ## Runner
 
-Necesita Linux, Python 3.11 o posterior, git, [bubblewrap](https://github.com/containers/bubblewrap)
-y el programa oficial de cada proveedor. Instálalo con el usuario dueño de los proyectos, nunca con root.
+Necesita Linux con systemd, Python 3.11 o posterior, git y
+[bubblewrap](https://github.com/containers/bubblewrap). Instálalo con el usuario dueño de los
+proyectos, nunca con root.
 
-```bash
-python3 -m venv ~/.local/share/dch-runner
-~/.local/share/dch-runner/bin/pip install ./runner
-ln -s ~/.local/share/dch-runner/bin/dch-runner ~/.local/bin/dch-runner
-```
+1. En Office, abre **Ajustes**, escribe el código de tu móvil y pulsa **Añadir servidor**.
+2. En el servidor, dentro de una copia de este repositorio:
 
-En Office, abre Proyectos y crea un runner. Después, en el servidor:
+   ```bash
+   runner/install.sh --office https://office.example.com --name casa
+   ```
 
-```bash
-dch-runner init --office https://office.example.com --name casa   # pide el token
-dch-runner scan                                  # lista los repositorios
-dch-runner allow ~/proyectos/tienda              # autoriza una carpeta
-dch-runner login personal                        # inicia sesión en la cuenta
-dch-runner doctor                                # comprueba todo
-dch-runner run                                   # empieza a trabajar
-```
+3. Escribe en Office el código que aparece en la terminal. El token no se muestra ni se copia.
+4. Contesta a las preguntas de la terminal: qué proyectos puede ver Office y si quieres conectar
+   una cuenta de Claude.
 
-Para dejarlo siempre en marcha, `dch-runner service` muestra una unidad de systemd.
-Instalarla requiere permisos de administrador.
+El instalador deja el runner como servicio del usuario, así que arranca con el servidor. No
+necesita administrador. Para actualizar el runner, actualiza la copia del repositorio y repite
+`runner/install.sh`: conserva la configuración.
+
+Lo demás se hace en Office. Estos comandos quedan para casos concretos:
+
+| Comando | Cuándo |
+| --- | --- |
+| `dch-runner allow CARPETA` | Ampliar la zona permitida |
+| `dch-runner login CUENTA` | Iniciar sesión en Claude |
+| `dch-runner pair` | Volver a conectar un servidor revocado |
+| `dch-runner doctor` | Comprobar todo desde la terminal |
+| `dch-runner scan` | Listar los repositorios del usuario |
+| `dch-runner service` | Volver a crear el servicio |
+
+Sin systemd, usa `dch-runner run` con el gestor de procesos que prefieras.
+
+Fuera de casa, entra por SSH a través de una red privada como Tailscale. No publiques el puerto
+de SSH ni añadas una terminal a Office.
+
+### Programas de los proveedores
+
+El runner usa el programa oficial de cada proveedor, instalado en el mismo usuario. Ajustes muestra
+cuáles encuentra y su versión.
+
+- **Claude:** sigue la [guía de Claude Code](https://code.claude.com/docs/en/setup).
+- **Codex:** usa el programa publicado por OpenAI en un solo archivo. El paquete de npm no sirve,
+  porque necesita Node dentro de la jaula. En un equipo x86-64:
+
+  ```bash
+  curl -fsSL https://github.com/openai/codex/releases/latest/download/codex-x86_64-unknown-linux-musl.tar.gz \
+    | tar -xzO > ~/.local/bin/codex && chmod +x ~/.local/bin/codex
+  ```
 
 ### Opciones de config.toml
 
 | Opción | Por defecto | Uso |
 | --- | --- | --- |
 | `name` | obligatorio | Nombre de este servidor |
-| `language` | `"español"` | Idioma de las fichas |
+| `language` | `"español"` | Idioma si no se elige otro en Ajustes |
 | `state_dir` | `~/.local/state/dch-runner` | Copias temporales y bloqueo |
 | `[office] url` | obligatorio | Dirección HTTPS de Office |
 | `[office] token_file` | `"token"` | Archivo con el token, permisos 600 |
 | `[office] poll_seconds` | `5` | Cada cuánto pregunta si hay trabajo |
-| `[limits] timeout_minutes` | `15` | Tiempo máximo de un trabajo |
+| `[office] web_accounts` | `true` | `false` rechaza las cuentas creadas en Office |
+| `[limits] timeout_minutes` | `15` | Tiempo máximo de un trabajo. Ajustes puede bajarlo, no subirlo |
+| `[programs] claude`, `[programs] codex` | nombre del proveedor | Ruta del programa oficial |
 | `[sandbox] bwrap` | `"bwrap"` | Programa bubblewrap |
 | `[sandbox] read_only` | `[]` | Rutas extra que el agente puede leer |
 | `[[accounts]] name` | obligatorio | Nombre local de la cuenta |
-| `[[accounts]] provider` | obligatorio | `"claude"` por ahora |
-| `[[accounts]] home` | `~/.config/claude-profiles/NOMBRE` | Sesión de esa cuenta |
-| `[[accounts]] program` | nombre del proveedor | Ruta del programa oficial |
+| `[[accounts]] provider` | obligatorio | `"claude"` o `"codex"` |
+| `[[accounts]] home` | `~/.config/PROVEEDOR-profiles/NOMBRE` | Sesión de esa cuenta |
+| `[[accounts]] program` | el de `[programs]` | Ruta del programa oficial |
 | `[[accounts]] model` | `""` | Vacío usa el de la cuenta |
-| `[[folders]] path` | obligatorio | Carpeta autorizada |
+| `[[folders]] path` | obligatorio | Carpeta de la zona permitida |
 | `[[folders]] name` | nombre de la carpeta | Cómo aparece en Office |
 | `[[folders]] depth` | `2` | Niveles en los que busca repositorios |
 
@@ -108,25 +137,44 @@ escrito produce un error. Los cambios se aplican solos en un minuto. Si el archi
 mal, sigue activa la última versión válida. Usa `--config` o `DCH_RUNNER_CONFIG` para
 otra ubicación.
 
-### Varias cuentas
+### Cuentas y agentes
 
-Añade un bloque `[[accounts]]` por cuenta y ejecuta `dch-runner login NOMBRE`. Cada
-trabajo usa la cuenta elegida. El runner nunca cambia a otra cuando una llega a su
-límite. Confirma con tu organización antes de usar una cuenta de trabajo (D-008).
+Añade las cuentas en Ajustes. Puede haber varias del mismo proveedor. También valen las escritas
+en `[[accounts]]`, que tienen prioridad.
+
+- **Codex** se conecta desde Ajustes. Office muestra la dirección de OpenAI y un código de un solo
+  uso, que caduca a los 15 minutos. Puede que antes tengas que activar el acceso con código de
+  dispositivo en los ajustes de seguridad de ChatGPT.
+- **Claude** se conecta en la terminal del servidor con `dch-runner login CUENTA`. Anthropic
+  [no permite](https://code.claude.com/docs/en/legal-and-compliance) que otras aplicaciones
+  intermedien ese inicio de sesión.
+
+Las sesiones las guarda el programa oficial en el servidor. Office nunca las recibe.
+
+Un agente es un nombre, una cuenta, un modelo, un nivel de esfuerzo y unas instrucciones. Por ahora
+solo puede leer: responde encargos y propone fichas. Cada trabajo guarda los valores con los que se
+pidió. El runner nunca cambia a otra cuenta cuando una llega a su límite. Confirma con tu
+organización antes de usar una cuenta de trabajo (D-008).
+
+### Cambios delicados
+
+Añadir servidores o cuentas, iniciar sesión y activar proyectos piden otra vez el código del móvil,
+que vale 10 minutos. Quitar acceso no lo pide. Los cambios quedan en Ajustes, en Últimos cambios.
 
 ### Qué ve el agente
 
 Trabaja en una jaula con una copia de solo lectura del último commit. Quedan fuera los
 archivos ignorados por Git, como `.env`, los cambios sin commit, la carpeta personal,
-las claves SSH, los demás proyectos, las otras cuentas y Docker. Sus herramientas solo
-leen archivos.
+las claves SSH, los demás proyectos, las otras cuentas y Docker. Con Claude, sus herramientas solo
+leen archivos. Codex lee mediante comandos, que se ejecutan sin red, sin poder escribir y sin ver la
+sesión de la cuenta.
 
-Sí puede leer lo que esté en Git, incluida una clave subida por error, y la sesión de su
-propia cuenta. La jaula comparte la red del servidor. Antes de dar al agente herramientas
+Sí puede leer lo que esté en Git, incluida una clave subida por error. Con Claude, también la
+sesión de su propia cuenta. La jaula comparte la red del servidor. Antes de dar al agente herramientas
 que ejecuten comandos hay que filtrar esa salida.
 
 ### Mover o retirar un runner
 
-Para moverlo, instala el runner en el destino, crea otro token y copia solo la parte de
-`config.toml` que siga siendo válida. Inicia sesión de nuevo en cada cuenta. Para
-retirarlo, pulsa Revocar en Office y detén el servicio.
+Para moverlo, instala el runner en el destino con otro nombre e inicia sesión de nuevo en cada
+cuenta. Para retirarlo, pulsa **Revocar acceso** en Ajustes y ejecuta
+`systemctl --user disable --now dch-runner` en el servidor.

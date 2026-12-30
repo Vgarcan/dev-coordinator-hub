@@ -1,17 +1,30 @@
 from django.urls import path
 
-from . import views
+from . import agent_views, settings_views, views
 
 app_name = 'runners'
 
 urlpatterns = [
     path('', views.index, name='index'),
-    path('add/', views.add, name='add'),
-    path('<int:pk>/token/', views.new_token, name='token'),
-    path('<int:pk>/revoke/', views.revoke, name='revoke'),
     path('projects/<int:pk>/', views.project, name='project'),
-    path('projects/<int:pk>/card/', views.request_card, name='card'),
+    path('projects/<int:pk>/request/', views.request_job, name='request'),
     path('jobs/<uuid:key>/', views.job, name='job'),
     path('jobs/<uuid:key>/cancel/', views.cancel, name='cancel'),
     path('jobs/<uuid:key>/review/', views.review, name='review'),
+    path('agents/', agent_views.index, name='agents'),
+    path('agents/new/', agent_views.edit, name='agent-new'),
+    path('agents/<int:pk>/', agent_views.edit, name='agent'),
+    path('agents/<int:pk>/delete/', agent_views.delete, name='agent-delete'),
+    path('settings/', settings_views.index, name='settings'),
+    path('settings/confirm/', settings_views.confirm, name='confirm'),
+    path('settings/pair/', settings_views.open_pairing, name='pair'),
+    path('settings/pair/code/', settings_views.finish_pairing, name='pair-code'),
+    path('settings/servers/<int:pk>/', settings_views.update_runner, name='runner'),
+    path('settings/servers/<int:pk>/revoke/', settings_views.revoke, name='revoke'),
+    path('settings/projects/<int:pk>/enable/', settings_views.enable_project, name='enable'),
+    path('settings/projects/<int:pk>/disable/', settings_views.disable_project, name='disable'),
+    path('settings/accounts/', settings_views.add_account, name='account-add'),
+    path('settings/accounts/<int:pk>/', settings_views.update_account, name='account'),
+    path('settings/accounts/<int:pk>/delete/', settings_views.delete_account, name='account-delete'),
+    path('settings/accounts/<int:pk>/sign-in/', settings_views.sign_in, name='sign-in'),
 ]

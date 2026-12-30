@@ -5,20 +5,31 @@ namespace, so every view here must be wrapped in ``runner_view``.
 """
 import hashlib
 import json
+import re
+import secrets
 from datetime import timedelta
 from functools import wraps
 
+from django.core.cache import cache
 from django.db import transaction
 from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
-from .cards import clean_card
-from .models import Job, JobEvent, Project, Runner
+from .cards import clean_answer, clean_card
+from .models import CODE_LIFETIME, Account, Job, JobEvent, Project, Provider, Runner
 
 MAX_BODY = 512 * 1024
 MAX_PROJECTS = 500
 SEEN_EVERY = timedelta(seconds=30)  # Runners call every few seconds. Avoid a write each time.
+
+
+PAIRING = 'runner-pairing'  # Set while the owner has the pairing window open.
+PAIRING_SECONDS = 900
+PAIRING_MAX = 20
+ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'  # Without letters and digits that look alike.
+# Only the provider's own page may be offered as a sign-in link.
+LINKS = {'codex': re.compile(r'https://auth\.openai\.com/[A-Za-z0-9/_-]{1,80}')}
 
 
 class BadRequest(Exception):
@@ -72,26 +83,96 @@ def rows(body, name, limit):
     return value
 
 
+@csrf_exempt
+def pair(request):
+    """Take a new runner's token digest and answer with the code its owner must type here.
+
+    It needs no token, so it only answers while the owner has opened the window in Ajustes.
+    """
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Use POST'}, status=405)
+    window = cache.get(PAIRING)
+    if not window:
+        return JsonResponse({'error': 'Pairing is closed'}, status=403)
+    _, _, token = request.headers.get('Authorization', '').partition(' ')
+    try:
+        if len(request.body) > 1000:
+            raise BadRequest('Too large')
+        body = json.loads(request.body)
+        name = text(body, 'name', 40)
+        if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]*', name) or not re.fullmatch(r'[\w-]{32,128}', token, re.A):
+            raise BadRequest('Invalid name or token')
+    except (BadRequest, ValueError) as error:
+        return JsonResponse({'error': str(error)[:200]}, status=400)
+    if Runner.objects.filter(name=name, token_sha256__isnull=False).exists():
+        return JsonResponse({'error': 'Name in use'}, status=409)
+    if not any(cache.add(f'{PAIRING}:{window}:{slot}', 1, PAIRING_SECONDS) for slot in range(PAIRING_MAX)):
+        return JsonResponse({'error': 'Too many attempts'}, status=403)
+    code = ''.join(secrets.choice(ALPHABET) for _ in range(8))
+    cache.set(f'{PAIRING}:{code}', {'name': name, 'token_sha256': digest(token)}, PAIRING_SECONDS)
+    return JsonResponse({'code': f'{code[:4]}-{code[4:]}'})
+
+
+pair.runner_only = True  # The administrator gate must let it answer. The window above is its lock.
+
+
+def office_accounts(runner):
+    """Accounts created here. The runner decides where they live and which program they use."""
+    return [{'name': item.name, 'provider': item.provider}
+            for item in runner.accounts.all() if not item.in_file]
+
+
 @runner_view
 def hello(runner, body):
-    """Let a new installation check its address and token."""
-    return JsonResponse({'runner': runner.name})
+    """Let an installation check its address, its token and the accounts it should know."""
+    return JsonResponse({'runner': runner.name, 'accounts': office_accounts(runner)})
+
+
+def sync_accounts(runner, reported):
+    known = {item.name: item for item in runner.accounts.all()}
+    for name, values in reported.items():
+        item = known.pop(name, None)
+        if not item:
+            if values['in_file']:
+                Account.objects.create(runner=runner, name=name, **values)
+            continue  # An account deleted here while the runner still remembered it.
+        if any(getattr(item, key) != value for key, value in values.items()):
+            Account.objects.filter(pk=item.pk).update(**values)
+    # What the runner no longer reports cannot be used until it does again.
+    Account.objects.filter(pk__in=[item.pk for item in known.values() if item.ready]).update(ready=False)
 
 
 @runner_view
 def sync(runner, body):
     """Replace the runner's inventory. Projects it stops offering stay as history."""
-    accounts = [{'name': text(row, 'name', 40), 'provider': text(row, 'provider', 20),
-                 'ready': row.get('ready') is True} for row in rows(body, 'accounts', 50)]
+    accounts = {text(row, 'name', 40): {
+        'provider': text(row, 'provider', 20), 'ready': row.get('ready') is True,
+        'in_file': row.get('in_file') is not False,
+    } for row in rows(body, 'accounts', 50)}
+    if any(row['provider'] not in Provider.values for row in accounts.values()):
+        raise BadRequest('Unknown provider')
     projects = {text(row, 'key', 200): {
         'branch': text(row, 'branch', 200, required=False),
         'commit': text(row, 'commit', 64, required=False),
         'dirty': row.get('dirty') is True, 'available': True,
     } for row in rows(body, 'projects', MAX_PROJECTS)}
-    version = text(body, 'version', 20)
+    minutes = body.get('max_minutes', 15)
+    if type(minutes) is not int or not 1 <= minutes <= 240:
+        raise BadRequest('Invalid max_minutes')
+    state = {
+        'version': text(body, 'version', 20), 'max_minutes': minutes, 'sync_wanted': False,
+        'providers': [{
+            'name': text(row, 'name', 20), 'version': text(row, 'version', 40, required=False),
+            'models': [text({'model': item}, 'model', 80) for item in rows(row, 'models', 40)],
+            'sign_in': row.get('sign_in') is True,
+        } for row in rows(body, 'providers', 10)] if 'providers' in body else [],
+        'checks': [{'name': text(row, 'name', 120), 'problem': text(row, 'problem', 300, required=False)}
+                   for row in rows(body, 'checks', 200)] if 'checks' in body else [],
+    }
     with transaction.atomic():
-        if (runner.version, runner.accounts) != (version, accounts):
-            Runner.objects.filter(pk=runner.pk).update(version=version, accounts=accounts)
+        if any(getattr(runner, name) != value for name, value in state.items()):
+            Runner.objects.filter(pk=runner.pk).update(**state)
+        sync_accounts(runner, accounts)
         known = {item.key: item for item in runner.projects.all()}
         runner.projects.filter(available=True).exclude(key__in=projects).update(available=False)
         for key, values in projects.items():
@@ -101,26 +182,66 @@ def sync(runner, body):
             for name, value in values.items():
                 setattr(item, name, value)
             item.save()
+    return JsonResponse({'ok': True, 'accounts': office_accounts(runner)})
+
+
+def wanted_sign_in(runner):
+    """Hand over one requested sign-in, once, and only when the runner already knows the account."""
+    if runner.sync_wanted:
+        return None
+    fresh = timezone.now() - CODE_LIFETIME
+    item = runner.accounts.filter(sign_in=Account.SignIn.REQUESTED, sign_in_at__gt=fresh).first()
+    if item and Account.objects.filter(pk=item.pk, sign_in=Account.SignIn.REQUESTED).update(
+            sign_in=Account.SignIn.STARTED):
+        return item.name
+    return None
+
+
+@runner_view
+def sign_in(runner, body):
+    """Show the provider's link and one-time code to the owner. No credential passes through here."""
+    account = runner.accounts.filter(name=text(body, 'account', 40)).first()
+    if not account:
+        raise BadRequest('Unknown account')
+    state = body.get('state')
+    if state == 'waiting':
+        link, code = text(body, 'link', 200), text(body, 'code', 20)
+        pattern = LINKS.get(account.provider)
+        if not pattern or not pattern.fullmatch(link) or not re.fullmatch(r'[A-Z0-9-]{6,20}', code):
+            raise BadRequest('Invalid link or code')
+        cache.set(account.device_key, {'link': link, 'code': code}, CODE_LIFETIME.total_seconds())
+        values = {'sign_in': state}
+    elif state in ('done', 'failed'):
+        cache.delete(account.device_key)
+        values = {'sign_in': '' if state == 'done' else state}
+        if state == 'done':
+            values['ready'] = True
+    else:
+        raise BadRequest('Invalid state')
+    Account.objects.filter(pk=account.pk).update(**values)
     return JsonResponse({'ok': True})
 
 
 @runner_view
 def claim(runner, body):
     """Hand over the oldest queued job. A runner works on one job at a time."""
+    reply = {'job': None, 'sync': runner.sync_wanted, 'sign_in': wanted_sign_in(runner)}
     mine = Job.objects.filter(project__runner=runner)
     if not mine.filter(state__in=Job.OPEN).exists():
-        return JsonResponse({'job': None})
+        return JsonResponse(reply)
     now = timezone.now()
     with transaction.atomic():
         # Asking for work means nothing is running there any more. Never retry on its behalf.
         mine.filter(state=Job.State.RUNNING).update(
             state=Job.State.FAILED, error=Job.Error.INTERRUPTED, finished=now)
-        job = mine.filter(state=Job.State.QUEUED).select_related('project').order_by('created').first()
+        job = None if runner.paused else mine.filter(state=Job.State.QUEUED, project__enabled=True).select_related('project').order_by('created').first()
         if not job or not Job.objects.filter(pk=job.pk, state=Job.State.QUEUED).update(
                 state=Job.State.RUNNING, started=now):
-            return JsonResponse({'job': None})
-    return JsonResponse({'job': {
-        'id': str(job.pk), 'project': job.project.key, 'account': job.account,
+            return JsonResponse(reply)
+    return JsonResponse({**reply, 'job': {
+        'id': str(job.pk), 'project': job.project.key, 'account': job.account, 'kind': job.kind,
+        'model': job.model, 'effort': job.effort, 'instructions': job.instructions, 'prompt': job.prompt,
+        'language': runner.language, 'timeout_minutes': runner.timeout_minutes,
     }})
 
 
@@ -145,7 +266,7 @@ def events(runner, body, key):
         entries.append(JobEvent(job=job, seq=seq, text=text(row, 'text', 500)))
     if entries:
         JobEvent.objects.bulk_create(entries, ignore_conflicts=True)
-    return JsonResponse({'cancel': job.cancel_requested})
+    return JsonResponse({'cancel': job.cancel_requested, 'sign_in': wanted_sign_in(runner)})
 
 
 @runner_view
@@ -158,9 +279,10 @@ def finish(runner, body, key):
     error = text(body, 'error', 12, required=False)
     if error not in ('', *Job.Error.values) or (state == Job.State.FAILED) != bool(error):
         raise BadRequest('Invalid error')
-    result = clean_card(body.get('result')) if state == Job.State.DONE else None
+    clean = clean_answer if job.kind == Job.Kind.ASK else clean_card
+    result = clean(body.get('result')) if state == Job.State.DONE else None
     changed = Job.objects.filter(pk=job.pk, state=Job.State.RUNNING).update(
-        state=state, error=error, result=result, finished=timezone.now(),
+        state=state, error=error, detail=text(body, 'detail', 300, required=False), result=result, finished=timezone.now(),
         commit=text(body, 'commit', 64, required=False))
     if not changed and job.state != state:
         return JsonResponse({'error': 'Job already closed'}, status=409)

@@ -52,5 +52,6 @@ procesos. Ejecuta `migrate` antes de reiniciar.
 
 El acceso exige un superusuario activo con permisos de personal, contraseña
 y TOTP. Esta política también bloquea los clientes de API que solo presentan
-un token. La única excepción son las rutas `/runner/v1/`, que exigen el token de un runner. Las pruebas de vistas aisladas comprueban los permisos internos
+un token. La única excepción son las rutas `/runner/v1/`, que exigen el token de un runner. Entre ellas, `/runner/v1/pair/` recibe a los servidores nuevos,
+que aún no tienen token, y solo responde durante los 15 minutos siguientes a pulsar **Añadir servidor**. Las pruebas de vistas aisladas comprueban los permisos internos
 de cada vista. Las pruebas de acceso comprueban el conjunto con el filtro activo.

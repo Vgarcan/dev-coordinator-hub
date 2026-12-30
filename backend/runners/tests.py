@@ -1,21 +1,27 @@
 import json
 from pathlib import Path
 import sys
+import time
 from unittest import skipUnless
+from unittest.mock import patch
 from uuid import uuid4
 
+from allauth.mfa.models import Authenticator
+from allauth.mfa.totp.internal.auth import TOTP, format_hotp_value, generate_totp_secret, hotp_value
 from config.view_tests import isolated_views
+from cryptography.fernet import Fernet
 from django.contrib.auth.models import User
 from django.core.cache import cache, caches
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.test import Client, LiveServerTestCase, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from . import api_urls
-from .api import digest
-from .cards import clean_card
-from .models import Job, JobEvent, Project, Runner
+from .api import PAIRING, PAIRING_MAX, digest
+from .cards import clean_answer, clean_card
+from .models import Account, Agent, Change, Job, JobEvent, Project, Runner
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'runner'))
 
@@ -27,10 +33,14 @@ CARD = {'summary': 'Una web', 'stack': ['Django'], 'commands': [], 'layout': [],
 class Base(TestCase):
     def setUp(self):
         self.runner = Runner.objects.create(
-            name='casa', token_sha256=digest(TOKEN),
-            accounts=[{'name': 'personal', 'provider': 'claude', 'ready': True},
-                      {'name': 'otra', 'provider': 'claude', 'ready': False}])
-        self.project = Project.objects.create(runner=self.runner, key='code/app', commit='a' * 40)
+            name='casa', token_sha256=digest(TOKEN), version='0.2.0',
+            providers=[{'name': 'claude', 'version': '2', 'models': ['opus'], 'sign_in': False},
+                       {'name': 'codex', 'version': '1', 'models': ['gpt-test'], 'sign_in': True}])
+        self.account = Account.objects.create(runner=self.runner, name='personal', provider='claude', ready=True,
+                                              in_file=True, model='opus')
+        self.chat = Account.objects.create(runner=self.runner, name='chat', provider='codex')
+        self.agent = Agent.objects.create(name='Ana', account=self.account, instructions='Eres Ana', effort='high')
+        self.project = Project.objects.create(runner=self.runner, key='code/app', commit='a' * 40, enabled=True)
         self.staff = User.objects.create_superuser('owner', password='x')
 
     def job(self, **values):
@@ -47,6 +57,8 @@ class ProtocolTests(Base):
 
     def test_every_route_requires_a_runner_token(self):
         for route in api_urls.urlpatterns:
+            if route.name == 'pair':
+                continue  # Closed unless the owner opens it. See PairingTests.
             kwargs = {'key': uuid4()} if 'uuid' in str(route.pattern) else {}
             with self.subTest(route=route.name):
                 self.assertTrue(route.callback.runner_only)
@@ -56,7 +68,7 @@ class ProtocolTests(Base):
         self.assertEqual(self.client.post('/runner/v1/hello/', secure=True).status_code, 401)
 
     def test_token_opens_nothing_else(self):
-        for path in ('/', '/runners/', '/admin/', '/api/v1/projects/ui/'):
+        for path in ('/', '/runners/', '/runners/settings/', '/runners/agents/', '/admin/', '/api/v1/projects/ui/'):
             page = self.client.get(path, secure=True, headers={'Authorization': 'Bearer ' + TOKEN})
             self.assertEqual(page.url, '/accounts/login/')
 
@@ -64,7 +76,8 @@ class ProtocolTests(Base):
         self.assertEqual(self.client.post('/runner/v1/hello/', headers={'Authorization': 'Bearer ' + TOKEN}).status_code, 301)
 
     def test_revoked_token(self):
-        self.assertEqual(self.call('hello').json(), {'runner': 'casa'})
+        self.assertEqual(self.call('hello').json(),
+                         {'runner': 'casa', 'accounts': [{'name': 'chat', 'provider': 'codex'}]})
         Runner.objects.update(token_sha256=None)
         self.assertEqual(self.call('hello').status_code, 401)
 
@@ -75,17 +88,75 @@ class ProtocolTests(Base):
         self.project.refresh_from_db()
         self.runner.refresh_from_db()
         self.assertFalse(self.project.available)
-        self.assertEqual(self.runner.ready_accounts, [])
+        self.assertFalse(self.runner.accounts.filter(ready=True).exists())
+        self.assertTrue(self.runner.accounts.get(name='a').in_file)
         self.assertTrue(self.runner.online)
-        self.assertTrue(self.runner.projects.get(key='code/new').dirty)
+        new = self.runner.projects.get(key='code/new')
+        self.assertEqual((new.dirty, new.enabled), (True, False))
         for bad in ({'key': ''}, {'key': 'a\nb'}, {'key': 'x' * 201}, 'text'):
             with self.subTest(bad=bad):
                 self.assertEqual(self.call('sync', {**body, 'projects': [bad]}).status_code, 400)
 
+    def test_sync_reports_accounts_programs_and_problems(self):
+        body = {'version': '0.2.0', 'projects': [], 'max_minutes': 30, 'accounts': [
+            {'name': 'personal', 'provider': 'claude', 'ready': True, 'in_file': True},
+            {'name': 'chat', 'provider': 'codex', 'ready': True, 'in_file': False},
+            {'name': 'borrada', 'provider': 'codex', 'ready': True, 'in_file': False}],
+            'providers': [{'name': 'codex', 'version': '', 'models': [], 'sign_in': True}],
+            'checks': [{'name': 'git', 'problem': 'no está'}]}
+        Runner.objects.update(sync_wanted=True)
+        reply = self.call('sync', body).json()
+        self.assertEqual(reply['accounts'], [{'name': 'chat', 'provider': 'codex'}])
+        self.runner.refresh_from_db()
+        self.assertEqual((self.runner.max_minutes, self.runner.sync_wanted, len(self.runner.problems)), (30, False, 1))
+        self.assertEqual(self.runner.accounts.filter(ready=True).count(), 2)
+        self.assertFalse(self.runner.accounts.filter(name='borrada').exists())
+        self.assertEqual(self.runner.accounts.get(name='personal').model, 'opus')
+        for change in ({'max_minutes': 0}, {'max_minutes': '5'}, {'checks': 'x'}, {'providers': [{'name': 'x'}]},
+                       {'accounts': [{'name': 'x', 'provider': 'sh'}]}):
+            with self.subTest(change=change):
+                self.assertEqual(self.call('sync', {**body, **change}).status_code, 400)
+
+    def test_job_carries_the_agent_and_the_limits(self):
+        Runner.objects.update(timeout_minutes=7, language='English')
+        self.job(kind='ask', prompt='¿Qué es?', model='opus', effort='high', instructions='Eres Ana')
+        job = self.call('claim').json()['job']
+        self.assertEqual({key: job[key] for key in job if key != 'id'}, {
+            'project': 'code/app', 'account': 'personal', 'kind': 'ask', 'model': 'opus', 'effort': 'high',
+            'instructions': 'Eres Ana', 'prompt': '¿Qué es?', 'language': 'English', 'timeout_minutes': 7})
+
+    def test_paused_server_and_disabled_project_get_no_work(self):
+        self.job()
+        Runner.objects.update(paused=True)
+        self.assertIsNone(self.call('claim').json()['job'])
+        Runner.objects.update(paused=False)
+        Project.objects.update(enabled=False)
+        self.assertIsNone(self.call('claim').json()['job'])
+        Project.objects.update(enabled=True)
+        self.assertTrue(self.call('claim').json()['job'])
+
+    def test_sign_in_is_handed_over_once_and_shows_only_the_provider(self):
+        Account.objects.filter(pk=self.chat.pk).update(sign_in='requested', sign_in_at=timezone.now())
+        Runner.objects.update(sync_wanted=True)
+        self.assertEqual(self.call('claim').json(), {'job': None, 'sync': True, 'sign_in': None})
+        Runner.objects.update(sync_wanted=False)
+        self.assertEqual([self.call('claim').json()['sign_in'] for _ in range(2)], ['chat', None])
+        good = {'account': 'chat', 'state': 'waiting', 'link': 'https://auth.openai.com/codex/device', 'code': 'ABCD-12345'}
+        for change in ({'link': 'https://auth.openai.com.evil.example/x'}, {'link': 'javascript:alert(1)'},
+                       {'link': 'https://auth.openai.com/x\nhttps://evil.example'}, {'code': '<b>x</b>'},
+                       {'account': 'personal'}, {'account': 'nadie'}, {'state': 'otro'}):
+            with self.subTest(change=change):
+                self.assertEqual(self.call('sign-in', {**good, **change}).status_code, 400)
+        self.assertEqual(self.call('sign-in', good).status_code, 200)
+        self.chat.refresh_from_db()
+        self.assertEqual(self.chat.device, {'link': good['link'], 'code': 'ABCD-12345'})
+        self.call('sign-in', {'account': 'chat', 'state': 'done'})
+        self.chat.refresh_from_db()
+        self.assertEqual((self.chat.ready, self.chat.sign_in, cache.get(self.chat.device_key)), (True, '', None))
+
     def test_one_job_at_a_time_and_no_silent_retry(self):
         job = self.job()
-        self.assertEqual(self.call('claim').json()['job'],
-                         {'id': str(job.pk), 'project': 'code/app', 'account': 'personal'})
+        self.assertEqual(self.call('claim').json()['job']['id'], str(job.pk))
         self.assertIsNone(self.call('claim').json()['job'])
         job.refresh_from_db()
         self.assertEqual((job.state, job.error), ('failed', 'interrupted'))
@@ -109,9 +180,9 @@ class ProtocolTests(Base):
     def test_progress_repeats_and_cancellation(self):
         job = self.job(state='running')
         body = {'events': [{'seq': 0, 'text': 'Lee README.md'}]}
-        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': False})
+        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': False, 'sign_in': None})
         Job.objects.update(cancel_requested=True)
-        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': True})
+        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': True, 'sign_in': None})
         self.assertEqual(JobEvent.objects.count(), 1)
         self.assertEqual(self.call('events', {'events': [{'seq': True, 'text': 'x'}]}, key=job.pk).status_code, 400)
 
@@ -130,6 +201,27 @@ class ProtocolTests(Base):
         self.assertIsNone(self.project.card)
 
 
+class PairingTests(Base):
+    """A new server has no token yet, so this route is only open while the owner allows it."""
+
+    def offer(self, name='nuevo', token='n' * 43):
+        return self.call('pair', {'name': name}, token)
+
+    def test_closed_by_default(self):
+        self.assertEqual(self.offer().status_code, 403)
+        self.assertEqual(self.client.get(reverse('runner_api:pair'), secure=True).status_code, 405)
+
+    def test_window_limits(self):
+        cache.set(PAIRING, 'w', 900)
+        for name, token in (('../x', 'n' * 43), ('', 'n' * 43), ('nuevo', 'corto'), ('nuevo', 'ñ' * 43)):
+            with self.subTest(name=name, token=token):
+                self.assertIn(self.offer(name, token.encode().decode('latin-1')).status_code, (400,))
+        self.assertEqual(self.offer('casa').status_code, 409)
+        codes = [self.offer().status_code for _ in range(PAIRING_MAX + 1)]
+        self.assertEqual((codes[0], codes[-1]), (200, 403))
+        self.assertEqual(self.call('hello', token='n' * 43).status_code, 401)
+
+
 class CardTests(SimpleTestCase):
     def test_bounds(self):
         card = clean_card({**CARD, 'extra': 1, 'stack': ['x' * 5000] * 90})
@@ -146,40 +238,172 @@ class ScreenTests(Base):
         super().setUp()
         self.client.force_login(self.staff)
         self.page = reverse('runners:project', args=[self.project.pk])
-        self.request = reverse('runners:card', args=[self.project.pk])
+        self.request = reverse('runners:request', args=[self.project.pk])
+        self.card = {'kind': 'card', 'agent': self.agent.pk}
+
+    def unlock(self):
+        session = self.client.session
+        session['settings_unlocked_until'] = time.time() + 60
+        session.save()
+
+    def post(self, view, /, *args, **data):
+        return self.client.post(reverse('runners:' + view, args=args), data, follow=True)
 
     def test_staff_only_and_csrf(self):
         self.assertEqual(Client().get('/runners/').status_code, 302)
         strict = Client(enforce_csrf_checks=True)
         strict.force_login(self.staff)
-        self.assertEqual(strict.post(self.request, {'account': 'personal'}).status_code, 403)
+        self.assertEqual(strict.post(self.request, self.card).status_code, 403)
         self.assertEqual(self.client.get(self.request).status_code, 405)
 
-    def test_token_is_shown_once_and_replaces_the_previous(self):
-        page = self.client.post('/runners/add/', {'name': 'nuevo'})
-        token = page.context['issued']['token']
-        self.assertContains(page, token)
-        self.assertNotContains(self.client.get('/runners/'), token)
-        runner = Runner.objects.get(name='nuevo')
-        self.assertEqual(runner.token_sha256, digest(token))
-        self.client.post(f'/runners/{runner.pk}/token/')
-        self.assertFalse(Runner.objects.filter(token_sha256=digest(token)).exists())
-        self.client.post(f'/runners/{runner.pk}/revoke/')
-        runner.refresh_from_db()
-        self.assertIsNone(runner.token_sha256)
-        for name in ('casa', 'mal nombre', ''):
-            self.client.post('/runners/add/', {'name': name})
-        self.assertEqual(Runner.objects.count(), 2)
-
-    def test_request_uses_a_ready_account_once(self):
-        for account in ('otra', 'inventada'):
-            self.client.post(self.request, {'account': account})
+    def test_request_copies_the_agent_and_runs_once(self):
+        other = Agent.objects.create(name='Sin cuenta lista', account=self.chat)
+        for data in ({}, {'kind': 'card', 'agent': other.pk}, {'kind': 'card', 'agent': 'x'}, {'kind': 'card', 'agent': '٣'},
+                     {'kind': 'shell', 'agent': self.agent.pk}, {'kind': 'ask', 'agent': self.agent.pk, 'prompt': ' '}):
+            self.client.post(self.request, data)
         self.assertFalse(Job.objects.exists())
         for _ in range(2):
-            self.client.post(self.request, {'account': 'personal'})
+            self.client.post(self.request, {'kind': 'ask', 'agent': self.agent.pk, 'prompt': '¿Qué es <b>?'})
         job = Job.objects.get()
-        self.assertEqual(job.requested_by, 'owner')
+        self.assertEqual((job.agent, job.account, job.model, job.effort, job.instructions, job.requested_by),
+                         ('Ana', 'personal', 'opus', 'high', 'Eres Ana', 'owner'))
         self.assertContains(self.client.get(self.page), 'Ver el trabajo en curso')
+        self.assertContains(self.client.get(reverse('runners:job', args=[job.pk])), '¿Qué es &lt;b&gt;?')
+
+    def test_no_work_for_disabled_projects_or_old_programs(self):
+        Project.objects.update(enabled=False)
+        self.client.post(self.request, self.card)
+        self.assertContains(self.client.get(self.page), 'Actívalo en Ajustes')
+        Project.objects.update(enabled=True)
+        Runner.objects.update(version='0.1.0')
+        self.client.post(self.request, self.card)
+        self.assertContains(self.client.get(self.page), 'install.sh')
+        self.assertFalse(Job.objects.exists())
+
+    def test_answer_is_plain_text(self):
+        job = self.job(kind='ask', prompt='x', state='done', result={'answer': 'uno\n\n<script>alert(1)</script>'})
+        page = self.client.get(reverse('runners:job', args=[job.pk]))
+        self.assertContains(page, '&lt;script&gt;alert(1)')
+        self.assertNotContains(page, '<script>alert(1)')
+        self.client.post(reverse('runners:review', args=[job.pk]), {'decision': 'accept'})
+        self.project.refresh_from_db()
+        self.assertIsNone(self.project.card)
+
+    def test_widening_access_needs_the_phone_code(self):
+        hidden = Project.objects.create(runner=self.runner, key='code/otro', commit='b' * 40)
+        attempts = (('enable', (hidden.pk,), {}), ('pair', (), {}), ('pair-code', (), {'code': 'X'}),
+                    ('sign-in', (self.chat.pk,), {}),
+                    ('account-add', (), {'runner': self.runner.pk, 'name': 'nueva', 'provider': 'codex'}))
+        for view, args, data in attempts:
+            with self.subTest(view=view):
+                self.assertContains(self.post(view, *args, **data), 'Escribe primero el código')
+        hidden.refresh_from_db()
+        self.chat.refresh_from_db()
+        self.assertEqual((hidden.enabled, self.chat.sign_in, cache.get(PAIRING), Account.objects.count(), Change.objects.count()),
+                         (False, '', None, 2, 0))
+
+    @override_settings(MFA_ENCRYPTION_KEY=Fernet.generate_key().decode())
+    def test_phone_code_works_once_and_expires(self):
+        secret = generate_totp_secret()
+        TOTP.activate(self.staff, secret)
+        code = format_hotp_value(hotp_value(secret, int(time.time()) // 30))
+        self.assertContains(self.post('confirm', code='000000' if code != '000000' else '111111'), 'Código incorrecto')
+        self.assertNotContains(self.post('confirm', code=code), 'Código incorrecto')
+        self.post('enable', self.project.pk)
+        self.assertEqual(Change.objects.get().text, 'Proyecto code/app activado.')
+        with patch('runners.confirm.time.time', return_value=time.time() + 700):
+            self.assertContains(self.post('enable', self.project.pk), 'Escribe primero el código')
+        self.assertContains(self.post('confirm', code=code), 'ya usado')
+
+    @override_settings(MFA_ENCRYPTION_KEY=Fernet.generate_key().decode())
+    def test_phone_code_attempts_are_limited(self):
+        TOTP.activate(self.staff, generate_totp_secret())
+        pages = [self.post('confirm', code='abc') for _ in range(7)]
+        self.assertContains(pages[-1], 'Demasiados intentos')
+
+    def test_pairing_from_the_page_to_the_token(self):
+        self.unlock()
+        self.assertContains(self.post('pair'), 'runner/install.sh --office http://testserver')
+        code = self.call('pair', {'name': 'nuevo'}, 'n' * 43).json()['code']
+        self.assertEqual(self.call('hello', token='n' * 43).status_code, 401)
+        self.assertContains(self.post('pair-code', code='ZZZZ-ZZZZ'), 'no existe o ha caducado')
+        self.assertContains(self.post('pair-code', code=' ' + code.lower()), 'Servidor nuevo conectado')
+        self.assertEqual(self.call('hello', token='n' * 43).json()['runner'], 'nuevo')
+        self.assertContains(self.post('pair-code', code=code), 'no existe o ha caducado')
+        self.assertEqual(self.call('pair', {'name': 'x'}, 'm' * 43).status_code, 403)
+
+    def test_revoked_server_can_pair_again_but_a_live_one_is_never_replaced(self):
+        self.unlock()
+        self.post('pair')
+        self.post('revoke', self.runner.pk)
+        code = self.call('pair', {'name': 'casa'}, 'n' * 43).json()['code']
+        Runner.objects.update(token_sha256=digest(TOKEN))
+        self.assertContains(self.post('pair-code', code=code), 'Ya hay un servidor')
+        self.assertEqual(self.call('hello').status_code, 200)
+        Runner.objects.update(token_sha256=None)
+        self.post('pair-code', code=code)
+        self.assertEqual(self.call('hello', token='n' * 43).json()['runner'], 'casa')
+        self.assertEqual(Project.objects.get().runner, self.runner)
+
+    def test_server_limits(self):
+        for data in ({'timeout_minutes': '99'}, {'timeout_minutes': '0'}, {'timeout_minutes': '-1'}, {'language': 'a\nb'}):
+            self.assertContains(self.post('runner', self.runner.pk, **data), 'Revisa el idioma')
+        self.post('runner', self.runner.pk, timeout_minutes='9', language='English', paused='on')
+        self.runner.refresh_from_db()
+        self.assertEqual((self.runner.timeout_minutes, self.runner.language, self.runner.paused), (9, 'English', True))
+
+    def test_disabling_a_project_stops_its_work(self):
+        job = self.job()
+        self.post('disable', self.project.pk)
+        job.refresh_from_db()
+        self.assertEqual(job.state, 'cancelled')
+        self.assertNotContains(self.client.get('/runners/'), 'code/app')
+
+    def test_accounts(self):
+        self.unlock()
+        for data in ({'name': 'a b', 'provider': 'codex'}, {'name': 'x', 'provider': 'sh'}, {'name': 'chat', 'provider': 'codex'}):
+            self.post('account-add', runner=self.runner.pk, **data)
+        self.assertEqual(Account.objects.count(), 2)
+        self.post('account-add', runner=self.runner.pk, name='nueva', provider='codex')
+        self.runner.refresh_from_db()
+        self.assertTrue(self.runner.sync_wanted)
+        self.assertContains(self.post('account', self.chat.pk, model='--x'), 'no es válido')
+        self.post('account', self.chat.pk, model='gpt-test')
+        self.chat.refresh_from_db()
+        self.assertEqual(self.chat.model, 'gpt-test')
+        self.post('account-delete', self.account.pk)
+        self.post('account-delete', self.chat.pk)
+        self.assertEqual(sorted(Account.objects.values_list('name', flat=True)), ['nueva', 'personal'])
+
+    def test_sign_in_from_the_page(self):
+        self.unlock()
+        self.assertContains(self.client.get('/runners/settings/'), 'dch-runner login chat', count=0)
+        self.post('sign-in', self.account.pk)
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.sign_in, '')
+        self.assertContains(self.post('sign-in', self.chat.pk), 'Pidiendo el código')
+        self.call('sign-in', {'account': 'chat', 'state': 'waiting', 'link': 'https://auth.openai.com/codex/device',
+                              'code': 'ABCD-12345'})
+        self.assertContains(self.client.get('/runners/settings/'), 'ABCD-12345')
+        Account.objects.filter(pk=self.chat.pk).update(sign_in_at=timezone.now() - timezone.timedelta(minutes=20))
+        self.assertNotContains(self.client.get('/runners/settings/'), 'ABCD-12345')
+        Account.objects.filter(pk=self.account.pk).update(ready=False)
+        self.assertContains(self.client.get('/runners/settings/'), 'dch-runner login personal')
+
+    def test_agents(self):
+        form = {'name': ' Beto  Dos ', 'account': self.chat.pk, 'model': '', 'effort': '', 'instructions': 'x'}
+        for change in ({'name': ''}, {'name': 'Ana'}, {'account': 999}, {'model': '--x'}, {'effort': 'todo'},
+                       {'instructions': 'x' * 4001}):
+            with self.subTest(change=change):
+                self.assertTrue(self.client.post(reverse('runners:agent-new'), {**form, **change}).context['form'].errors)
+        self.client.post(reverse('runners:agent-new'), form)
+        agent = Agent.objects.get(name='Beto Dos')
+        self.assertContains(self.client.get('/runners/agents/'), 'Cuenta sin conectar')
+        self.client.post(reverse('runners:agent', args=[agent.pk]), {**form, 'model': 'gpt-test'})
+        self.assertEqual(Agent.objects.get(pk=agent.pk).effective_model, 'gpt-test')
+        self.post('agent-delete', agent.pk)
+        self.assertEqual(Agent.objects.count(), 1)
+        self.assertEqual(self.client.get('/agents/').url, '/runners/agents/')
 
     def test_owner_decides_on_the_card(self):
         job = self.job(state='done', result=CARD, commit='b' * 40)
@@ -234,13 +458,18 @@ class EndToEndTests(LiveServerTestCase):
         self.install = Installation(url=self.live_server_url)
         self.addCleanup(self.install.close)
         self.client.force_login(User.objects.create_superuser('owner', password='x'))
+        session = self.client.session
+        session['settings_unlocked_until'] = time.time() + 600
+        session.save()
 
     def round(self):
         worker.run(self.install.load(), once=True)
 
     def request_card(self):
         project = Project.objects.get()
-        self.client.post(reverse('runners:card', args=[project.pk]), {'account': 'personal'})
+        self.client.post(reverse('runners:enable', args=[project.pk]))
+        agent, _ = Agent.objects.get_or_create(name='Ana', account=Account.objects.get(name='personal'))
+        self.client.post(reverse('runners:request', args=[project.pk]), {'kind': 'card', 'agent': agent.pk})
         return Job.objects.first()
 
     def test_card_from_request_to_acceptance(self):
@@ -262,7 +491,36 @@ class EndToEndTests(LiveServerTestCase):
         self.round()
         job.refresh_from_db()
         self.assertEqual((job.state, job.error), ('failed', 'login'))
-        self.assertContains(self.client.get(reverse('runners:job', args=[job.pk])), 'dch-runner login personal')
+        self.assertContains(self.client.get(reverse('runners:job', args=[job.pk])), 'Ver la cuenta personal')
+
+    def test_codex_from_adding_the_account_to_the_answer(self):
+        """Everything the owner does here happens in the browser."""
+        home = self.install.root / 'home'
+        home.mkdir()
+        with patch.dict('os.environ', {'HOME': str(home)}):
+            runner = worker.Worker(self.install.load())
+            runner.step()
+            self.client.post(reverse('runners:account-add'), {
+                'runner': self.runner.pk, 'name': 'chat', 'provider': 'codex'})
+            for _ in range(3):
+                runner.step()
+            account = Account.objects.get(name='chat')
+            self.assertFalse(account.ready)
+            self.client.post(reverse('runners:sign-in', args=[account.pk]))
+            runner.step()
+            runner.signing_in['chat'].join(20)
+            runner.step()
+            self.client.post(reverse('runners:agent-new'), {
+                'name': 'Beto', 'account': account.pk, 'model': 'gpt-test', 'instructions': 'Eres Ana'})
+            project = Project.objects.get()
+            self.client.post(reverse('runners:enable', args=[project.pk]))
+            self.client.post(reverse('runners:request', args=[project.pk]), {
+                'kind': 'ask', 'agent': Agent.objects.get(name='Beto').pk, 'prompt': '¿Qué es?'})
+            runner.step()
+        job = Job.objects.get()
+        self.assertEqual((job.state, job.error, job.detail), ('done', '', ''))
+        self.assertEqual(job.result['answer'], 'esquema:si persona:si opciones: --model gpt-test')
+        self.assertTrue((home / '.config/codex-profiles/chat/auth.json').exists())
 
     def test_folder_removed_after_the_request(self):
         self.round()

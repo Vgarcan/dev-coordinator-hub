@@ -1,25 +1,32 @@
-"""Bound the project card. It was written by a model, so nothing in it is trusted."""
+"""Bound what an agent returns. It was written by a model, so nothing in it is trusted."""
 
 TEXT = 1200
+ANSWER = 20_000
 ITEMS = 25
 LISTS = ('stack', 'risks', 'questions', 'next_steps')
 TABLES = {'commands': ('name', 'command', 'source'), 'layout': ('path', 'purpose')}
 
 
-def _text(value):
+def _text(value, limit=TEXT):
     if not isinstance(value, str):
         raise ValueError('Expected text')
     # PostgreSQL rejects NUL and unpaired surrogates, which JSON can carry.
     value = value.replace('\x00', '').encode('utf-8', 'ignore').decode().strip()
     if not value:
         raise ValueError('Expected text')
-    return value[:TEXT]
+    return value[:limit]
 
 
 def _items(value):
     if not isinstance(value, list):
         raise ValueError('Expected a list')
     return value[:ITEMS]
+
+
+def clean_answer(data):
+    if not isinstance(data, dict):
+        raise ValueError('Expected an object')
+    return {'answer': _text(data.get('answer'), ANSWER)}
 
 
 def clean_card(data):

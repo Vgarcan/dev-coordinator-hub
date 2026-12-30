@@ -1,5 +1,6 @@
 """Server-rendered destinations with scoped GET links and progressive Fetch."""
-from django.shortcuts import render
+from django.conf import settings
+from django.shortcuts import redirect, render
 
 from .catalogue import ATTENTION, DATA, PROJECTS, STORIES, navigation, planning_records, scoped, timeline_data
 
@@ -94,6 +95,8 @@ def task_list(request):
 
 
 def agent_gallery(request):
+    if not getattr(settings, 'DEMO_WORKSPACE', False):
+        return redirect('runners:agents')
     return render(request, 'dashboard/agents.html', {
         'agents': DATA['agents'], 'view_label': 'Agents',
     })

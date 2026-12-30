@@ -1,0 +1,202 @@
+"""Ajustes: servers, projects, accounts and limits. Nothing here can send a command or a path."""
+import re
+import secrets
+
+from django.contrib import messages
+from django.contrib.admin.views.decorators import staff_member_required
+from django.core.cache import cache
+from django.db import IntegrityError, transaction
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views.decorators.http import require_POST
+
+from .api import PAIRING, PAIRING_SECONDS
+from .confirm import SECONDS, needs_code, unlock, unlocked
+from .models import Account, Change, Job, Project, Provider, Runner
+
+NAME = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}')
+MODEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:\[\]/-]{0,79}')
+LANGUAGE = re.compile(r'[^\W\d_][\w ()-]{0,39}')
+
+
+def note(request, text):
+    Change.objects.create(user=request.user.get_username(), text=text[:300])
+    messages.success(request, text)
+
+
+def back(anchor):
+    response = redirect('runners:settings')
+    response['Location'] += '#' + anchor
+    return response
+
+
+def model_choices():
+    """Suggest what each runner's programs accept. Any other valid name can be typed."""
+    found = {}
+    for runner in Runner.objects.all():
+        for provider in runner.providers:
+            known = found.setdefault(provider['name'], [])
+            known += [name for name in provider['models'] if name not in known]
+    return found
+
+
+@staff_member_required
+def index(request):
+    runners = list(Runner.objects.prefetch_related('projects', 'accounts__agents'))
+    accounts = [account for runner in runners for account in runner.accounts.all()]
+    for account in accounts:
+        account.suggestions = account.program.get('models', [])
+    return render(request, 'runners/settings.html', {
+        'runners': runners, 'active': [runner for runner in runners if runner.token_sha256],
+        'accounts': accounts, 'providers': Provider.choices,
+        'live': any(account.signing_in for account in accounts),
+        'unlocked': unlocked(request), 'unlock_minutes': SECONDS // 60,
+        'pairing': bool(cache.get(PAIRING)), 'changes': Change.objects.all()[:15],
+        'office_url': request.build_absolute_uri('/').rstrip('/'), 'view_label': 'Ajustes',
+    })
+
+
+@staff_member_required
+@require_POST
+def confirm(request):
+    error = unlock(request)
+    if error:
+        messages.error(request, error)
+    return redirect('runners:settings')
+
+
+@staff_member_required
+@require_POST
+@needs_code
+def open_pairing(request):
+    cache.set(PAIRING, secrets.token_hex(8), PAIRING_SECONDS)
+    return back('servidores')
+
+
+@staff_member_required
+@require_POST
+@needs_code
+def finish_pairing(request):
+    """The code came from the new server's own terminal, so typing it proves which one it is."""
+    code = re.sub(r'[^A-Z0-9]', '', request.POST.get('code', '').upper())[:20]
+    offer = cache.get(f'{PAIRING}:{code}') if code else None
+    if not offer:
+        messages.error(request, 'Ese código no existe o ha caducado. Cópialo de la terminal del servidor.')
+        return back('servidores')
+    try:
+        with transaction.atomic():
+            runner, _ = Runner.objects.get_or_create(name=offer['name'])
+            if not Runner.objects.filter(pk=runner.pk, token_sha256=None).update(token_sha256=offer['token_sha256']):
+                raise IntegrityError
+    except IntegrityError:
+        messages.error(request, f'Ya hay un servidor llamado {offer["name"]}. Revócalo antes o usa otro nombre.')
+        return back('servidores')
+    cache.delete_many([PAIRING, f'{PAIRING}:{code}'])
+    note(request, f'Servidor {runner.name} conectado.')
+    return back('servidores')
+
+
+@staff_member_required
+@require_POST
+def update_runner(request, pk):
+    runner = get_object_or_404(Runner, pk=pk)
+    language = request.POST.get('language', '').strip()
+    minutes = request.POST.get('timeout_minutes', '').strip()
+    if (language and not LANGUAGE.fullmatch(language)) or (minutes and not (
+            minutes.isascii() and minutes.isdigit() and 1 <= int(minutes[:4]) <= runner.max_minutes)):
+        messages.error(request, f'Revisa el idioma y los minutos (de 1 a {runner.max_minutes}).')
+        return back('servidores')
+    paused = request.POST.get('paused') == 'on'
+    Runner.objects.filter(pk=pk).update(language=language, timeout_minutes=minutes or None, paused=paused)
+    note(request, f'{runner.name}: {"en pausa" if paused else "activo"}, '
+                  f'{minutes or runner.max_minutes} min por trabajo, idioma {language or "del servidor"}.')
+    return back('servidores')
+
+
+@staff_member_required
+@require_POST
+def revoke(request, pk):
+    """Closing access never needs the phone code."""
+    runner = get_object_or_404(Runner, pk=pk)
+    Runner.objects.filter(pk=pk).update(token_sha256=None)
+    note(request, f'Servidor {runner.name} revocado: ya no puede conectarse.')
+    return back('servidores')
+
+
+@staff_member_required
+@require_POST
+@needs_code
+def enable_project(request, pk):
+    item = get_object_or_404(Project, pk=pk)
+    Project.objects.filter(pk=pk).update(enabled=True)
+    note(request, f'Proyecto {item.key} activado.')
+    return back('proyectos')
+
+
+@staff_member_required
+@require_POST
+def disable_project(request, pk):
+    item = get_object_or_404(Project, pk=pk)
+    with transaction.atomic():
+        Project.objects.filter(pk=pk).update(enabled=False)
+        item.jobs.filter(state=Job.State.QUEUED).update(state=Job.State.CANCELLED, finished=timezone.now())
+        item.jobs.filter(state=Job.State.RUNNING).update(cancel_requested=True)
+    note(request, f'Proyecto {item.key} desactivado.')
+    return back('proyectos')
+
+
+@staff_member_required
+@require_POST
+@needs_code
+def add_account(request):
+    runner = get_object_or_404(Runner, pk=request.POST.get('runner') or 0)
+    name, provider = request.POST.get('name', '').strip(), request.POST.get('provider', '')
+    if not NAME.fullmatch(name) or provider not in Provider.values:
+        messages.error(request, 'Usa letras, números, guion o guion bajo en el nombre y elige un proveedor.')
+        return back('cuentas')
+    _, created = Account.objects.get_or_create(runner=runner, name=name, defaults={'provider': provider})
+    if not created:
+        messages.error(request, f'Ya hay una cuenta llamada {name} en {runner.name}.')
+        return back('cuentas')
+    Runner.objects.filter(pk=runner.pk).update(sync_wanted=True)
+    note(request, f'Cuenta {name} ({Provider(provider).label}) añadida en {runner.name}.')
+    return back('cuentas')
+
+
+@staff_member_required
+@require_POST
+def update_account(request, pk):
+    account = get_object_or_404(Account, pk=pk)
+    model = request.POST.get('model', '').strip()
+    if model and not MODEL.fullmatch(model):
+        messages.error(request, 'Ese nombre de modelo no es válido.')
+        return back('cuentas')
+    Account.objects.filter(pk=pk).update(model=model)
+    note(request, f'Cuenta {account.name}: modelo por defecto {model or "el del proveedor"}.')
+    return back('cuentas')
+
+
+@staff_member_required
+@require_POST
+def delete_account(request, pk):
+    account = get_object_or_404(Account, pk=pk)
+    if account.in_file and account.ready:
+        messages.error(request, 'Esa cuenta está escrita en el archivo del servidor. Quítala allí primero.')
+        return back('cuentas')
+    account.delete()
+    Runner.objects.filter(pk=account.runner_id).update(sync_wanted=True)
+    note(request, f'Cuenta {account.name} quitada, junto con sus agentes. Su sesión sigue en el servidor.')
+    return back('cuentas')
+
+
+@staff_member_required
+@require_POST
+@needs_code
+def sign_in(request, pk):
+    account = get_object_or_404(Account.objects.select_related('runner'), pk=pk)
+    if not account.program.get('sign_in') or not account.program.get('version'):
+        messages.error(request, 'Esa cuenta no se puede conectar desde aquí.')
+    elif not account.signing_in:
+        Account.objects.filter(pk=pk).update(sign_in=Account.SignIn.REQUESTED, sign_in_at=timezone.now())
+        note(request, f'Inicio de sesión pedido para la cuenta {account.name}.')
+    return back('cuentas')

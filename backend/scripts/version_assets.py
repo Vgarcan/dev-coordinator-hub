@@ -32,12 +32,22 @@ def updates():
         yield path, source, re.sub(pattern, version, source)
 
 
+def runner_updates():
+    """The Proyectos, Agentes and Ajustes pages load their own two files."""
+    folder = ROOT / 'backend/runners'
+    path = folder / 'templates/runners/base.html'
+    source = path.read_text()
+    yield path, source, re.sub(
+        r"(\{% static 'runners/([\w.-]+)' %\})(?:\?v=[a-f0-9]+)?",
+        lambda match: match[1] + '?v=' + digest(folder / 'static/runners' / match[2]), source)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--write', action='store_true')
     options = parser.parse_args()
     stale = []
-    for path, source, revised in updates():
+    for path, source, revised in (*updates(), *runner_updates()):
         if source != revised:
             stale.append(str(path.relative_to(ROOT)))
             if options.write:

@@ -1,13 +1,14 @@
 import contextlib
+import dataclasses
 import io
 import os
 from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from dch_runner import claude, cli, jail, projects
+from dch_runner import agent, claude, cli, codex, jail, projects, providers, setup, signin
 from dch_runner.config import ConfigError, check_folder
-from dch_runner.office import Office
+from dch_runner.office import Office, OfficeError
 
 from .support import Installation, git, jail_works, repository
 
@@ -70,13 +71,57 @@ class CommandTests(Case):
             code = cli.main(['--config', str(self.setup.file), *args])
         return code, output.getvalue()
 
-    def test_init_creates_a_valid_private_file(self):
-        self.setup.file = self.setup.root / 'new/config.toml'
-        code, _ = self.call('init', '--office', 'https://office.example.com/', '--name', 'casa', stdin='k' * 43 + '\n')
-        self.assertFalse(code)
-        self.assertEqual(self.setup.load().office_url, 'https://office.example.com')
-        self.assertEqual(self.setup.file.stat().st_mode & 0o777, 0o600)
-        self.assertEqual(self.call('init', '--office', 'https://a.example', '--name', 'b', stdin='k' * 43)[0], 1)
+    def test_new_file_is_valid_and_private(self):
+        path = self.setup.root / 'new/config.toml'
+        config = setup.create(path, 'https://office.example.com', 'casa', 'k' * 43)
+        self.assertEqual((config.office_url, config.token, config.accounts), ('https://office.example.com', 'k' * 43, ()))
+        for item in (path, config.token_file):
+            self.assertEqual(item.stat().st_mode & 0o777, 0o600)
+
+    def test_setup_needs_a_terminal(self):
+        code, output = self.call('setup', '--office', 'https://office.example.com')
+        self.assertEqual(code, 1)
+        self.assertIn('terminal', output)
+
+    def test_pairing_waits_for_the_owner(self):
+        replies = [{'code': 'ABCD-EFGH'}, OfficeError('no', 401), OfficeError('sin red'), {'runner': 'casa'}]
+        with patch.object(Office, 'post', side_effect=replies), contextlib.redirect_stdout(io.StringIO()) as output:
+            token = setup.pair('https://office.example.com', 'casa', wait=0)
+        self.assertRegex(token, r'^[\w-]{43}$')
+        self.assertIn('ABCD-EFGH', output.getvalue())
+        self.assertNotIn(token, output.getvalue())
+        with patch.object(Office, 'post', side_effect=OfficeError('cerrado', 403)), self.assertRaises(OfficeError):
+            setup.pair('https://office.example.com', 'casa', wait=0)
+
+    def test_choosing_folders(self):
+        other = repository(self.setup.root / 'home/uno')
+        repository(self.setup.root / 'home/dos/app')
+        with patch.object(Path, 'home', return_value=self.setup.root / 'home'), \
+                patch('builtins.input', return_value='2, 99, , ~nadie'), contextlib.redirect_stdout(io.StringIO()):
+            setup.choose_folders(self.setup.file)
+        folders = self.setup.load().folders
+        self.assertEqual([item.path for item in folders], [self.setup.code, other])
+
+    def test_repeated_folder_names_get_a_number(self):
+        for place in ('a', 'b'):
+            setup.add_folder(self.setup.file, repository(self.setup.root / place / 'mi app'))
+        self.assertEqual([item.name for item in self.setup.load().folders], ['code', 'mi-app', 'mi-app-2'])
+
+    def test_the_first_claude_account_is_named_here(self):
+        path = self.setup.root / 'new/config.toml'
+        setup.create(path, 'https://office.example.com', 'casa', 'k' * 43)
+        for answer, names in (('mal nombre', []), ('personal', ['personal'])):
+            with patch('builtins.input', return_value=answer), patch.object(Office, 'post', return_value={}), \
+                    patch.object(setup.shutil, 'which', return_value='/x'), patch.object(providers, 'login') as login, \
+                    contextlib.suppress(ConfigError):
+                setup.sign_in(path)
+            self.assertEqual([item.name for item in setup.load(path).accounts], names)
+            self.assertEqual(login.call_count, len(names))
+
+    def test_service_unit(self):
+        path = Path('/x/50% off/config.toml')
+        self.assertIn('--config "/x/50%% off/config.toml" run', setup.unit(path, Path('/y')))
+        self.assertNotIn('--config', setup.unit(path, path))
 
     def test_allow_keeps_the_file_valid(self):
         other = repository(self.setup.root / 'other "quoted"')
@@ -137,8 +182,9 @@ class ClaudeTests(unittest.TestCase):
             ({'is_error': True, 'result': 'Not logged in · Please run /login'}, 'login'),
             ({'is_error': True, 'result': 'You have hit your usage limit'}, 'limit'),
             ({'subtype': 'error_max_turns'}, 'agent'),
+            ({'is_error': True, 'result': 'There is an issue with the selected model'}, 'model'),
         ):
-            with self.subTest(code=code), self.assertRaises(claude.AgentError) as caught:
+            with self.subTest(code=code), self.assertRaises(agent.AgentError) as caught:
                 claude.outcome({**ok, **change})
             self.assertEqual(caught.exception.code, code)
 
@@ -151,20 +197,100 @@ class ClaudeTests(unittest.TestCase):
         self.assertEqual(lines[1], 'Lee a.py')
 
     def test_agent_only_gets_reading_tools(self):
-        args = claude.card_args(type('A', (), {'model': ''}))
+        args = claude.arguments(ACCOUNT, job())
         self.assertEqual(args[args.index('--tools') + 1], 'Read,Glob,Grep')
         self.assertIn('--restricted', args)
+        self.assertNotIn('--model', args)
+        args = claude.arguments(ACCOUNT, job(model='opus', effort='high'))
+        self.assertEqual(args[-4:], ['--model', 'opus', '--effort', 'high'])
+
+
+ACCOUNT = type('A', (), {'model': ''})
+
+
+def job(config=None, **values):
+    config = config or type('C', (), {'language': 'español', 'timeout_minutes': 15})
+    return agent.read_job(config, {'id': '0' * 36, 'project': 'code/app', 'account': 'personal', **values})
+
+
+class JobTests(unittest.TestCase):
+    def test_office_cannot_raise_limits_or_send_options(self):
+        self.assertEqual(job(timeout_minutes=5).timeout_minutes, 5)
+        for minutes in (999, 0, -1, None, True, '5'):
+            self.assertEqual(job(timeout_minutes=minutes).timeout_minutes, 15)
+        self.assertEqual((job().kind, job(language='English').language), ('card', 'English'))
+        for bad in ({'id': '../x'}, {'kind': 'shell'}, {'model': '--dangerously'}, {'model': 'a b'}, {'model': 3},
+                    {'effort': 'all'}, {'language': 'x\ny'}, {'kind': 'ask'}, {'instructions': 'x' * 4001}):
+            with self.subTest(bad=bad), self.assertRaises(agent.AgentError) as caught:
+                job(**bad)
+            self.assertEqual(caught.exception.code, 'not_allowed')
+
+    def test_prompt_keeps_braces_and_puts_the_owner_first(self):
+        text = agent.write_prompt(job(kind='ask', prompt='usa {language} y {x}', instructions='Eres Ana'), ['a.py'], True)
+        self.assertIn('usa {language} y {x}', text)
+        self.assertLess(text.index('Eres Ana'), text.index('Encargo:'))
+        self.assertIn('lista parcial', text)
+
+
+class CodexTests(unittest.TestCase):
+    def test_commands_cannot_see_the_session_or_the_network(self):
+        args = codex.arguments(ACCOUNT, job(model='gpt-x'))
+        settings = [args[index + 1] for index, item in enumerate(args) if item == '-c']
+        files = next(item for item in settings if '.filesystem=' in item)
+        self.assertNotIn('"write"', files)
+        self.assertNotIn(':root', files)
+        self.assertNotIn('"/account"', files)
+        self.assertIn('permissions.lector.network.enabled=false', settings)
+        self.assertIn('default_permissions="lector"', settings)
+        self.assertEqual(args[args.index('--web-search') + 1], 'disabled')
+        self.assertIn('--ignore-user-config', args)
+        self.assertFalse([item for item in args if 'danger' in item])
+
+    def test_device_code(self):
+        self.assertIsNone(codex.device_code('https://auth.openai.com/codex/device'))
+        self.assertIsNone(codex.device_code('https://evil.example/codex ABCD-12345'))
+        self.assertEqual(codex.device_code('\x1b[94mhttps://auth.openai.com/codex/device\x1b[0m\n\x1b[94mABCD-12345\x1b[0m'),
+                         ('https://auth.openai.com/codex/device', 'ABCD-12345'))
+
+    def test_outcomes(self):
+        def message(text):
+            return {'type': 'item.completed', 'item': {'type': 'agent_message', 'text': text}}
+        self.assertEqual(codex.outcome(message('{"answer": "x"}')), {'answer': 'x'})
+        for value, code in ((message('hola'), 'output'), (message('[]'), 'output'), *(
+                ({'type': 'turn.failed', 'error': {'message': text}}, code) for text, code in (
+                    ('unexpected status 401 Unauthorized', 'login'), ('You have hit your usage limit', 'limit'),
+                    ('The model does not exist', 'model'), ('boom', 'agent')))):
+            with self.subTest(code=code), self.assertRaises(agent.AgentError) as caught:
+                codex.outcome(value)
+            self.assertEqual(caught.exception.code, code)
+
+
+class WebAccountTests(Case):
+    def test_office_names_accounts_but_not_paths(self):
+        config = self.setup.load()
+        rows = [{'name': 'nueva', 'provider': 'codex', 'home': '/etc', 'program': '/bin/sh'},
+                {'name': 'personal', 'provider': 'codex'}, {'name': '../x', 'provider': 'codex'},
+                {'name': 'otra', 'provider': 'sh'}, 'texto', {'name': 3, 'provider': 'codex'}]
+        merged = config.with_web_accounts(rows).accounts
+        self.assertEqual([(item.name, item.provider) for item in merged], [('personal', 'claude'), ('nueva', 'codex')])
+        self.assertEqual(merged[1].home, Path(os.path.realpath(Path.home())) / '.config/codex-profiles/nueva')
+        self.assertTrue(merged[1].program.endswith('fake_codex.sh'))
+        self.assertEqual(config.with_web_accounts(None).accounts, config.accounts)
+        self.setup.edit('[programs]', 'web_accounts = false\n[programs]')
+        self.assertEqual(len(self.setup.load().with_web_accounts(rows).accounts), 1)
 
 
 @unittest.skipUnless(JAIL, 'bubblewrap is not usable here')
 class JailTests(Case):
-    def run_card(self, beat=lambda lines: False):
+    def run_card(self, beat=lambda lines: False, account=None, **values):
         config = self.setup.load()
+        account = account or config.accounts[0]
         work = self.setup.root / 'work'
         projects.snapshot(projects.discover(config.folders)['code/app'], work)
         files, partial = projects.tree(work)
-        with open(os.devnull, 'w') as log, patch.dict(os.environ, {'LEAK': '1'}):
-            return claude.write_card(config, config.accounts[0], work, files, partial, log, beat)
+        with open(self.setup.root / 'log', 'w+') as log, patch.dict(os.environ, {'LEAK': '1'}):
+            return agent.run(providers.of(account), config, account, job(config, **values), work, files,
+                             partial, log, beat)
 
     def test_agent_sees_only_the_copy(self):
         lines = []
@@ -173,9 +299,10 @@ class JailTests(Case):
         self.assertEqual(lines, ['Lee README.md'])
 
     def test_failures_have_a_reason(self):
-        for session, code in (('login', 'login'), ('crash', 'agent'), ('shapeless', 'output')):
+        for session, code in (('login', 'login'), ('crash', 'agent'), ('shapeless', 'output'),
+                              ('model', 'model')):
             (self.setup.account / 'session').write_text(session)
-            with self.subTest(session=session), self.assertRaises(claude.AgentError) as caught:
+            with self.subTest(session=session), self.assertRaises(agent.AgentError) as caught:
                 self.run_card()
             self.assertEqual(caught.exception.code, code)
             self.tearDownWork()
@@ -186,14 +313,54 @@ class JailTests(Case):
 
     def test_stop_ends_the_program(self):
         (self.setup.account / 'session').write_text('slow')
-        with self.assertRaises(claude.Cancelled):
+        with self.assertRaises(agent.Cancelled):
             self.run_card(lambda lines: True)
 
     def test_sign_in_state(self):
         config = self.setup.load()
-        self.assertTrue(claude.signed_in(config, config.accounts[0]))
+        self.assertTrue(providers.signed_in(config, config.accounts[0]))
         (self.setup.account / 'session').unlink()
-        self.assertFalse(claude.signed_in(config, config.accounts[0]))
+        self.assertFalse(providers.signed_in(config, config.accounts[0]))
+
+    def codex_account(self):
+        home = self.setup.root / 'codex'
+        home.mkdir(exist_ok=True)
+        return dataclasses.replace(self.setup.load().accounts[0], name='chat', provider='codex', home=home,
+                                   program=self.setup.load().program('codex'))
+
+    def test_codex_answers_a_question(self):
+        lines = []
+        result = self.run_card(lambda new: lines.extend(new), self.codex_account(), kind='ask', prompt='¿Qué es?',
+                               instructions='Eres Ana', model='gpt-test', effort='low')
+        self.assertIn('esquema:si persona:si', result['answer'])
+        self.assertIn('--model gpt-test --effort low', result['answer'])
+        self.assertEqual(lines, ['Ejecuta cat README.md'])
+
+    def test_errors_written_outside_the_result_are_understood(self):
+        account = self.codex_account()
+        (account.home / 'caducada').touch()
+        with self.assertRaises(agent.AgentError) as caught:
+            self.run_card(account=account)
+        self.assertEqual(caught.exception.code, 'login')
+
+    def test_device_sign_in_reports_only_the_link_and_the_code(self):
+        class Fake:
+            told = []
+
+            def post(self, path, body):
+                self.told.append((path, body['state'], body['link'], body['code']))
+        account = self.codex_account()
+        self.assertFalse(providers.signed_in(self.setup.load(), account))
+        signin.run(self.setup.load(), account, Fake())
+        self.assertEqual(Fake.told, [('sign-in/', 'waiting', 'https://auth.openai.com/codex/device', 'ABCD-12345'),
+                                     ('sign-in/', 'done', '', '')])
+
+    def test_programs_are_described(self):
+        self.setup.edit('codex = "', 'codex = "/no/such')
+        found = {item['name']: item for item in providers.describe(self.setup.load())}
+        self.assertEqual((found['claude']['version'], found['codex']['version']), ('2.0.0', ''))
+        self.setup.edit('codex = "/no/such', 'codex = "')
+        self.assertEqual(providers.describe(self.setup.load())[1]['models'], ['gpt-test'])
 
     def test_missing_program(self):
         with self.assertRaises(jail.JailError):
@@ -202,7 +369,7 @@ class JailTests(Case):
 
 class OfficeTests(Case):
     def test_redirects_never_receive_the_token(self):
-        opener = Office(self.setup.load()).opener
+        opener = Office('https://office.example.com', 'x').opener
         redirect = next(item for item in opener.handlers if type(item).__name__ == '_NoRedirects')
         self.assertIsNone(redirect.redirect_request(None, None, 302, 'x', {}, 'https://other.example'))
 

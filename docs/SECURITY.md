@@ -1,6 +1,6 @@
 # Security boundaries and operating rules
 
-**Public repository.** This file describes mandatory design constraints. The first runner is implemented for read-only work. [Configuration](CONFIGURATION.md#qué-ve-el-agente) states what an agent can and cannot see today.
+**Public repository.** This file describes mandatory design constraints. The runner is implemented for read-only work. [Configuration](CONFIGURATION.md#qué-ve-el-agente) states what an agent can and cannot see today.
 
 ## Table of contents
 
@@ -31,7 +31,7 @@ GitHub Pages is static and public; a client-side 'password' or hidden button is 
 
 ### Reauthentication: human in the loop
 
-If a future Codex/Claude CLI worker loses authentication, the specific task may enter `AUTH_REQUIRED` and pause. The private control plane may expose only a redacted provider name and safe manual guidance to an authorised user, **never** untrusted CLI terminal output, OAuth tokens, or passwords. One exception is agreed in D-018 and not implemented yet: Office may show the signed-in owner a device code and verification address issued by the provider's own device flow. It must not store or log them. No public Django route, GitHub Pages UI, or agent may provide an unrestricted terminal / RCE capability or accept credentials through an application form.
+If a future Codex/Claude CLI worker loses authentication, the specific task may enter `AUTH_REQUIRED` and pause. The private control plane may expose only a redacted provider name and safe manual guidance to an authorised user, **never** untrusted CLI terminal output, OAuth tokens, or passwords. One exception is agreed in D-018 and implemented for Codex: Office shows the signed-in owner the device code and verification address issued by the provider's own device flow. Only the provider's address is accepted. The code expires from the cache within 15 minutes and is never written to a log or a permanent record. No public Django route, GitHub Pages UI, or agent may provide an unrestricted terminal / RCE capability or accept credentials through an application form.
 
 Manual sign-in happens in a trusted SSH session as the same non-root OS account that operates that CLI. The CLI manages its own per-user credentials; do not copy login tokens into `.env`, public files, issue comments or model conversations. Treat codes and URLs as phishing-sensitive: verify the provider's legitimate domain independently. A future coordinator must independently recheck the CLI's authentication state, authorisation expiry and task-version approval before unpausing. Reconcile any partially completed worker execution first; no automatic retry or remote login is authorised by the demo.
 
