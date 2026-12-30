@@ -7,9 +7,13 @@ TABLES = {'commands': ('name', 'command', 'source'), 'layout': ('path', 'purpose
 
 
 def _text(value):
-    if not isinstance(value, str) or not value.strip():
+    if not isinstance(value, str):
         raise ValueError('Expected text')
-    return value.strip()[:TEXT]
+    # PostgreSQL rejects NUL and unpaired surrogates, which JSON can carry.
+    value = value.replace('\x00', '').encode('utf-8', 'ignore').decode().strip()
+    if not value:
+        raise ValueError('Expected text')
+    return value[:TEXT]
 
 
 def _items(value):

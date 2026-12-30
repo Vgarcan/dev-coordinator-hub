@@ -102,19 +102,35 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': DATA_DIR / 'db.sqlite3',
-        # Several web processes write here. Wait for the lock instead of failing.
-        # WAL keeps readers working during a write and avoids a disk sync per commit.
-        # Back up with "sqlite3 db.sqlite3 .backup", not by copying the file.
-        'OPTIONS': {
-            'timeout': 20, 'transaction_mode': 'IMMEDIATE',
-            'init_command': 'PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;',
-        },
+# PostgreSQL when POSTGRES_DB is set. Otherwise a SQLite file in DATA_DIR.
+if os.getenv('POSTGRES_DB', '').strip():
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': os.environ['POSTGRES_DB'].strip(),
+            'USER': os.getenv('POSTGRES_USER', ''),
+            'PASSWORD': os.getenv('POSTGRES_PASSWORD', ''),
+            'HOST': os.getenv('POSTGRES_HOST', ''),
+            'PORT': os.getenv('POSTGRES_PORT', ''),
+            'CONN_MAX_AGE': 60,
+            'CONN_HEALTH_CHECKS': True,
+            'OPTIONS': {'connect_timeout': 5},
+        }
     }
-}
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': DATA_DIR / 'db.sqlite3',
+            # Several web processes write here. Wait for the lock instead of failing.
+            # WAL keeps readers working during a write and avoids a disk sync per commit.
+            # Back up with "sqlite3 db.sqlite3 .backup", not by copying the file.
+            'OPTIONS': {
+                'timeout': 20, 'transaction_mode': 'IMMEDIATE',
+                'init_command': 'PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;',
+            },
+        }
+    }
 
 # Login attempt limits and used TOTP codes must be shared by every web process.
 # The table is created by the runners migrations.

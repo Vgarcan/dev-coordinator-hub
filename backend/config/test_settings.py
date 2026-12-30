@@ -35,6 +35,10 @@ class InstallationTests(TestCase):
                          DJANGO_CSRF_TRUSTED_ORIGINS='https://a.example', TURNSTILE_HOSTNAMES='a.example')
         self.assertEqual(found[:3], [['a.example', 'b.example'], ['https://a.example'], ['a.example']])
 
+    def test_postgres_is_optional(self):
+        found = settings(POSTGRES_DB='office', DCH_DATA_DIR='/srv/dch')
+        self.assertEqual(found[5], 'office')
+
     def test_nothing_is_open_by_default(self):
         found = settings()
         self.assertEqual(found[:3], [[], [], []])

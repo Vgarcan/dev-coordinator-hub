@@ -31,7 +31,29 @@ Los límites de intentos y los códigos TOTP usados se guardan en la base de dat
 que varios procesos web los comparten. La tabla la crea `migrate`: ejecútalo antes de
 reiniciar.
 
-Para copiar la base de datos usa `sqlite3 db.sqlite3 ".backup copia.sqlite3"`. Copiar solo
+### Base de datos
+
+Con `POSTGRES_DB` en `.env` se usa PostgreSQL, junto con `POSTGRES_USER`,
+`POSTGRES_PASSWORD`, `POSTGRES_HOST` y `POSTGRES_PORT`. El usuario necesita permiso para
+crear tablas en su esquema y nada más. Haz las copias con `pg_dump`. Sin esa variable se
+usa SQLite, suficiente para una persona y un par de runners.
+
+Para pasar de SQLite a PostgreSQL, exporta antes de añadir las variables y carga después:
+
+```bash
+umask 077
+python manage.py dumpdata --natural-foreign --exclude contenttypes --exclude auth.permission \
+  --exclude sessions --output datos.json
+# añade POSTGRES_* a backend/.env
+python manage.py migrate
+python manage.py loaddata datos.json
+rm datos.json
+```
+
+El archivo contiene hashes de contraseñas y secretos cifrados. Bórralo al terminar. Las
+sesiones no se copian: hay que volver a entrar.
+
+En SQLite, para copiar la base de datos usa `sqlite3 db.sqlite3 ".backup copia.sqlite3"`. Copiar solo
 el archivo puede dejar fuera los últimos cambios, que están en `db.sqlite3-wal`.
 
 ## Runner

@@ -117,7 +117,7 @@ class ProtocolTests(Base):
 
     def test_finish(self):
         job = self.job(state='running')
-        done = {'state': 'done', 'result': CARD, 'commit': 'b' * 40}
+        done = {'state': 'done', 'result': {**CARD, 'summary': 'Una\x00 web\ud800'}, 'commit': 'b' * 40}
         for bad in ({'state': 'queued'}, {'state': 'failed'}, {**done, 'error': 'login'},
                     {**done, 'result': {'summary': 'x'}}, {'state': 'failed', 'error': 'made up'}):
             self.assertEqual(self.call('finish', bad, key=job.pk).status_code, 400)
