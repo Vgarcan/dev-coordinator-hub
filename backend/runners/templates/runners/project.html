@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+{% block title %}{{ project.key }} · {{ site_name }}{% endblock %}
+{% block content %}
+<div lang="es">
+<header class="dc-page-head"><div><h1>{{ project.key }}</h1>
+  <p>{{ project.runner.name }} · {{ project.branch|default:"sin rama" }}{% if project.commit %} · <code>{{ project.commit|slice:":8" }}</code>{% endif %}{% if project.dirty %} · hay cambios sin commit, que el agente no verá{% endif %}</p></div>
+  <a class="dc-button" href="{% url 'runners:index' %}">← Proyectos</a></header>
+{% include 'runners/_messages.html' %}
+<div class="dc-stack">
+  <section class="dc-panel"><header class="dc-panel-head"><h2>Ficha del proyecto</h2>
+    {% if project.card %}<span class="dc-tag">{% if project.card_commit == project.commit %}Al día{% else %}De un commit anterior{% endif %} · {{ project.card_at|date:"d/m/Y H:i" }}</span>{% endif %}</header>
+    {% if project.card %}{% include 'runners/_card.html' with card=project.card %}{% else %}<p class="dc-empty-state">Un agente puede leer el proyecto, sin modificarlo, y proponerte su ficha.</p>{% endif %}
+    <div class="dc-panel-inner">
+    {% if open_job %}<a class="dc-button dc-button-primary" href="{% url 'runners:job' open_job.pk %}">Ver el trabajo en curso</a>
+    {% elif not project.available %}<p>El runner ya no ofrece este proyecto.</p>
+    {% elif not project.commit %}<p>El repositorio todavía no tiene commits.</p>
+    {% elif project.runner.ready_accounts %}
+      <form class="dc-filter-form" method="post" action="{% url 'runners:card' project.pk %}">{% csrf_token %}
+        <div class="dc-filter-field"><label for="account">Cuenta</label><select id="account" name="account">{% for name in project.runner.ready_accounts %}<option>{{ name }}</option>{% endfor %}</select></div>
+        <div class="dc-filter-actions"><button class="dc-button dc-button-primary">{% if project.card %}Actualizar ficha{% else %}Pedir ficha{% endif %}</button></div>
+      </form>
+    {% else %}<p>Ninguna cuenta ha iniciado sesión en este runner.</p>{% endif %}
+    </div></section>
+  <section class="dc-panel"><header class="dc-panel-head"><h2>Trabajos</h2></header>
+    {% for job in jobs %}<a class="dc-event" href="{% url 'runners:job' job.pk %}"><span class="dc-record-copy"><strong>{{ job.get_state_display }}{% if job.accepted %} · aceptado{% elif job.accepted is False %} · descartado{% elif job.state == 'done' %} · pendiente de ti{% endif %}</strong><small>{{ job.created|date:"d/m/Y H:i" }} · {{ job.account }}</small></span></a>
+    {% empty %}<p class="dc-empty-state">Sin trabajos todavía.</p>{% endfor %}</section>
+</div>
+</div>
+{% endblock %}

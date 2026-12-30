@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
-  <title>{% block title %}{% endblock %} · Dev Coordination Hub</title>
+  <title>{% block title %}{% endblock %} · {{ site_name }}</title>
   <script>
     try {
       if (localStorage.getItem('dch-theme') === 'dark') document.documentElement.dataset.dcTheme = 'dark';
@@ -16,7 +16,7 @@
   <main>
     <header>
       <span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>
-      Dev Coordination Hub
+      {{ site_name }}
     </header>
     <section aria-labelledby="title">
       <div class="progress" aria-hidden="true"><span></span><span></span></div>

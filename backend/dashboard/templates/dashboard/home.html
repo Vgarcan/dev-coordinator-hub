@@ -4,7 +4,7 @@
 <header class="dc-banner">
   <canvas aria-hidden="true"></canvas>
   <div><h1>Project cockpit</h1>{% if demo_workspace %}<span class="dc-demo-label">Demo</span>{% endif %}
-    {% if not projects %}<p>No projects yet.</p>{% else %}<p>{{ active_count }} active sprint{{ active_count|pluralize }} <span>·</span> {{ attention_count }} item{{ attention_count|pluralize }} requiring attention</p>{% endif %}
+    {% if not projects %}<p lang="es">Proyectos y agentes de tus servidores.</p><a class="dc-button dc-button-primary" lang="es" href="{% url 'runners:index' %}">Abrir proyectos</a>{% else %}<p>{{ active_count }} active sprint{{ active_count|pluralize }} <span>·</span> {{ attention_count }} item{{ attention_count|pluralize }} requiring attention</p>{% endif %}
   </div>
   {% include 'dashboard/_project_scope.html' %}
 </header>

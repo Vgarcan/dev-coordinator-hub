@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 
@@ -35,6 +36,17 @@ if not SECRET_KEY:
 DEBUG = os.environ.get('DJANGO_DEBUG', '').strip().lower() in {'1', 'true', 'yes'}
 
 
+def env_list(name, default=()):
+    return [value.strip() for value in os.getenv(name, '').split(',') if value.strip()] or list(default)
+
+
+# Everything that changes between installations. See docs/CONFIGURATION.md.
+# The public address supplies the defaults for hosts, CSRF and Turnstile.
+SITE_NAME = os.getenv('DCH_SITE_NAME', '').strip() or 'Dev Coordination Hub'
+PUBLIC_URL = os.getenv('DCH_PUBLIC_URL', '').strip().rstrip('/')
+PUBLIC_HOST = [urlsplit(PUBLIC_URL).hostname] if urlsplit(PUBLIC_URL).hostname else []
+DATA_DIR = Path(os.getenv('DCH_DATA_DIR', '').strip() or BASE_DIR).expanduser()
+
 
 # Application definition
 
@@ -49,6 +61,8 @@ INSTALLED_APPS = [
     'dashboard.apps.DashboardConfig',
     # Separate app for the local, read-only repository inventory.
     'repositories.apps.RepositoriesConfig',
+    # Projects and jobs offered by the machines that run agents.
+    'runners.apps.RunnersConfig',
 ]
 
 MIDDLEWARE = [
@@ -91,7 +105,23 @@ WSGI_APPLICATION = 'config.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+        'NAME': DATA_DIR / 'db.sqlite3',
+        # Several web processes write here. Wait for the lock instead of failing.
+        # WAL keeps readers working during a write and avoids a disk sync per commit.
+        # Back up with "sqlite3 db.sqlite3 .backup", not by copying the file.
+        'OPTIONS': {
+            'timeout': 20, 'transaction_mode': 'IMMEDIATE',
+            'init_command': 'PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;',
+        },
+    }
+}
+
+# Login attempt limits and used TOTP codes must be shared by every web process.
+# The table is created by the runners migrations.
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.db.DatabaseCache',
+        'LOCATION': 'dch_cache',
     }
 }
 
@@ -120,7 +150,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'en-us'
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = os.getenv('DCH_TIME_ZONE', '').strip() or 'UTC'
 
 USE_I18N = True
 
@@ -155,7 +185,7 @@ ACCOUNT_SESSION_REMEMBER = False
 ACCOUNT_LOGIN_TIMEOUT = 180
 MFA_SUPPORTED_TYPES = ['totp']
 MFA_TRUST_ENABLED = False
-MFA_TOTP_ISSUER = 'Office Dev Bakery'
+MFA_TOTP_ISSUER = SITE_NAME
 MFA_ADAPTER = 'config.access.EncryptedMFA'
 MFA_ENCRYPTION_KEY = os.environ.get('MFA_ENCRYPTION_KEY', '')
 LOGIN_URL = 'account_login'
@@ -163,15 +193,11 @@ LOGIN_REDIRECT_URL = '/'
 LOGOUT_REDIRECT_URL = 'account_login'
 
 
-def env_list(name):
-    return [value.strip() for value in os.getenv(name, '').split(',') if value.strip()]
-
-
-ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS")
-CSRF_TRUSTED_ORIGINS = env_list('DJANGO_CSRF_TRUSTED_ORIGINS')
+ALLOWED_HOSTS = env_list('DJANGO_ALLOWED_HOSTS', PUBLIC_HOST)
+CSRF_TRUSTED_ORIGINS = env_list('DJANGO_CSRF_TRUSTED_ORIGINS', [PUBLIC_URL] if PUBLIC_HOST else [])
 TURNSTILE_SITE_KEY = os.getenv('TURNSTILE_SITE_KEY', '').strip()
 TURNSTILE_SECRET_KEY = os.getenv('TURNSTILE_SECRET_KEY', '').strip()
-TURNSTILE_HOSTNAMES = env_list('TURNSTILE_HOSTNAMES')
+TURNSTILE_HOSTNAMES = env_list('TURNSTILE_HOSTNAMES', PUBLIC_HOST)
 SESSION_COOKIE_AGE = int(os.getenv('DJANGO_SESSION_SECONDS', '900'))
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True

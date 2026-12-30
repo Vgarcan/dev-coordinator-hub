@@ -1,6 +1,7 @@
 {% with here=request.resolver_match.url_name %}
 <a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:home' %}{% if selected_project %}?project={{ selected_project|urlencode }}{% endif %}"
  {% if here == 'home' %}aria-current="page"{% endif %}>Cockpit</a>
+{% if not demo_workspace %}<a class="dc-nav-link" lang="es" href="{% url 'runners:index' %}" {% if request.resolver_match.namespace == 'runners' %}aria-current="page"{% endif %}>Proyectos</a>{% endif %}
 {% if not primary %}
   {% for group in module_groups %}
     <span class="dc-nav-heading">{{ group.label }}</span>

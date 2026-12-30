@@ -44,7 +44,8 @@ def navigation(request):
     project = request.GET.get('project', '')
     if project not in PROJECTS:
         project = ''
-    return {'demo_workspace': getattr(settings, 'DEMO_WORKSPACE', False),
+    return {'site_name': settings.SITE_NAME,
+            'demo_workspace': getattr(settings, 'DEMO_WORKSPACE', False),
             'projects': DATA['projects'], 'selected_project': project,
             'module_groups': DATA['modules']}
 

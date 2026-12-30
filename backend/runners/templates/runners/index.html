@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+{% block title %}Proyectos · {{ site_name }}{% endblock %}
+{% block content %}
+<div lang="es">
+<header class="dc-page-head"><div><h1>Proyectos</h1><p>Cada runner ofrece solo las carpetas autorizadas en su servidor.</p></div></header>
+{% include 'runners/_messages.html' %}
+{% if issued %}
+<div class="dc-notice" role="status">
+  <p><strong>Token de {{ issued.name }}.</strong> Se muestra una sola vez. En el servidor, con el usuario que trabajará, ejecuta:</p>
+  <p><code>dch-runner init --office {{ office_url }} --name {{ issued.name }}</code></p>
+  <p>Cuando lo pida, pega este token: <code>{{ issued.token }}</code></p>
+</div>
+{% endif %}
+<div class="dc-stack">
+{% for runner in runners %}
+  <section class="dc-panel" aria-label="Runner {{ runner.name }}">
+    <header class="dc-panel-head"><h2>{{ runner.name }}</h2>
+      <span class="dc-tag">{% if runner.online %}Conectado{% elif not runner.token_sha256 %}Revocado{% elif runner.last_seen %}Sin conexión · {{ runner.last_seen|timesince }}{% else %}Sin estrenar{% endif %}</span></header>
+    {% for project in runner.projects.all %}
+      <a class="dc-event" href="{% url 'runners:project' project.pk %}">
+        <i class="dc-record-icon" data-glyph="folder-git" aria-hidden="true"></i>
+        <span class="dc-record-copy"><strong>{{ project.key }}</strong>
+          <small>{{ project.branch|default:"sin rama" }}{% if project.dirty %} · cambios sin commit{% endif %} · {% if project.card %}con ficha{% else %}sin ficha{% endif %}</small></span></a>
+    {% empty %}<p class="dc-empty-state">Aún no ofrece proyectos. En su servidor: <code>dch-runner allow CARPETA</code></p>{% endfor %}
+    <div class="dc-panel-inner">
+      <p>Cuentas: {% for account in runner.accounts %}{{ account.name }} ({{ account.provider }}, {% if account.ready %}lista{% else %}falta iniciar sesión: <code>dch-runner login {{ account.name }}</code>{% endif %}){% if not forloop.last %}, {% endif %}{% empty %}ninguna{% endfor %}</p>
+      <div class="dc-filter-actions">
+        <form method="post" action="{% url 'runners:token' runner.pk %}">{% csrf_token %}<button class="dc-button">Nuevo token</button></form>
+        {% if runner.token_sha256 %}<form method="post" action="{% url 'runners:revoke' runner.pk %}">{% csrf_token %}<button class="dc-button">Revocar</button></form>{% endif %}
+      </div>
+    </div>
+  </section>
+{% endfor %}
+  <section class="dc-panel"><header class="dc-panel-head"><h2>Añadir un runner</h2></header>
+    <form class="dc-panel-inner dc-filter-form" method="post" action="{% url 'runners:add' %}">{% csrf_token %}
+      <div class="dc-filter-field dc-filter-grow"><label for="runner-name">Nombre del servidor o usuario</label>
+        <input id="runner-name" name="name" maxlength="40" pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]*" placeholder="casa" required></div>
+      <div class="dc-filter-actions"><button class="dc-button dc-button-primary">Crear token</button></div>
+    </form></section>
+</div>
+</div>
+{% endblock %}

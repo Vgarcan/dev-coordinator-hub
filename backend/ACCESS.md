@@ -46,11 +46,11 @@ proxy, configura el esquema seguro en el servidor de aplicaciones y elimina
 las cabeceras de proxy aportadas por clientes. Evita la caché de páginas y
 API en el proxy y en Cloudflare. Sirve únicamente los recursos de collectstatic
 desde una carpeta pública independiente. Conserva los directorios privados
-en 700 y los secretos y SQLite en 600. Para varios procesos, configura una
-caché compartida para los límites de intentos y el control de reutilización
-de códigos. La configuración local usa caché en memoria por proceso.
+en 700 y los secretos y SQLite en 600. Los límites de intentos y el control de
+reutilización de códigos se guardan en la base de datos y los comparten todos los
+procesos. Ejecuta `migrate` antes de reiniciar.
 
 El acceso exige un superusuario activo con permisos de personal, contraseña
 y TOTP. Esta política también bloquea los clientes de API que solo presentan
-un token. Las pruebas de vistas aisladas comprueban los permisos internos
+un token. La única excepción son las rutas `/runner/v1/`, que exigen el token de un runner. Las pruebas de vistas aisladas comprueban los permisos internos
 de cada vista. Las pruebas de acceso comprueban el conjunto con el filtro activo.

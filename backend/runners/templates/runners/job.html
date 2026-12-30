@@ -1,0 +1,25 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Trabajo en {{ project.key }} · {{ site_name }}{% endblock %}
+{% block content %}
+<div lang="es">
+<header class="dc-page-head"><div><h1>Ficha de {{ project.key }}</h1><p>{{ project.runner.name }} · cuenta {{ job.account }} · solo lectura</p></div>
+  <a class="dc-button" href="{% url 'runners:project' project.pk %}">← Proyecto</a></header>
+<div class="dc-stack" id="job-live" {% if job.is_open %}data-open{% endif %} aria-live="polite">
+  <section class="dc-panel"><header class="dc-panel-head"><h2>{{ job.get_state_display }}</h2>
+    {% if job.is_open %}<form method="post" action="{% url 'runners:cancel' job.pk %}">{% csrf_token %}<button class="dc-button" {% if job.cancel_requested %}disabled{% endif %}>{% if job.cancel_requested %}Parando…{% else %}Parar{% endif %}</button></form>{% endif %}</header>
+    {% if job.error %}<div class="dc-panel-inner"><p class="dc-error">{{ job.get_error_display }}{% if job.error == 'login' %} Ejecuta <code>dch-runner login {{ job.account }}</code>.{% endif %}</p></div>{% endif %}
+    {% if job.state == 'queued' and not project.runner.online %}<div class="dc-panel-inner"><p>El runner no está conectado. El trabajo empezará cuando vuelva.</p></div>{% endif %}
+    {% for event in events %}<div class="dc-event"><span class="dc-record-copy"><span>{{ event.text }}</span><small>{{ event.created|date:"H:i:s" }}</small></span></div>{% endfor %}
+  </section>
+  {% if job.result %}
+  <section class="dc-panel"><header class="dc-panel-head"><h2>Propuesta del agente</h2><span class="dc-tag">{% if job.accepted %}Aceptada{% elif job.accepted is False %}Descartada{% else %}Pendiente de ti{% endif %}</span></header>
+    {% include 'runners/_card.html' with card=job.result %}
+    {% if job.accepted is None %}<form class="dc-panel-inner dc-filter-actions" method="post" action="{% url 'runners:review' job.pk %}">{% csrf_token %}
+      <button class="dc-button dc-button-primary" name="decision" value="accept">Guardar como ficha</button>
+      <button class="dc-button" name="decision" value="discard">Descartar</button></form>{% endif %}
+  </section>{% endif %}
+</div>
+</div>
+{% endblock %}
+{% block extra_js %}{% if job.is_open %}<script src="{% static 'runners/job.js' %}" defer></script><noscript><meta http-equiv="refresh" content="5"></noscript>{% endif %}{% endblock %}

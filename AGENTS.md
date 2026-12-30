@@ -22,4 +22,4 @@ This is the **public development repository** for Dev Coordination Hub, not an o
 - Link affected FR/NFR IDs, Issues and decisions; document tests, evidence and known gaps in PRs.
 - Owner approval is required for material UX, architecture, security and scope changes.
 
-The initial implementation is documentation plus a static HTML demonstration. **The Linux worker and authenticated private coordination channel do not exist yet.**
+`backend/` is the private site and `runner/` launches agents on each host, read-only so far. The static demo is not connected to either. Settings that differ between installations belong in `docs/CONFIGURATION.md`, never in code.

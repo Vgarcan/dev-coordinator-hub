@@ -1,0 +1,35 @@
+"""Bound the project card. It was written by a model, so nothing in it is trusted."""
+
+TEXT = 1200
+ITEMS = 25
+LISTS = ('stack', 'risks', 'questions', 'next_steps')
+TABLES = {'commands': ('name', 'command', 'source'), 'layout': ('path', 'purpose')}
+
+
+def _text(value):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError('Expected text')
+    return value.strip()[:TEXT]
+
+
+def _items(value):
+    if not isinstance(value, list):
+        raise ValueError('Expected a list')
+    return value[:ITEMS]
+
+
+def clean_card(data):
+    """Keep only known fields with plain text. Raise ValueError otherwise."""
+    if not isinstance(data, dict):
+        raise ValueError('Expected an object')
+    card = {'summary': _text(data.get('summary'))}
+    for name in LISTS:
+        card[name] = [_text(item) for item in _items(data.get(name))]
+    for name, columns in TABLES.items():
+        rows = []
+        for item in _items(data.get(name)):
+            if not isinstance(item, dict):
+                raise ValueError('Expected an object')
+            rows.append({column: _text(item.get(column)) for column in columns})
+        card[name] = rows
+    return card

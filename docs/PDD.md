@@ -6,6 +6,8 @@
 **Status:** **Pending owner review and scope approval**  
 **Source:** Project Definition Document v0.1 prepared during concept definition; this Markdown version is adapted for traceable GitHub collaboration.
 
+> **2026-12-30:** the owner replaced the private GitHub channel with the private Office site and one runner per Linux user. See D-001 and D-015 to D-018 in [decisions](DECISIONS.md). The text below still describes the earlier channel.
+
 ## Table of contents
 
 1. [Executive summary](#1-executive-summary)

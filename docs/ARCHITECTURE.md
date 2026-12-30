@@ -1,6 +1,6 @@
 # Architecture and trust boundaries
 
-**Status:** proposed logical design. No operational server or private control channel is deployed.
+**Status:** the control channel changed on 2026-12-30 (D-001). The private Office site replaces the private GitHub channel shown below, and runners poll it over HTTPS. Read-only project cards are implemented. The rest remains a proposed design.
 
 ## Table of contents
 

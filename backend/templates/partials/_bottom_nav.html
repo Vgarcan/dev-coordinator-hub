@@ -2,7 +2,8 @@
   {% with here=request.resolver_match.url_name %}
   <a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:home' %}{% if selected_project %}?project={{ selected_project }}{% endif %}" {% if here == 'home' %}aria-current="page"{% endif %}><i data-glyph="grid"></i>Cockpit</a>
   <a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:tasks' %}{% if selected_project %}?project={{ selected_project }}{% endif %}" {% if here == 'tasks' %}aria-current="page"{% endif %}><i data-glyph="list"></i>Work</a>
-  <a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:conversations' %}{% if selected_project %}?project={{ selected_project }}{% endif %}" {% if here == 'conversations' %}aria-current="page"{% endif %}><i data-glyph="chat"></i>Threads</a>
+  {% if demo_workspace %}<a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:conversations' %}{% if selected_project %}?project={{ selected_project }}{% endif %}" {% if here == 'conversations' %}aria-current="page"{% endif %}><i data-glyph="chat"></i>Threads</a>
+  {% else %}<a class="dc-nav-link" lang="es" href="{% url 'runners:index' %}" {% if request.resolver_match.namespace == 'runners' %}aria-current="page"{% endif %}><i data-glyph="folder-git"></i>Proyectos</a>{% endif %}
   <a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:agents' %}{% if selected_project %}?project={{ selected_project }}{% endif %}" {% if here == 'agents' %}aria-current="page"{% endif %}><i data-glyph="users"></i>Agents</a>
   {% endwith %}
 {% if demo_workspace %}  <button type="button" data-start-guide class="dc-guide-start" lang="es" aria-label="Guía interactiva"><i data-glyph="guide"></i>Guía</button>{% endif %}

@@ -6,7 +6,7 @@ from django.urls import reverse
 class EmptyWorkspaceTests(SimpleTestCase):
     def test_initial_workspace(self):
         response = self.client.get('/', {'project': 'ui'})
-        self.assertContains(response, 'No projects yet.')
+        self.assertContains(response, 'Abrir proyectos')
         self.assertEqual(response.context['selected_project'], '')
         for key in ('projects', 'tasks', 'stories', 'sprints', 'agents', 'threads', 'events'):
             self.assertEqual(response.context[key], [])

@@ -28,6 +28,8 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     # Staff-only inventory. This route cannot dispatch work to agents.
     path('repositories/', include('repositories.urls')),
+    path('runner/v1/', include('runners.api_urls')),
+    path('runners/', include('runners.urls')),
     # App routing lives with its app, keeping the generated project URLconf simple.
     path('', include('dashboard.urls')),
 ]

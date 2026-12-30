@@ -40,6 +40,7 @@ The optional [Agent API](docs/AGENT_API.md) runs separately in local Django. It 
 - [Frontend workspace](docs/FRONTEND.md) — responsive navigation, shared Django partials, AJAX, detail dialogs and Glassmorphism Pro integration.
 - [Decision register](docs/DECISIONS.md) and [risk register](docs/RISKS.md).
 - [Security](docs/SECURITY.md).
+- [Configuration](docs/CONFIGURATION.md) — install Office and a runner on any Linux system (Spanish).
 - [Claude Code account setup](docs/CLAUDE_PROFILES.md) covers installation, sign-in and switching between profiles.
 
 - [Codex project instructions](AGENTS.md) and [Claude Code project instructions](CLAUDE.md) — small agent briefs; they do **not** replace enforced runtime security.

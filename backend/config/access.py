@@ -78,6 +78,9 @@ class AdminGate(MiddlewareMixin):
         route = request.resolver_match.view_name
         if route in {'account_login', 'account_logout', 'mfa_authenticate'}:
             return None
+        # Machines authenticate with their own token. Only views that enforce it qualify.
+        if request.resolver_match.namespace == 'runner_api' and getattr(view, 'runner_only', False):
+            return None
         user = request.user
         if not user.is_authenticated:
             return redirect('account_login')

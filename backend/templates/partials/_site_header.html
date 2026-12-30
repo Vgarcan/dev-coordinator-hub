@@ -1,8 +1,8 @@
 <header class="dc-topbar">
   <div class="dc-topbar-inner">
-    <a class="dc-brand" href="{% url 'dashboard:home' %}{% if selected_project %}?project={{ selected_project }}{% endif %}" aria-label="Dev Coordination Hub home">
+    <a class="dc-brand" href="{% url 'dashboard:home' %}{% if selected_project %}?project={{ selected_project }}{% endif %}" aria-label="{{ site_name }} home">
       <span class="dc-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-      <strong>Dev Coordination Hub</strong>
+      <strong>{{ site_name }}</strong>
     </a>
     <nav class="dc-desktop-nav" aria-label="Primary navigation">
       {% include 'partials/_nav_links.html' with primary=True %}

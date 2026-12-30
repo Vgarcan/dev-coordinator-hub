@@ -11,13 +11,13 @@
 
 | ID | Decision / option | State | Reason or next validation |
 | --- | --- | --- | --- |
-| D-001 | Use private GitHub as initial ChatGPT ↔ server bridge; no public API | **Agreed** | Minimise exposed infrastructure; outbound connections |
+| D-001 | The private Office site is the control channel. Runners connect to it with outbound HTTPS and their own token. Replaces the private GitHub bridge | **Agreed 2026-12-30** | Office already has password, Turnstile and TOTP. Hosts still accept no inbound connections |
 | D-002 | Headless Linux, official Codex/Claude CLIs; VS Code optional | **Agreed** | Run without desktop dependence |
 | D-003 | Repositories are chosen on demand; do not bulk-import all repos | **Agreed** | Simpler UX and narrower permissions |
 | D-004 | No agent execution as root | **Agreed** | Basic host isolation and least privilege |
 | D-005 | Public `dev-coordinator-hub` hosts code, docs and Pages UI only | **Agreed** | Distinct from operational control |
-| D-006 | Python service, small persistent store / SQLite, outbound polling initially | **Proposed** | Validate reliability and operational simplicity |
-| D-007 | Private GitHub control repository and identity/approval model | **Pending** | Create and verify rights, task authorisation, replay prevention |
+| D-006 | Python service, small persistent store / SQLite, outbound polling initially | **Implemented for read-only work** | `runner/` and the `runners` Django app |
+| D-007 | Private GitHub control repository and identity/approval model | **Superseded by D-001** | Approval of write tasks is still to be designed |
 | D-008 | Enterprise-provided Claude Code use on personal server/projects | **Pending** | Organisation and provider terms must explicitly permit it |
 | D-009 | Reserve ~20% of account usage (stop near 80%) | **Preference, not guaranteed** | Need reliable provider telemetry; use bounded local limits first |
 | D-010 | Private Django audit UI / foro after bridge feasibility | **Proposed** | Avoid building an unnecessary backend before value proof |
@@ -25,6 +25,11 @@
 | D-012 | No automatic merges, deployment or destructive operation without owner approval | **Agreed** | Human authority over high-impact changes |
 | D-013 | ChatGPT recommends task-specific agent/model/effort and coordination mode, including NO_AI, before owner approval | **Agreed in concept** | Economise token use without sacrificing validation; see #8 |
 | D-014 | Dynamic eligible-model catalog, bounded fallback and routing telemetry in Linux | **Proposed** | Verify exact CLI support and subscriptions first; see #8 |
+| D-015 | One runner per Linux user. Access is granted per folder in a file on that host, never from the web | **Agreed 2026-12-30** | A web mistake or intrusion cannot widen access. No system-wide agent |
+| D-016 | Agents work in a jail on a copy. Results reach the real project only after owner approval | **Agreed 2026-12-30** | bubblewrap needs neither root nor Docker |
+| D-017 | Everything that differs between installations lives in `backend/.env` or the runner's `config.toml` | **Agreed 2026-12-30** | The project must be reusable. See [configuration](CONFIGURATION.md) |
+| D-018 | Office may show a provider's device code to the signed-in owner. It never receives credentials or pasted codes | **Agreed 2026-12-30, not implemented** | Planned for Codex. Claude accounts sign in on the host |
+| D-019 | Do not use an environment MCP (such as container-use) as the security boundary. It may be offered later as a tool inside the jail | **Proposed** | An agent chooses whether to use a tool, and container-based ones need Docker access |
 
 ## How to change a decision
 
