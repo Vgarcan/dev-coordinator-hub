@@ -1,4 +1,5 @@
 """Find git repositories inside allowed folders and copy one safely. No AI here."""
+from collections import Counter
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -105,3 +106,16 @@ def tree(root, limit=1500):
             if len(names) >= limit:
                 return names, True
     return names, False
+
+
+def outline(files, limit=300):
+    """A map worth its tokens: every file of a small project, or the folders of a large one."""
+    if len(files) <= limit:
+        return files
+    top = [name for name in files if '/' not in name][:50]
+    inner = [name.split('/')[:-1] for name in files if '/' in name]
+    for depth in (4, 3, 2, 1):
+        folders = Counter('/'.join(parts[:depth]) for parts in inner)
+        if len(folders) <= limit:
+            break
+    return top + [f'{folder}/ ({number} files)' for folder, number in sorted(folders.items())[:limit]]

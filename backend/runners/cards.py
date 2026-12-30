@@ -23,6 +23,21 @@ def _items(value):
     return value[:ITEMS]
 
 
+def brief(card, limit=4000):
+    """An accepted summary in a few lines, so an agent does not start by reading the whole project."""
+    if not card:
+        return ''
+    lines = [card['summary'], 'Built with: ' + ', '.join(card['stack']) if card['stack'] else '',
+             *(f'{row["path"]}: {row["purpose"]}' for row in card['layout']),
+             *(f'{row["name"]}: {row["command"]}' for row in card['commands'])]
+    kept = ''
+    for line in filter(None, lines):
+        if len(kept) + len(line) >= limit:
+            break
+        kept += line + '\n'
+    return kept
+
+
 def clean_answer(data):
     if not isinstance(data, dict):
         raise ValueError('Expected an object')

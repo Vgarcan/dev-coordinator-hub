@@ -22,4 +22,4 @@ while [ $# -gt 0 ]; do
   shift
 done
 printf '{"type":"item.completed","item":{"id":"2","type":"agent_message","text":"{\\"answer\\":\\"esquema:%s persona:%s opciones:%s\\"}"}}\n' "$schema" "$persona" "$options"
-echo '{"type":"turn.completed","usage":{}}'
+echo '{"type":"turn.completed","usage":{"input_tokens":2000,"cached_input_tokens":1500,"output_tokens":120,"reasoning_output_tokens":20}}'

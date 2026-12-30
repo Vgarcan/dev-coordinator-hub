@@ -2,7 +2,7 @@
 from datetime import timedelta
 
 from django.conf import settings
-from django.db.models import Q
+from django.db.models import Count, F, Q, Sum
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.functional import SimpleLazyObject
@@ -45,6 +45,29 @@ def scoped(project):
     return found.filter(project=project) if project else found
 
 
+def week_total(jobs):
+    """Requests that ran in the last seven days, their tokens and how many did not report them."""
+    return jobs.order_by().filter(started__isnull=False, finished__gte=timezone.now() - timedelta(days=7)).aggregate(
+        requests=Count('pk'), tokens=Sum(F('tokens_in') + F('tokens_out'), default=0), silent=Count('pk', filter=Q(tokens_in=None)))
+
+
+def with_usage(agents, jobs):
+    """Attach to each agent its requests and tokens of the last seven days, and whether it is working now."""
+    week, found = timezone.now() - timedelta(days=7), {}
+    ran = Q(started__isnull=False, finished__gte=week)
+    for row in jobs.order_by().filter(ran | Q(state=Job.State.RUNNING)).values('project', 'agent').annotate(
+            requests=Count('pk', filter=ran), tokens=Sum(F('tokens_in') + F('tokens_out')),
+            running=Count('pk', filter=Q(state=Job.State.RUNNING))):
+        for key in ((row['project'], row['agent']), (None, row['agent'])):
+            total = found.setdefault(key, {'requests': 0, 'tokens': 0, 'running': 0})
+            for name in total:
+                total[name] += row[name] or 0
+    agents = list(agents)
+    for agent in agents:
+        agent.week = found.get((agent.project_id, agent.name), {})
+    return agents
+
+
 def attention(project=None):
     """Things only the owner can solve, most important first."""
     found = []
@@ -71,6 +94,10 @@ def attention(project=None):
         if names and not account.signing_in:
             add('auth_required', f'Connect the {account.name} account', f'Used by {" and ".join(names[:2])}.',
                 'Connect', settings_page + '#accounts')
+    for account in Account.objects.filter(Q(max_session__isnull=False) | Q(max_week__isnull=False), ready=True,
+                                          runner__token_sha256__isnull=False):
+        if account.waiting:
+            add('blocked', f'Requests for {account.name} are waiting', account.waiting, 'See limits', settings_page + '#accounts')
     latest = {}
     for job in scoped(project).filter(created__gte=timezone.now() - timedelta(days=2)).order_by('created'):
         latest[job.project_id] = job

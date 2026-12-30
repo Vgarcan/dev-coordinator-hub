@@ -32,9 +32,9 @@ The project selector scopes Timeline to one project. Each bar spans the inclusiv
 
 | Screen | What it shows |
 | --- | --- |
-| Cockpit | Requests in progress, what only the owner can solve and the latest activity. A new installation shows the next setup step instead |
+| Cockpit | Requests in progress, what only the owner can solve, how much of each plan is used and the latest activity. A new installation shows the next setup step instead |
 | Work items, Board | Every request, with filters, search, the answer in place and buttons to stop, repeat or decide |
-| Projects | Enabled projects. Each one has the request form, its work and its summary |
+| Projects | Enabled projects. Each one has the request form, its work, its team and its summary |
 | Threads | What was asked and what was answered |
 | Agents, Settings | See [configuration](CONFIGURATION.md) |
 | User stories, Sprints, Timeline | Empty for now. The site cannot create planning records yet |

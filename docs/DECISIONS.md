@@ -19,7 +19,7 @@
 | D-006 | Python service, small persistent store / SQLite, outbound polling initially | **Implemented for read-only work** | `runner/` and the `runners` Django app |
 | D-007 | Private GitHub control repository and identity/approval model | **Superseded by D-001** | Approval of write tasks is still to be designed |
 | D-008 | Enterprise-provided Claude Code use on personal server/projects | **Pending** | Organisation and provider terms must explicitly permit it |
-| D-009 | Reserve ~20% of account usage (stop near 80%) | **Preference, not guaranteed** | Need reliable provider telemetry; use bounded local limits first |
+| D-009 | Reserve ~20% of account usage (stop near 80%) | **Available for Claude through D-025** | Its official program reports both counters. Codex accounts still rely on time limits |
 | D-010 | Private Django audit UI / foro after bridge feasibility | **Proposed** | Avoid building an unnecessary backend before value proof |
 | D-011 | Server, sandbox technology, backup and retention | **Pending** | Must be tested in feasibility |
 | D-012 | No automatic merges, deployment or destructive operation without owner approval | **Agreed** | Human authority over high-impact changes |
@@ -34,6 +34,8 @@
 | D-021 | A new server pairs with a short code shown in its terminal and typed in Office. The route is open only while the owner allows it | **Agreed 2026-12-30** | The token is never shown or copied |
 | D-022 | Installing, updating, widening the zone and signing in to Claude stay in the host's terminal. Office will not include a terminal | **Agreed 2026-12-30** | They would turn a web intrusion into control of the user account. Remote access goes through SSH on a private network |
 | D-023 | The private site is called Dev Office, keeps the cockpit design and is written in English. It shows real work and its buttons respond without reloading | **Agreed 2026-12-30** | The owner tried a full redesign and preferred this one. Planning screens stay empty until they can hold real records |
+| D-024 | Each project has its own agents, each with the model and effort its work needs. An agent may also be shared by every project | **Agreed 2026-12-30** | The goal is to spend tokens according to the task. Agents will hand over short notes instead of holding conversations; that part is not built yet |
+| D-025 | The owner sets a maximum for the 5-hour and weekly counters of each account. At the maximum, requests wait. Without a reading, they wait too | **Requested 2026-12-30, pending review** | The runner reads `/usage` from the official program, which calls no model. That report is marked experimental, so an update could stop it |
 
 ## How to change a decision
 

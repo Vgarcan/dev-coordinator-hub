@@ -1,17 +1,23 @@
 """Machines that run agents, their accounts and projects, and the work they did."""
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as zones
 from uuid import uuid4
 
 from django.core.cache import cache
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Q
 from django.utils import timezone
+from django.utils.formats import date_format
 
 from .glossary import FIXES
+from .roles import CHOICES as ROLES
 
 ONLINE = timedelta(seconds=90)
 CODE_LIFETIME = timedelta(minutes=15)  # A provider's device code stops working after this.
 OLDEST_RUNNER = (0, 2)
+FRESH = timedelta(minutes=5)  # How long to trust a reading of the plan that says no, or says nothing.
+PERCENT = [MinValueValidator(1), MaxValueValidator(100)]
+WINDOWS = {'session': '5 hours', 'week': 'Week'}
 
 
 class Provider(models.TextChoices):
@@ -89,6 +95,11 @@ class Account(models.Model):
     model = models.CharField(max_length=80, blank=True)
     in_file = models.BooleanField(default=False)  # Written in the machine's own file.
     ready = models.BooleanField(default=False)
+    # What the provider's program says is used, and how much of it the owner allows. Empty means no maximum.
+    usage = models.JSONField(null=True, blank=True)
+    usage_at = models.DateTimeField(null=True, blank=True)
+    max_session = models.PositiveSmallIntegerField(null=True, blank=True, validators=PERCENT)
+    max_week = models.PositiveSmallIntegerField(null=True, blank=True, validators=PERCENT)
     sign_in = models.CharField(max_length=10, choices=SignIn.choices, blank=True)
     sign_in_at = models.DateTimeField(null=True, blank=True)
 
@@ -118,11 +129,55 @@ class Account(models.Model):
         """What the runner said about this provider's official program."""
         return self.runner.provider(self.provider)
 
+    @property
+    def max_used(self):
+        return {kind: top for kind, top in (('session', self.max_session), ('week', self.max_week)) if top}
+
+    @property
+    def windows(self):
+        """The five hours and the week. One that has already started again counts from zero."""
+        found, now = [], timezone.now()
+        for row in self.usage or ():
+            resets = datetime.fromtimestamp(row['resets'], zones.utc) if row['resets'] else None
+            renewed = bool(resets and resets <= now)
+            found.append({'kind': row['kind'], 'label': WINDOWS[row['kind']], 'used': 0 if renewed else row['used'],
+                          'last': row['used'], 'resets': None if renewed else resets,
+                          'when': '' if renewed or not resets else moment(resets), 'top': self.max_used.get(row['kind'])})
+        return found
+
+    @property
+    def waiting(self):
+        """Why its requests have to wait, in the owner's words. Empty when they can start."""
+        if not self.max_used:
+            return ''
+        fresh = bool(self.usage_at and timezone.now() - self.usage_at < FRESH)
+        if self.usage is None:
+            return f'{self.name} has not said how much is used. It will ask again in a few minutes.' if fresh else ''
+        for row in self.windows:
+            # Just after the renewal the provider may still answer with the old figure.
+            used = row['last'] if fresh else row['used']
+            if row['top'] and used >= row['top']:
+                span = {'session': 'the 5 hours', 'week': 'the week'}[row['kind']]
+                return (f'{self.name} has used {used}% of {span} and your maximum is {row["top"]}%. '
+                        + (f'It starts again {row["when"]}.' if row['when'] else 'It will ask again in a few minutes.'))
+        return ''
+
+
+def moment(value):
+    """When something happens, short enough for a sentence."""
+    value = timezone.localtime(value)
+    return date_format(value, r'\a\t H:i' if value - timezone.now() < timedelta(hours=20) else r'\o\n j M \a\t H:i')
+
 
 class Agent(models.Model):
-    """A role the owner defines on top of an account. For now every agent can only read."""
+    """A role the owner defines on top of an account. For now every agent can only read.
 
-    name = models.CharField(max_length=40, unique=True)
+    It belongs to one project, or helps on all of them when it has none.
+    """
+
+    project = models.ForeignKey('Project', null=True, blank=True, related_name='agents', on_delete=models.CASCADE)
+    role = models.CharField(max_length=10, choices=ROLES, blank=True)
+    name = models.CharField(max_length=40)
     account = models.ForeignKey(Account, related_name='agents', on_delete=models.CASCADE)
     model = models.CharField(max_length=80, blank=True)
     effort = models.CharField(max_length=10, choices=Effort.choices, blank=True)
@@ -131,6 +186,9 @@ class Agent(models.Model):
 
     class Meta:
         ordering = ['name']
+        constraints = [
+            models.UniqueConstraint(fields=['project', 'name'], name='unique_project_agent'),
+            models.UniqueConstraint(fields=['name'], condition=Q(project=None), name='unique_shared_agent')]
 
     def __str__(self):
         return self.name
@@ -231,6 +289,11 @@ class Job(models.Model):
     detail = models.CharField(max_length=300, blank=True)
     requested_by = models.CharField(max_length=150)
     commit = models.CharField(max_length=64, blank=True)
+    # As the provider's program reports them. Empty when it did not, for example in a request that was stopped.
+    tokens_in = models.PositiveBigIntegerField(null=True, blank=True)
+    tokens_cached = models.PositiveBigIntegerField(null=True, blank=True)
+    tokens_out = models.PositiveBigIntegerField(null=True, blank=True)
+    used_model = models.CharField(max_length=80, blank=True)
     result = models.JSONField(null=True, blank=True)
     accepted = models.BooleanField(null=True)
     cancel_requested = models.BooleanField(default=False)
@@ -248,6 +311,19 @@ class Job(models.Model):
     @property
     def is_open(self):
         return self.state in self.OPEN
+
+    @property
+    def tokens(self):
+        """Read for the first time plus written. What came from the cache costs much less, so it is shown apart."""
+        return None if self.tokens_in is None else self.tokens_in + (self.tokens_out or 0)
+
+    @property
+    def waiting(self):
+        """Why it stays in the queue, when the owner's maximum is the reason."""
+        if self.state != self.State.QUEUED:
+            return ''
+        account = Account.objects.filter(runner=self.project.runner_id, name=self.account).first()
+        return account.waiting if account else ''
 
     @property
     def to_review(self):

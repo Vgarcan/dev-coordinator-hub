@@ -147,6 +147,10 @@
       const own = text.value.trim() && !ideas.includes(text.value.trim());
       text.value = own ? text.value.trimEnd() + '\n\n' + idea.dataset.idea : idea.dataset.idea;
       text.dispatchEvent(new Event('input', {bubbles: true}));
+      // Offer the agent made for this kind of work, unless the person already picked one.
+      const agents = idea.closest('form').querySelector('[name=agent]');
+      const suited = agents && !agents.dataset.picked && all('option', agents).find(item => item.dataset.role === idea.dataset.role);
+      if (suited) agents.value = suited.value;
       text.focus();
     }
     const copy = event.target.closest('[data-copy]');
@@ -171,6 +175,7 @@
   });
 
   document.addEventListener('change', event => {
+    if (event.target.name === 'agent') event.target.dataset.picked = '1';
     if (event.target.id === 'project-scope') event.target.form.requestSubmit();
   });
   document.addEventListener('input', event => {

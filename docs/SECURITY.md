@@ -53,7 +53,7 @@ Treat output artifacts as potentially sensitive. Do not paste full transcripts i
 
 Persist task ID, version, actor, permission checks, immutable approval reference, attempted transition, timestamps, job result and evidence location. Support suspension, cancellation and credential revocation. Protect audit records from casual model editing; define retention and backups before handling actual sensitive work.
 
-The usage reserve target (e.g. 80%) is an **operational preference**. If no official reliable signal exists, never claim a quota has been measured or enforce a false threshold; use local execution budgets instead.
+The usage reserve target (e.g. 80%) is an **operational preference**. If no official reliable signal exists, never claim a quota has been measured or enforce a false threshold; use local execution budgets instead. Claude reports its counters, so its accounts can have a [maximum](CONFIGURATION.md#usage-and-limits).
 
 ## Preimplementation security gates
 

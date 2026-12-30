@@ -67,6 +67,21 @@
 .rn-ideas { margin:0 0 4px; }
 .rn-ideas button { padding:9px 13px; min-height:40px; border:0; border-radius:30px; background:var(--dc-hover); color:var(--dc-muted); font-size:13px; font-weight:600; cursor:pointer; }
 .rn-ideas button:hover { box-shadow:inset 0 0 0 1px var(--dc-accent); }
+/* Plan usage and teams */
+.rn-meter { display:grid; grid-template-columns:62px minmax(0,1fr) 44px; align-items:center; gap:3px 10px; padding:6px 0; font-size:14px; }
+.rn-meter progress { width:100%; height:8px; appearance:none; border:0; border-radius:8px; overflow:hidden; background:var(--dc-hover); accent-color:var(--dc-blue); }
+.rn-meter progress::-webkit-progress-bar { background:var(--dc-hover); }
+.rn-meter progress::-webkit-progress-value { background:var(--dc-blue); border-radius:8px; }
+.rn-meter progress::-moz-progress-bar { background:var(--dc-blue); border-radius:8px; }
+.rn-full-meter progress::-webkit-progress-value { background:var(--dc-warn); }
+.rn-full-meter progress::-moz-progress-bar { background:var(--dc-warn); }
+.rn-meter strong { text-align:right; }
+.rn-meter small { grid-column:2 / -1; color:var(--dc-muted); font-size:12.5px; }
+.rn-group { margin:0; padding:12px 16px 4px; color:var(--dc-muted); font-size:13px; font-weight:600; }
+.rn-choices { display:grid; gap:4px; }
+.rn-choices .rn-check { align-items:flex-start; padding:7px 0; }
+.rn-choices .rn-check input { flex-shrink:0; margin-top:2px; }
+.rn-choices small { display:block; color:var(--dc-muted); font-size:13px; font-weight:400; }
 /* Explanations */
 .why { position:relative; display:inline-grid; place-items:center; width:20px; height:20px; margin:0 6px; padding:0; vertical-align:middle; border:1px solid var(--dc-muted); border-radius:50%; background:none; color:var(--dc-muted); font:600 12px/1 system-ui,sans-serif!important; letter-spacing:0; cursor:help; }
 .why::after { content:""; position:absolute; inset:-12px; }

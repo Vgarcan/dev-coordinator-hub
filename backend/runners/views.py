@@ -4,6 +4,7 @@ from uuid import UUID
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.db import IntegrityError, transaction
+from django.db.models import F, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -11,12 +12,19 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from .glossary import IDEAS
-from .models import Agent, Job, Project, Runner
-from .office import active_projects
+from .models import Account, Agent, Job, Project, Runner
+from .office import active_projects, week_total, with_usage
+from .roles import ROLES
+
+
+def team_of(project):
+    """The project's own agents first, then the ones that help on every project of its server."""
+    return Agent.objects.filter(Q(project=project) | Q(project=None), account__runner=project.runner_id).select_related(
+        'account').order_by(F('project').asc(nulls_last=True), 'name')
 
 
 def ready_agents(project):
-    return Agent.objects.filter(account__runner=project.runner_id, account__ready=True).select_related('account')
+    return team_of(project).filter(account__ready=True)
 
 
 def back(request, name, *args):
@@ -47,8 +55,13 @@ def project(request, pk):
         previous = item.jobs.filter(pk=UUID(request.GET.get('repeat', ''))).first()
     except ValueError:
         previous = None
+    team = with_usage(team_of(item), item.jobs)
+    taken = {agent.role for agent in team if agent.project_id}
     return render(request, 'runners/project.html', {
-        'project': item, 'jobs': jobs, 'agents': ready_agents(item), 'ideas': IDEAS,
+        'project': item, 'jobs': jobs, 'team': team, 'week': week_total(item.jobs), 'ideas': IDEAS,
+        'agents': [agent for agent in team if agent.account.ready],
+        'templates': [(key, role) for key, role in ROLES.items() if key not in taken], 'starting': not taken,
+        'accounts': Account.objects.filter(runner=item.runner_id).order_by('-ready', 'name'),
         'open_job': next((job for job in jobs if job.is_open), None),
         'prompt': previous.prompt if previous else '',
         'chosen_agent': previous.agent if previous else jobs[0].agent if jobs else '',

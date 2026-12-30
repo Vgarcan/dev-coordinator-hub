@@ -4,7 +4,7 @@ from django.core.paginator import Paginator
 from django.db.models import Count, Q
 from django.shortcuts import render
 
-from runners.models import Agent, Job
+from runners.models import Account, Agent, Job
 from runners.office import REVIEW, activity as recent, attention, next_step, scoped, selected, tiles
 
 from .catalogue import PROJECTS, planning_records, timeline_data
@@ -23,6 +23,7 @@ def home(request):
     project = selected(request)
     return render(request, 'dashboard/home.html', {
         'counts': tiles(project), 'attention': attention(project), 'events': recent(project, 5), 'next_step': next_step(),
+        'usage': Account.objects.filter(usage__isnull=False, ready=True, runner__token_sha256__isnull=False),
     })
 
 
@@ -42,7 +43,7 @@ def task_list(request):
     context = {
         'mode': 'board' if request.GET.get('mode') == 'board' else 'list', 'status': status, 'search': query, 'agent': agent,
         'filters': [('', 'All', counts['all']), *((key, label, counts[key]) for key, (label, _) in FILTERS.items())],
-        'agents': Agent.objects.values_list('name', flat=True), 'filtered': bool(status or query or agent or project),
+        'agents': Agent.objects.order_by('name').values_list('name', flat=True).distinct(), 'filtered': bool(status or query or agent or project),
         'opened': counts['open'],
     }
     if context['mode'] == 'board':

@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load office %}
 {% block title %}Cockpit · {{ site_name }}{% endblock %}
 {% block content %}
 <header class="dc-banner">
@@ -18,10 +19,13 @@
   {% endfor %}
 </nav>
 <div class="dc-dashboard-grid">
-  <section class="dc-panel" id="attention" data-live><header class="dc-panel-head"><h2>Needs attention <span class="dc-count">{{ attention|length }}</span></h2></header>
+  <div class="dc-stack"><section class="dc-panel" id="attention" data-live><header class="dc-panel-head"><h2>Needs attention <span class="dc-count">{{ attention|length }}</span></h2></header>
     {% for item in attention %}<a class="dc-event dc-act" href="{{ item.url }}"><span class="dc-record-copy"><strong>{{ item.title }}</strong><small>{{ item.text }}</small></span><span class="dc-tag dc-state-{{ item.state }}">{{ item.action }}</span></a>
     {% empty %}<p class="dc-empty-state">Nothing needs attention.</p>{% endfor %}
   </section>
+  {% if usage %}<section class="dc-panel" id="usage" data-live><header class="dc-panel-head"><h2>Plan usage{% why 'maximum' %}</h2><a href="{% url 'runners:settings' %}#accounts">Change limits →</a></header>
+    {% for account in usage %}<div class="rn-block"><span class="rn-copy"><strong>{{ account.name }}</strong><small>{{ account.get_provider_display }}{% if account.usage_at %} · checked {{ account.usage_at|ago }}{% endif %}</small></span><div>{% include 'runners/_usage.html' %}</div></div>{% endfor %}
+  </section>{% endif %}</div>
   <section class="dc-panel" id="recent" data-live {% if counts.opened %}data-open{% endif %}><header class="dc-panel-head"><h2>Recent activity</h2><a href="{% url 'dashboard:activity' %}{% if selected_project %}?project={{ selected_project.pk }}{% endif %}">View all →</a></header>
     {% for event in events %}{% include 'dashboard/_event.html' %}{% empty %}<p class="dc-empty-state">Nothing has happened yet.</p>{% endfor %}
   </section>

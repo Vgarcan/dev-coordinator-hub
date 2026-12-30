@@ -67,6 +67,7 @@ def fill(empty):
     from django.contrib.sessions.backends.db import SessionStore
     from django.utils import timezone
     from runners.models import Account, Agent, Change, Job, JobEvent, Project, Runner
+    from runners.roles import ROLES, model_for
     now = timezone.now()
     owner = User.objects.create_superuser('sample')
     session = SessionStore()
@@ -75,20 +76,28 @@ def fill(empty):
     session.save()
     if not empty:
         home = Runner.objects.create(
-            name='home', token_sha256='0' * 64, version='0.2.0', last_seen=now + timedelta(days=1), max_minutes=30,
+            name='home', token_sha256='0' * 64, version='0.3.0', last_seen=now + timedelta(days=1), max_minutes=30,
             timeout_minutes=15, checks=[{'name': 'git', 'problem': ''}],
             providers=[{'name': 'claude', 'version': '2.1', 'models': ['opus', 'sonnet', 'haiku'], 'sign_in': False},
                        {'name': 'codex', 'version': '0.180', 'models': ['gpt-6.3-astra', 'gpt-6-luna'], 'sign_in': True}])
-        Runner.objects.create(name='workshop', token_sha256='1' * 64, version='0.2.0', last_seen=now - timedelta(hours=5),
+        Runner.objects.create(name='workshop', token_sha256='1' * 64, version='0.3.0', last_seen=now - timedelta(hours=5),
                               providers=home.providers, checks=home.checks)
-        claude = Account.objects.create(runner=home, name='personal', provider='claude', ready=True, in_file=True, model='opus')
+        claude = Account.objects.create(runner=home, name='personal', provider='claude', ready=True, in_file=True, model='sonnet',
+                                        max_session=80, max_week=80, usage_at=now, usage=[
+                                            {'kind': 'session', 'used': 32, 'resets': int((now + timedelta(hours=2)).timestamp())},
+                                            {'kind': 'week', 'used': 61, 'resets': int((now + timedelta(days=3)).timestamp())}])
         chat = Account.objects.create(runner=home, name='chat', provider='codex', ready=True)
         second = Account.objects.create(runner=home, name='studio', provider='codex')
         for name, account, text in (('Ana', claude, 'Explain things in simple words.'), ('Bruno', chat, 'Look for real bugs.'),
-                                    ('Vera', claude, 'Look at keys, permissions and unvalidated input.'), ('Leo', second, '')):
+                                    ('Leo', second, '')):
             Agent.objects.create(name=name, account=account, instructions=text)
         shop, blog, tools = (Project.objects.create(runner=home, key='code/' + key, branch='main', commit='a1b2c3d' + '0' * 33, enabled=True)
                              for key in ('shop', 'cooking-blog', 'tools'))
+        for project, account, keys in ((shop, claude, ('explorer', 'planner', 'security')), (blog, claude, ('writer',))):
+            for key in keys:
+                role = ROLES[key]
+                Agent.objects.create(project=project, role=key, name=role.title, account=account, effort=role.effort,
+                                     model=model_for(role, account), instructions=role.instructions)
         Project.objects.create(runner=home, key='code/experiments-with-quite-a-long-name', branch='main', commit='c' * 40)
         Project.objects.create(runner=home, key='code/photos', branch='main', commit='d' * 40)
         Project.objects.filter(pk=blog.pk).update(card=CARD, card_commit=blog.commit, card_at=now)
@@ -101,10 +110,12 @@ def fill(empty):
         job(tools, 'Bruno', 'chat', 'failed', timedelta(hours=4), kind='ask', error='limit', detail='usage limit reached',
             prompt='Find likely bugs in the code.')
         job(blog, 'Ana', 'personal', 'cancelled', timedelta(days=3), kind='ask', prompt='What does the “scripts” folder do?')
-        job(shop, 'Ana', 'personal', 'done', timedelta(hours=2), kind='ask', result={'answer': ANSWER}, model='opus',
+        job(shop, 'Ana', 'personal', 'done', timedelta(hours=2), kind='ask', result={'answer': ANSWER}, model='sonnet',
+            tokens_in=11_800, tokens_cached=48_300, tokens_out=640, used_model='claude-sonnet-5-6',
             prompt='Where is it decided who can sign in?\nI want to add a new role.')
-        job(blog, 'Ana', 'personal', 'done', timedelta(minutes=50), kind='card', result=CARD, commit=blog.commit)
-        running = job(shop, 'Vera', 'personal', 'running', timedelta(minutes=1), kind='ask', model='opus',
+        job(blog, 'Ana', 'personal', 'done', timedelta(minutes=50), kind='card', result=CARD, commit=blog.commit,
+            tokens_in=26_500, tokens_cached=130_000, tokens_out=1_900, used_model='claude-sonnet-5-6')
+        running = job(shop, 'Security', 'personal', 'running', timedelta(minutes=1), kind='ask', model='opus', effort='high',
                       prompt='Review the security: exposed keys, permissions and unvalidated input.')
         for number, text in enumerate(('Copy ready (a1b2c3d)', 'Reads README.md', 'Reads shop/permissions.py')):
             JobEvent.objects.create(job=running, seq=number, text=text)

@@ -7,7 +7,7 @@ import hashlib
 import json
 import re
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as zones
 from functools import wraps
 
 from django.core.cache import cache
@@ -16,8 +16,8 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
-from .cards import clean_answer, clean_card
-from .models import CODE_LIFETIME, Account, Job, JobEvent, Project, Provider, Runner
+from .cards import brief, clean_answer, clean_card
+from .models import CODE_LIFETIME, WINDOWS, Account, Job, JobEvent, Project, Provider, Runner
 
 MAX_BODY = 512 * 1024
 MAX_PROJECTS = 500
@@ -128,6 +128,43 @@ def hello(runner, body):
     return JsonResponse({'runner': runner.name, 'accounts': office_accounts(runner)})
 
 
+def number(row, name, top):
+    value = row.get(name)
+    if type(value) is not int or not 0 <= value <= top:
+        raise BadRequest(f'Invalid {name}')
+    return value
+
+
+def read_usage(row):
+    """What an account's program said about its plan. Accounts that never say it have no such field."""
+    if 'usage' not in row:
+        return {'usage': None, 'usage_at': None}
+    data = row['usage']
+    if not isinstance(data, dict):
+        raise BadRequest('Invalid usage')
+    at = min(datetime.fromtimestamp(number(data, 'at', 2**33), zones.utc), timezone.now())
+    if data.get('windows') is None:
+        return {'usage': None, 'usage_at': at}
+    found = []
+    for item in rows(data, 'windows', len(WINDOWS)):
+        if text(item, 'kind', 10) not in WINDOWS or item['kind'] in [seen['kind'] for seen in found]:
+            raise BadRequest('Invalid kind')
+        found.append({'kind': item['kind'], 'used': number(item, 'used', 100),
+                      'resets': None if item.get('resets') is None else number(item, 'resets', 2**33)})
+    return {'usage': found or None, 'usage_at': at}
+
+
+def read_tokens(body):
+    """The tokens a run used, when its program said so."""
+    data = body.get('tokens')
+    if data is None:
+        return {}
+    if not isinstance(data, dict):
+        raise BadRequest('Invalid tokens')
+    return {'tokens_in': number(data, 'input', 10**12), 'tokens_cached': number(data, 'cached', 10**12),
+            'tokens_out': number(data, 'output', 10**12), 'used_model': text(data, 'model', 80, required=False)}
+
+
 def sync_accounts(runner, reported):
     known = {item.name: item for item in runner.accounts.all()}
     for name, values in reported.items():
@@ -147,7 +184,7 @@ def sync(runner, body):
     """Replace the runner's inventory. Projects it stops offering stay as history."""
     accounts = {text(row, 'name', 40): {
         'provider': text(row, 'provider', 20), 'ready': row.get('ready') is True,
-        'in_file': row.get('in_file') is not False,
+        'in_file': row.get('in_file') is not False, **read_usage(row),
     } for row in rows(body, 'accounts', 50)}
     if any(row['provider'] not in Provider.values for row in accounts.values()):
         raise BadRequest('Unknown provider')
@@ -234,7 +271,11 @@ def claim(runner, body):
         # Asking for work means nothing is running there any more. Never retry on its behalf.
         mine.filter(state=Job.State.RUNNING).update(
             state=Job.State.FAILED, error=Job.Error.INTERRUPTED, finished=now)
-        job = None if runner.paused else mine.filter(state=Job.State.QUEUED, project__enabled=True).select_related('project').order_by('created').first()
+        accounts = {item.name: item for item in runner.accounts.all()}
+        # Work for an account at its maximum stays in the queue. The rest goes ahead.
+        job = None if runner.paused else mine.filter(state=Job.State.QUEUED, project__enabled=True).exclude(
+            account__in=[name for name, item in accounts.items() if item.waiting],
+        ).select_related('project').order_by('created').first()
         if not job or not Job.objects.filter(pk=job.pk, state=Job.State.QUEUED).update(
                 state=Job.State.RUNNING, started=now):
             return JsonResponse(reply)
@@ -242,6 +283,9 @@ def claim(runner, body):
         'id': str(job.pk), 'project': job.project.key, 'account': job.account, 'kind': job.kind,
         'model': job.model, 'effort': job.effort, 'instructions': job.instructions, 'prompt': job.prompt,
         'language': runner.language, 'timeout_minutes': runner.timeout_minutes,
+        # A new summary is written from the code, not from the previous one.
+        'brief': brief(job.project.card) if job.kind == Job.Kind.ASK else '',
+        'max_used': accounts[job.account].max_used if job.account in accounts else {},
     }})
 
 
@@ -270,6 +314,16 @@ def events(runner, body, key):
 
 
 @runner_view
+def hold(runner, body, key):
+    """Put a job back in the queue. Its account reached the owner's maximum before it started."""
+    job = own_job(runner, key)
+    values = ({'state': Job.State.CANCELLED, 'finished': timezone.now()} if job.cancel_requested
+              else {'state': Job.State.QUEUED, 'started': None})
+    Job.objects.filter(pk=job.pk, state=Job.State.RUNNING, events=None).update(**values)
+    return JsonResponse({'ok': True})
+
+
+@runner_view
 def finish(runner, body, key):
     """Record the outcome once. Repeating the same outcome is harmless."""
     job = own_job(runner, key)
@@ -283,7 +337,7 @@ def finish(runner, body, key):
     result = clean(body.get('result')) if state == Job.State.DONE else None
     changed = Job.objects.filter(pk=job.pk, state=Job.State.RUNNING).update(
         state=state, error=error, detail=text(body, 'detail', 300, required=False), result=result, finished=timezone.now(),
-        commit=text(body, 'commit', 64, required=False))
+        commit=text(body, 'commit', 64, required=False), **read_tokens(body))
     if not changed and job.state != state:
         return JsonResponse({'error': 'Job already closed'}, status=409)
     return JsonResponse({'ok': True})

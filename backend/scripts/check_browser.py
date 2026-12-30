@@ -277,7 +277,7 @@ def check(page, url):
 
 
 SCREENS = ('/', '/tasks/', '/tasks/?mode=board', '/conversations/', '/activity/', '/stories/', '/timeline/', '/governance/', '/agent-api/',
-           '/runners/', '/runners/projects/3/', '/runners/agents/', '/runners/agents/1/', '/runners/settings/', '/repositories/')
+           '/runners/', '/runners/projects/3/', '/runners/agents/', '/runners/agents/1/', '/runners/projects/2/', '/runners/settings/', '/repositories/')
 
 
 def visitor(browser, address, session, errors, **options):
@@ -427,6 +427,55 @@ def check_office(browser, address, session):
     print('Office journey passed')
 
 
+def check_team(browser, address, session):
+    """Give a project its own agents, let a suggestion pick one, and hold the work at the owner's maximum."""
+    errors = []
+    page = visitor(browser, address, session, errors, viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
+    main = page.locator('#main-content')
+    page.goto(address + '/runners/projects/3/')
+    page.evaluate('window.sameDocument = true')
+    team, chosen = main.locator('#team'), main.locator('#agent option:checked')
+    expect(chosen).to_contain_text('Bruno')
+    team.get_by_label('Account').select_option(label='personal · Claude')
+    team.get_by_label('Planner').uncheck()
+    team.get_by_role('button', name='Add to the team').click()
+    expect(main.get_by_role('status')).to_contain_text('Explorer, Reviewer, Security')
+    expect(team.locator('.dc-act')).to_have_count(6)
+    expect(team.locator('.dc-act').filter(has_text='Security')).to_contain_text('opus · high effort')
+
+    # A suggestion brings its own agent, but never changes one the person picked.
+    main.get_by_role('button', name='Security', exact=True).click()
+    expect(chosen).to_contain_text('Security')
+    main.get_by_role('button', name='Explain it').click()
+    expect(chosen).to_contain_text('Explorer')
+    main.locator('#agent').select_option(label='Ana · Claude sonnet')
+    main.get_by_role('button', name='Find bugs').click()
+    expect(chosen).to_contain_text('Ana')
+
+    # Above the maximum the request is kept and says when it starts. Raising the maximum releases it.
+    def maximum(value):
+        page.locator('.dc-bottom-nav').get_by_text('Settings').click()
+        block = main.locator('#accounts .rn-block').filter(has=page.get_by_text('personal', exact=True))
+        block.get_by_label('Max 5 h (%)').fill(value)
+        block.get_by_role('button', name='Save').click()
+        expect(main.get_by_role('status')).to_contain_text(f'5 hours {value}%')
+    main.get_by_role('button', name='Send request').click()
+    expect(main.locator('#job')).to_contain_text('Starting in a few seconds')
+    request = page.url
+    maximum('30')
+    page.goto(request)
+    page.evaluate('window.sameDocument = true')
+    expect(main.locator('#job')).to_contain_text('has used 32% of the 5 hours and your maximum is 30%')
+    page.locator('.dc-bottom-nav').get_by_text('Cockpit').click()
+    expect(main.locator('#attention')).to_contain_text('Requests for personal are waiting')
+    expect(main.locator('#usage')).to_contain_text('Your maximum: 30%')
+    maximum('90')
+    page.goto(request)
+    expect(main.locator('#job')).to_contain_text('Starting in a few seconds')
+    assert not errors, errors
+    print('Team and limits passed')
+
+
 def check_plain(browser, address, session):
     """The same buttons work with JavaScript turned off."""
     page = visitor(browser, address, session, [], java_script_enabled=False, viewport={'width': 320, 'height': 720})
@@ -451,7 +500,7 @@ if __name__ == '__main__':
                 tab = browser.new_page(has_touch=True, is_mobile=True, device_scale_factor=2)
                 check(tab, url)
                 tab.close()
-        for name, journey in (('widths', check_widths), ('office', check_office), ('plain', check_plain)):
+        for name, journey in (('widths', check_widths), ('office', check_office), ('team', check_team), ('plain', check_plain)):
             if only in ('', name):
                 with office() as (address, session):
                     journey(browser, address, session)

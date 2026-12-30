@@ -5,8 +5,8 @@ import signal
 import threading
 import time
 
-from . import __version__, agent, checks, projects, providers, signin
-from .agent import AgentError, Cancelled
+from . import __version__, agent, checks, jail, projects, providers, signin
+from .agent import AgentError, Cancelled, NoUsage
 from .config import ConfigError, load
 from .office import Office, OfficeError
 
@@ -23,6 +23,7 @@ class Worker:
         self.stopping = False
         self.next_inventory = self.next_review = 0
         self.ready = {}
+        self.usage, self.unmetered = {}, set()
         self.providers, self.checks, self.web_accounts = [], [], []
         self.signing_in = {}
         self.use(config)
@@ -47,6 +48,32 @@ class Worker:
             self.next_review = 0
             say('Configuration updated.')
 
+    def measure(self, account):
+        """Read how much of the plan is used. It costs nothing."""
+        if account.name in self.unmetered:
+            return
+        try:
+            windows = providers.of(account).usage(self.config, account)
+        except NoUsage:
+            self.unmetered.add(account.name)
+            self.usage.pop(account.name, None)
+            return
+        except jail.JailError:
+            windows = None
+        self.usage[account.name] = {'windows': windows, 'at': int(time.time())}
+
+    def within_limits(self, job):
+        """Look again right before spending. Not knowing is not permission."""
+        account = next((item for item in self.config.accounts if item.name == job.account), None)
+        if not job.max_used or not account:
+            return True
+        self.measure(account)
+        windows = self.usage.get(account.name, {}).get('windows')
+        if windows is None:
+            return False
+        used = {window['kind']: window['used'] for window in windows}
+        return all(used.get(kind, 0) < top for kind, top in job.max_used.items())
+
     def sync(self):
         self.reload()
         review = time.monotonic() >= self.next_review
@@ -57,6 +84,9 @@ class Worker:
             self.providers = providers.describe(self.config)
             self.checks = [{'name': agent.plain(name, 120), 'problem': agent.plain(problem)}
                            for name, problem in checks.run(self.file)]
+            for item in self.config.accounts:
+                if self.ready[item.name]:
+                    self.measure(item)
             self.next_review = time.monotonic() + REVIEW_SECONDS
         found = projects.discover(self.config.folders)
         in_file = {item.name for item in self.file.accounts}
@@ -66,7 +96,9 @@ class Worker:
             'providers': self.providers,
             'checks': self.checks,
             'accounts': [{'name': item.name, 'provider': item.provider, 'in_file': item.name in in_file,
-                          'ready': self.ready[item.name]} for item in self.config.accounts],
+                          'ready': self.ready[item.name],
+                          **({'usage': self.usage[item.name]} if item.name in self.usage else {})}
+                         for item in self.config.accounts],
             'projects': [{'key': item.key, 'branch': item.branch[:200], 'commit': item.commit,
                           'dirty': item.dirty} for item in found.values()],
         })
@@ -93,7 +125,7 @@ class Worker:
         self.signing_in[name] = threading.Thread(target=work, daemon=True)
         self.signing_in[name].start()
 
-    def execute(self, job):
+    def execute(self, job, count):
         """Run one job. Office chose names, this host decides what they mean."""
         account = next((item for item in self.config.accounts if item.name == job.account), None)
         project = projects.discover(self.config.folders).get(job.project)
@@ -134,7 +166,7 @@ class Worker:
             with open(folder / 'agent.log', 'w+', encoding='utf-8', errors='replace') as log:
                 try:
                     result = agent.run(providers.of(account), self.config, account, job, work, files,
-                                       partial, log, beat)
+                                       partial, log, beat, count)
                     return result, project.commit
                 finally:
                     log.seek(0)
@@ -145,9 +177,15 @@ class Worker:
 
     def work(self, job):
         say(f'Job {job["id"]}: {job["project"]} with {job["account"]}')
-        report = {'state': 'done', 'error': '', 'detail': '', 'commit': '', 'result': None}
+        report = {'state': 'done', 'error': '', 'detail': '', 'commit': '', 'result': None, 'tokens': None}
         try:
-            report['result'], report['commit'] = self.execute(agent.read_job(self.config, job))
+            checked = agent.read_job(self.config, job)
+            if not self.within_limits(checked):
+                say(f'Job {job["id"]} waits: {job["account"]} reached the maximum set in Office')
+                self.next_inventory = 0  # The next round tells Office how much is used.
+                self.office.post(f'jobs/{job["id"]}/hold/', {})
+                return
+            report['result'], report['commit'] = self.execute(checked, lambda tokens: report.update(tokens=tokens))
         except Cancelled:
             report['state'] = 'cancelled'
         except AgentError as error:
@@ -155,6 +193,8 @@ class Worker:
             say(f'Failure ({error.code}): {error}')
             if error.code == 'login':
                 self.next_review = 0
+        if account := next((item for item in self.config.accounts if item.name == job['account']), None):
+            self.measure(account)
         self.deliver(job, report)
         self.next_inventory = 0
 
@@ -168,7 +208,7 @@ class Worker:
             except OfficeError as error:
                 say(str(error))
                 if error.status == 400 and report['state'] == 'done':
-                    report = {'state': 'failed', 'error': 'output', 'detail': '', 'commit': '', 'result': None}
+                    report = {**report, 'state': 'failed', 'error': 'output', 'commit': '', 'result': None}
                     continue
                 if error.status in (400, 401, 409) or self.stopping:
                     return

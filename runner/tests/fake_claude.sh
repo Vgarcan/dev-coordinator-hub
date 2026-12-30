@@ -5,6 +5,16 @@ if [ "$1" = auth ]; then
   if [ -e "$CLAUDE_CONFIG_DIR/session" ]; then echo '{"loggedIn": true}'; else echo '{"loggedIn": false}'; exit 1; fi
   exit 0
 fi
+if [ "$2" = /usage ]; then
+  # The file "used" holds the two percentages. Without it the plan says nothing.
+  if [ -n "$CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" ] || [ ! -e "$CLAUDE_CONFIG_DIR/used" ]; then limits=null; else
+    read -r five week < "$CLAUDE_CONFIG_DIR/used"
+    limits="{\"limits\":[{\"kind\":\"session\",\"percent\":$five,\"resets_at\":\"2099-01-01T03:00:00+00:00\"},{\"kind\":\"weekly_all\",\"percent\":$week,\"resets_at\":null},{\"kind\":\"weekly_scoped\",\"percent\":99}]}"
+  fi
+  echo "{\"type\":\"assistant\",\"message\":{\"content\":[]},\"usage_report\":{\"rate_limits\":$limits}}"
+  echo '{"type":"result","subtype":"success","num_turns":0}'
+  exit 0
+fi
 prompt=$(cat)
 mode=$(cat "$CLAUDE_CONFIG_DIR/session")
 case "$mode" in
@@ -21,6 +31,7 @@ done
 touch escaped 2>/dev/null && seen="$seen writable"
 [ -n "$LEAK" ] && seen="$seen environment"
 case "$prompt" in *README.md*) listed=si;; *) listed=no;; esac
+case "$prompt" in *"Notes from an earlier reading"*) listed="$listed notas";; esac
 echo '{"type":"system","subtype":"init"}'
 echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"/work/README.md"}}]}}'
-echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"structured_output\":{\"summary\":\"visible:$seen; lista:$listed; $(cat README.md)\",\"stack\":[\"sh\"],\"commands\":[{\"name\":\"probar\",\"command\":\"make test\",\"source\":\"README.md\"}],\"layout\":[],\"risks\":[],\"questions\":[],\"next_steps\":[\"Uno\"]}}"
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"modelUsage\":{\"claude-main\":{\"inputTokens\":100,\"cacheCreationInputTokens\":900,\"cacheReadInputTokens\":5000,\"outputTokens\":300},\"claude-helper\":{\"inputTokens\":10,\"outputTokens\":5}},\"structured_output\":{\"summary\":\"visible:$seen; lista:$listed; $(cat README.md)\",\"stack\":[\"sh\"],\"commands\":[{\"name\":\"probar\",\"command\":\"make test\",\"source\":\"README.md\"}],\"layout\":[],\"risks\":[],\"questions\":[],\"next_steps\":[\"Uno\"]}}"

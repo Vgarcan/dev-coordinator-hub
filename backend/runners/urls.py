@@ -7,6 +7,7 @@ app_name = 'runners'
 urlpatterns = [
     path('', views.index, name='index'),
     path('projects/<int:pk>/', views.project, name='project'),
+    path('projects/<int:pk>/team/', agent_views.add_team, name='team'),
     path('projects/<int:pk>/request/', views.request_job, name='request'),
     path('jobs/<uuid:key>/', views.job, name='job'),
     path('jobs/<uuid:key>/cancel/', views.cancel, name='cancel'),

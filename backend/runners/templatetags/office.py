@@ -39,6 +39,17 @@ def ago(moment):
 
 
 @register.filter
+def short(number):
+    """A count of tokens that fits anywhere: 950, 12k, 1.2M."""
+    number = int(number or 0)
+    if number < 1000:
+        return str(number)
+    if number < 999_500:
+        return f'{number / 1000:.1f}k' if number < 9950 else f'{number / 1000:.0f}k'
+    return f'{number / 1_000_000:.1f}M'
+
+
+@register.filter
 def plain(text):
     """The words of an answer without its Markdown signs, for a one-line preview."""
     return ' '.join(re.sub(r'^\s*(#{1,6}|[-*•]|```\w*)\s*|[*`]{1,3}', '', line) for line in str(text)[:600].splitlines()).strip()

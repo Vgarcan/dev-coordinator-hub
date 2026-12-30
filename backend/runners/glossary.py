@@ -15,6 +15,18 @@ TERMS = {
     'agent': ('Agent', 'A member of your team with a role: a name, an AI account and some instructions.',
               'Creating agents costs nothing. They only use your allowance while they work.',
               'You can always edit one. If you delete it you have to create it again, but its work is kept.'),
+    'team': ('Team', 'The agents of this project. Each one has a job and thinks only as much as that job needs.',
+             'Light agents answer everyday questions with few tokens. Strong ones are for work where a mistake is expensive.',
+             'Yes. Add, change or delete agents whenever you like. Other projects are not affected.'),
+    'role': ('Best at', 'The kind of work this agent is for. When you tap a suggestion such as "Security", its agent is chosen for you.',
+             'It does not change how the agent works. That is what the instructions are for.', 'Yes, at any time.'),
+    'tokens': ('Tokens', 'The unit AI usage is counted in. A token is about three quarters of a word, read or written.',
+               'Reused tokens are text the AI had already read moments before. They cost much less.',
+               'No. Smaller requests and lighter agents use fewer.'),
+    'maximum': ('Your maximum', 'How much of your plan the agents may use. Plans have two counters: one restarts every 5 hours and the other every week.',
+                'When a counter reaches your maximum, new requests wait and start by themselves when it restarts. '
+                'One that has already started is allowed to finish, so it can go slightly over. What you use outside this site counts too.',
+                'Yes. Raise it or leave it empty at any time.'),
     'instructions': ('Instructions', 'How you want it to work: what to look at, how to talk to you and what to avoid.',
                      'They apply to the next requests. Earlier ones do not change.', 'Yes, rewrite them whenever you like.'),
     'account': ('AI account', 'Your Claude or ChatGPT account. Agents think with it and use its allowance, not extra money on top of your plan.',
@@ -66,11 +78,11 @@ FIXES = {
     'agent': ('The AI program reported an error.', 'Repeat the request. If it happens again, read the message below.', '', ''),
 }
 
-# Starting points for people who do not want to write from scratch.
+# Starting points for people who do not want to write from scratch: the role that suits it, its button and its words.
 IDEAS = {
-    'explain': ('Explain it', 'Explain this project as if it were my first day: what it does, how it is organised and where to start reading.'),
-    'bugs': ('Find bugs', 'Find likely bugs in the code. For each one give the file, why it can fail and how you would check it. Sort them by severity.'),
-    'security': ('Security', 'Review the security: exposed keys, permissions, unvalidated input and risky dependencies. Say what you would fix first and why.'),
-    'next': ('What next?', 'Suggest the three most useful next steps for this project, from least to most work. Keep them small and easy to check.'),
-    'docs': ('Documentation', 'Say which important parts are not explained in the documentation and what each one should say.'),
+    'explain': ('explorer', 'Explain it', 'Explain this project as if it were my first day: what it does, how it is organised and where to start reading.'),
+    'bugs': ('reviewer', 'Find bugs', 'Find likely bugs in the code. For each one give the file, why it can fail and how you would check it. Sort them by severity.'),
+    'security': ('security', 'Security', 'Review the security: exposed keys, permissions, unvalidated input and risky dependencies. Say what you would fix first and why.'),
+    'next': ('planner', 'What next?', 'Suggest the three most useful next steps for this project, from least to most work. Keep them small and easy to check.'),
+    'docs': ('writer', 'Documentation', 'Say which important parts are not explained in the documentation and what each one should say.'),
 }

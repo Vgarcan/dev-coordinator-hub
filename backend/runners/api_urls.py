@@ -11,5 +11,6 @@ urlpatterns = [
     path('sign-in/', api.sign_in, name='sign-in'),
     path('claim/', api.claim, name='claim'),
     path('jobs/<uuid:key>/events/', api.events, name='events'),
+    path('jobs/<uuid:key>/hold/', api.hold, name='hold'),
     path('jobs/<uuid:key>/finish/', api.finish, name='finish'),
 ]

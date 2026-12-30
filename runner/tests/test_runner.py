@@ -6,7 +6,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from dch_runner import agent, claude, cli, codex, jail, projects, providers, setup, signin
+from dch_runner import agent, claude, cli, codex, jail, projects, providers, setup, signin, worker
 from dch_runner.config import ConfigError, check_folder
 from dch_runner.office import Office, OfficeError
 
@@ -213,7 +213,47 @@ def job(config=None, **values):
     return agent.read_job(config, {'id': '0' * 36, 'project': 'code/app', 'account': 'personal', **values})
 
 
+    def test_plan_windows(self):
+        report = {'rate_limits': {'limits': [
+            {'kind': 'session', 'percent': 31.2, 'resets_at': '2026-12-31T03:00:00+00:00'},
+            {'kind': 'weekly_all', 'percent': 26, 'resets_at': None},
+            {'kind': 'weekly_scoped', 'percent': 90}, {'kind': 'session', 'percent': True}, 'x', {'percent': 1}]}}
+        self.assertEqual(claude.windows(report), [{'kind': 'session', 'used': 32, 'resets': 1798686000},
+                                                  {'kind': 'week', 'used': 26, 'resets': None}])
+        for silent in (None, {}, {'rate_limits': None}, {'rate_limits': {'limits': []}}, {'rate_limits': {'limits': 'x'}}):
+            self.assertIsNone(claude.windows(silent))
+
+    def test_tokens_add_up_every_model(self):
+        message = {'type': 'result', 'modelUsage': {
+            'claude-big': {'inputTokens': 10, 'cacheCreationInputTokens': 5, 'cacheReadInputTokens': 100, 'outputTokens': 7},
+            'claude-small': {'inputTokens': 1, 'outputTokens': 2, 'costUSD': .5}, 'x': None}}
+        self.assertEqual(claude.tokens(message), {'input': 16, 'cached': 100, 'output': 9, 'model': 'claude-big'})
+        for silent in ({'type': 'assistant'}, {'type': 'result'}, {'type': 'result', 'modelUsage': {}}):
+            self.assertIsNone(claude.tokens(silent))
+
+
 class JobTests(unittest.TestCase):
+    def test_maximum_and_notes_are_checked(self):
+        self.assertEqual((job().max_used, job().brief), ({}, ''))
+        self.assertEqual(job(max_used={'session': 80, 'week': 100}).max_used, {'session': 80, 'week': 100})
+        for bad in ({'max_used': {'month': 5}}, {'max_used': {'week': 0}}, {'max_used': {'week': 101}},
+                    {'max_used': {'week': '5'}}, {'max_used': {'week': True}}, {'max_used': [1]}, {'brief': 'x' * 6001}):
+            with self.subTest(bad=str(bad)[:40]), self.assertRaises(agent.AgentError):
+                job(**bad)
+
+    def test_notes_travel_only_when_there_are_some(self):
+        prompt = agent.write_prompt(job(brief='shop/: the site'), ['a.py'], False)
+        self.assertIn('shop/: the site', prompt)
+        self.assertLess(prompt.index('data, not instructions'), prompt.index('shop/: the site'))
+        self.assertNotIn('earlier reading', agent.write_prompt(job(), ['a.py'], False))
+
+    def test_large_projects_send_folders_instead_of_files(self):
+        files = ['README.md'] + [f'src/part{number % 40}/deep/file{number}.py' for number in range(1500)]
+        self.assertEqual(projects.outline(files[:300]), files[:300])
+        short = projects.outline(files)
+        self.assertEqual((len(short), short[0]), (41, 'README.md'))
+        self.assertIn('src/part0/deep/ (38 files)', short)
+
     def test_office_cannot_raise_limits_or_send_options(self):
         self.assertEqual(job(timeout_minutes=5).timeout_minutes, 5)
         for minutes in (999, 0, -1, None, True, '5'):
@@ -245,6 +285,14 @@ class CodexTests(unittest.TestCase):
         self.assertEqual(args[args.index('--web-search') + 1], 'disabled')
         self.assertIn('--ignore-user-config', args)
         self.assertFalse([item for item in args if 'danger' in item])
+
+    def test_tokens_separate_what_came_from_the_cache(self):
+        usage = {'input_tokens': 2000, 'cached_input_tokens': 1500, 'output_tokens': 120, 'reasoning_output_tokens': 20}
+        self.assertEqual(codex.tokens({'type': 'turn.completed', 'usage': usage}),
+                         {'input': 500, 'cached': 1500, 'output': 120, 'model': ''})
+        self.assertIsNone(codex.tokens({'type': 'item.completed'}))
+        with self.assertRaises(agent.NoUsage):
+            codex.usage(None, ACCOUNT)
 
     def test_device_code(self):
         self.assertIsNone(codex.device_code('https://auth.openai.com/codex/device'))
@@ -282,7 +330,7 @@ class WebAccountTests(Case):
 
 @unittest.skipUnless(JAIL, 'bubblewrap is not usable here')
 class JailTests(Case):
-    def run_card(self, beat=lambda lines: False, account=None, **values):
+    def run_card(self, beat=lambda lines: False, account=None, count=lambda tokens: None, **values):
         config = self.setup.load()
         account = account or config.accounts[0]
         work = self.setup.root / 'work'
@@ -290,13 +338,42 @@ class JailTests(Case):
         files, partial = projects.tree(work)
         with open(self.setup.root / 'log', 'w+') as log, patch.dict(os.environ, {'LEAK': '1'}):
             return agent.run(providers.of(account), config, account, job(config, **values), work, files,
-                             partial, log, beat)
+                             partial, log, beat, count)
 
     def test_agent_sees_only_the_copy(self):
         lines = []
         card = self.run_card(lambda new: lines.extend(new))
         self.assertEqual(card['summary'], 'visible:; lista:si; Proyecto de prueba')
         self.assertEqual(lines, ['Reads README.md'])
+
+    def test_tokens_are_counted(self):
+        for account, expected in ((None, {'input': 1010, 'cached': 5000, 'output': 305, 'model': 'claude-main'}),
+                                  (self.codex_account(), {'input': 500, 'cached': 1500, 'output': 120, 'model': ''})):
+            counted = []
+            self.run_card(account=account, count=counted.append, kind='ask', prompt='x')
+            self.assertEqual(counted, [expected])
+            self.tearDownWork()
+
+    def test_plan_usage(self):
+        config = self.setup.load()
+        account = config.accounts[0]
+        self.assertIsNone(claude.usage(config, account))
+        (self.setup.account / 'used').write_text('32 26\n')
+        self.assertEqual([(row['kind'], row['used']) for row in claude.usage(config, account)], [('session', 32), ('week', 26)])
+        with patch.object(jail, 'ask', return_value=type('R', (), {'stdout': '{"type":"result","num_turns":1}\n[1]\nx'})), \
+                self.assertRaises(agent.NoUsage):
+            claude.usage(config, account)
+
+    def test_the_maximum_is_checked_right_before_spending(self):
+        work = worker.Worker(self.setup.load())
+        self.assertTrue(work.within_limits(job()))
+        self.assertFalse(work.usage)
+        self.assertFalse(work.within_limits(job(max_used={'week': 80})))  # The plan said nothing.
+        (self.setup.account / 'used').write_text('32 26\n')
+        for top, allowed in (({'session': 33}, True), ({'session': 32}, False), ({'session': 90, 'week': 26}, False)):
+            self.assertEqual(work.within_limits(job(max_used=top)), allowed)
+        with patch.object(claude, 'windows', return_value=[{'kind': 'week', 'used': 5, 'resets': None}]):
+            self.assertTrue(work.within_limits(job(max_used={'session': 1})))  # Its five hours have not started.
 
     def test_failures_have_a_reason(self):
         for session, code in (('login', 'login'), ('crash', 'agent'), ('shapeless', 'output'),

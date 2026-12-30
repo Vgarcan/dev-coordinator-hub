@@ -148,10 +148,37 @@ Add accounts in Settings. You can have several from the same provider. The ones 
 
 The official program stores the sessions on the server. Office never receives them.
 
-An agent is a name, an account, a model, an effort level and some instructions. For now it can only
-read: it answers requests and proposes project summaries. Each request keeps the values it was
-sent with. The runner never switches to another account when one reaches its limit. Check with your
-organisation before using a work account (D-008).
+An agent is a name, an account, a model, an effort level and some instructions. It belongs to one
+project or helps on all of them. For now it can only read: it answers requests and proposes project
+summaries. Each request keeps the values it was sent with. The runner never switches to another
+account when one reaches its limit. Check with your organisation before using a work account (D-008).
+
+Each project page has its team. **Add from a template** creates agents whose model and effort match
+their work, from a light Explorer to a strong Security reviewer. The templates are in
+`backend/runners/roles.py`. A template's model is only used when the account's program lists it.
+Tapping a suggestion such as "Security" picks the agent made for it.
+
+### Usage and limits
+
+Settings and the cockpit show how much of each plan is used, in its 5-hour and weekly counters. The
+runner asks the official program every 10 minutes and around each request. This calls no model.
+
+In Settings, under Provider accounts, you can set a maximum for each counter:
+
+- At the maximum, requests wait and start by themselves when the counter restarts. Other accounts
+  carry on.
+- The runner checks again right before it starts. If the program does not answer, the request waits.
+- A request that has already started is allowed to finish, so usage can go slightly over.
+- Usage outside Office counts too, because the counters belong to the whole account.
+
+Only Claude reports its counters. The Codex documentation does not say how to read them, so those
+accounts have no maximum. A plan that does not report them cannot have one either.
+
+Each request shows the tokens it read, reused and wrote, as the program reports them. A request that
+was stopped halfway may have no figures.
+
+Questions carry the summary you accepted for the project, up to 4,000 characters, so the agent does
+not start from nothing. Projects with more than 300 files send a list of folders instead of files.
 
 ### Sensitive changes
 

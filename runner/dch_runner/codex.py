@@ -10,7 +10,7 @@ import re
 import subprocess
 
 from . import jail
-from .agent import AgentError, failure, plain
+from .agent import AgentError, NoUsage, failure, plain
 
 SCHEMA = '/tmp/schema.json'
 SIGN_IN_FROM_OFFICE = True
@@ -32,6 +32,11 @@ def environment():
 
 def signed_in(config, account):
     return jail.ask(config, account.program, ['login', 'status'], account.home, environment()).returncode == 0
+
+
+def usage(config, account):
+    """Its documentation does not say how to read the five hours and the week without a session."""
+    raise NoUsage
 
 
 def login(account):
@@ -104,3 +109,13 @@ def outcome(message):
     if not isinstance(result, dict):
         raise AgentError('output', 'The answer is not a JSON object')
     return result
+
+
+def tokens(message):
+    """What the turn used. Its input count includes what came from the cache."""
+    row = message.get('usage') if message.get('type') == 'turn.completed' else None
+    if not isinstance(row, dict):
+        return None
+    read, cached, written = (row.get(name) if type(row.get(name)) is int else 0
+                             for name in ('input_tokens', 'cached_input_tokens', 'output_tokens'))
+    return {'input': max(0, read - cached), 'cached': cached, 'output': written, 'model': ''}

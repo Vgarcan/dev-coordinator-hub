@@ -171,8 +171,15 @@ def update_account(request, pk):
     if model and not MODEL.fullmatch(model):
         messages.error(request, 'That model name is not valid.')
         return back('accounts')
-    Account.objects.filter(pk=pk).update(model=model)
-    note(request, f'Account {account.name}: default model is {model or "the provider's"}.')
+    top = [request.POST.get(name, '').strip() for name in ('max_session', 'max_week')]
+    if any(value and not (value.isascii() and value.isdigit() and 1 <= int(value[:4]) <= 100) for value in top):
+        messages.error(request, 'Each maximum is a percentage from 1 to 100, or empty.')
+        return back('accounts')
+    session, week = (int(value) if value else None for value in top)
+    Account.objects.filter(pk=pk).update(model=model, max_session=session, max_week=week)
+    limits = [f'{words} {value}%' for words, value in (('5 hours', session), ('week', week)) if value]
+    note(request, f'Account {account.name}: default model is {model or "the provider's"}, '
+                  f'maximum: {", ".join(limits) or "none"}.')
     return back('accounts')
 
 

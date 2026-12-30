@@ -123,7 +123,87 @@ class ProtocolTests(Base):
         job = self.call('claim').json()['job']
         self.assertEqual({key: job[key] for key in job if key != 'id'}, {
             'project': 'code/app', 'account': 'personal', 'kind': 'ask', 'model': 'opus', 'effort': 'high',
-            'instructions': 'Eres Ana', 'prompt': '¿Qué es?', 'language': 'English', 'timeout_minutes': 7})
+            'instructions': 'Eres Ana', 'prompt': '¿Qué es?', 'language': 'English', 'timeout_minutes': 7,
+            'brief': '', 'max_used': {}})
+
+    def reading(self, *used, ago=0, resets=3600):
+        now = int(time.time())
+        windows = [{'kind': kind, 'used': value, 'resets': now + resets} for kind, value in zip(('session', 'week'), used)]
+        return {'version': '0.3.0', 'projects': [{'key': 'code/app', 'branch': '', 'commit': 'a' * 40}], 'accounts': [
+            {'name': 'personal', 'provider': 'claude', 'ready': True, 'usage': {'windows': windows or None, 'at': now - ago}},
+            {'name': 'chat', 'provider': 'codex', 'ready': True, 'in_file': False}]}
+
+    def test_accepted_summary_travels_with_questions_only(self):
+        Project.objects.update(card={**CARD, 'layout': [{'path': 'shop/', 'purpose': 'the site'}]})
+        job = self.job(kind='ask', prompt='x')
+        self.assertEqual(self.call('claim').json()['job']['brief'], 'Una web\nBuilt with: Django\nshop/: the site\n')
+        Job.objects.filter(pk=job.pk).delete()
+        self.job()
+        self.assertEqual(self.call('claim').json()['job']['brief'], '')
+
+    def test_work_waits_at_the_maximum_and_starts_when_it_renews(self):
+        Account.objects.filter(name='personal').update(max_session=80, max_week=50)
+        job = self.job(kind='ask', prompt='x')
+        for used, starts in (((80, 10), False), ((10, 51), False), ((79, 49), True)):
+            self.assertEqual(self.call('sync', self.reading(*used)).status_code, 200)
+            reply = self.call('claim').json()['job']
+            self.assertEqual(bool(reply), starts, used)
+        self.assertEqual(reply['max_used'], {'session': 80, 'week': 50})
+        self.assertEqual(self.call('hold', key=job.pk).status_code, 200)
+        job.refresh_from_db()
+        self.assertEqual((job.state, job.started), ('queued', None))
+        # An old reading no longer holds once its window has started again. A recent one still does.
+        self.call('sync', self.reading(95, 10, resets=-5))
+        self.assertIsNone(self.call('claim').json()['job'])
+        self.call('sync', self.reading(95, 10, ago=600, resets=-5))
+        self.assertTrue(self.call('claim').json()['job'])
+
+    def test_not_knowing_the_usage_holds_only_accounts_with_a_maximum(self):
+        self.job()
+        Account.objects.filter(name='personal').update(max_week=50)
+        self.call('sync', self.reading())
+        self.assertIsNone(self.call('claim').json()['job'])
+        self.call('sync', self.reading(ago=600))  # Time to let the server ask again.
+        self.assertTrue(self.call('claim').json()['job'])
+        self.call('hold', key=Job.objects.get().pk)
+        Account.objects.update(max_week=None)
+        self.call('sync', self.reading())
+        self.assertTrue(self.call('claim').json()['job'])
+
+    def test_a_waiting_account_does_not_stop_the_others(self):
+        Account.objects.filter(name='personal').update(max_session=1)
+        self.call('sync', self.reading(50, 10))
+        self.job()
+        other = self.job(project=Project.objects.create(runner=self.runner, key='code/two', enabled=True), account='chat')
+        self.assertEqual(self.call('claim').json()['job']['id'], str(other.pk))
+
+    def test_a_job_stopped_while_it_was_being_held_ends(self):
+        job = self.job(state='running', cancel_requested=True)
+        self.call('hold', key=job.pk)
+        job.refresh_from_db()
+        self.assertEqual(job.state, 'cancelled')
+        started = self.job(state='running')
+        JobEvent.objects.create(job=started, seq=0, text='Copy')
+        self.call('hold', key=started.pk)
+        started.refresh_from_db()
+        self.assertEqual(started.state, 'running')
+
+    def test_usage_and_tokens_are_checked(self):
+        good = self.reading(5, 5)
+        for bad in ('x', {}, {'at': -1}, {'at': 1, 'windows': 'x'}, {'at': 1, 'windows': [{'kind': 'month', 'used': 1}]},
+                    {'at': 1, 'windows': [{'kind': 'week', 'used': 101}]}, {'at': 1, 'windows': [{'kind': 'week', 'used': '1'}]},
+                    {'at': 1, 'windows': [{'kind': 'week', 'used': 1}] * 2}, {'at': 2**40}):
+            good['accounts'][0]['usage'] = bad
+            with self.subTest(bad=bad):
+                self.assertEqual(self.call('sync', good).status_code, 400)
+        job = self.job(kind='ask', prompt='x', state='running')
+        body = {'state': 'done', 'error': '', 'result': {'answer': 'sí'}}
+        for bad in ('x', {}, {'input': -1, 'cached': 0, 'output': 0, 'model': ''}, {'input': 1, 'cached': 0, 'output': True, 'model': ''}):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.call('finish', {**body, 'tokens': bad}, key=job.pk).status_code, 400)
+        self.call('finish', {**body, 'tokens': {'input': 900, 'cached': 5000, 'output': 100, 'model': 'claude-x'}}, key=job.pk)
+        job.refresh_from_db()
+        self.assertEqual((job.tokens, job.tokens_cached, job.used_model), (1000, 5000, 'claude-x'))
 
     def test_paused_server_and_disabled_project_get_no_work(self):
         self.job()
@@ -172,7 +252,7 @@ class ProtocolTests(Base):
         job = self.job(state='running')
         Runner.objects.create(name='otro', token_sha256=digest('z' * 43))
         self.assertIsNone(self.call('claim', token='z' * 43).json()['job'])
-        for name in ('events', 'finish'):
+        for name in ('events', 'hold', 'finish'):
             self.assertEqual(self.call(name, {'events': [], 'state': 'cancelled'}, 'z' * 43, key=job.pk).status_code, 400)
         job.refresh_from_db()
         self.assertEqual(job.state, 'running')
@@ -405,6 +485,74 @@ class ScreenTests(Base):
         self.assertEqual(Agent.objects.count(), 1)
         self.assertEqual(self.client.get('/agents/').url, '/runners/agents/')
 
+    def test_team_from_templates(self):
+        other = Project.objects.create(runner=self.runner, key='code/two', commit='a' * 40, enabled=True)
+        address = reverse('runners:team', args=[self.project.pk])
+        self.assertContains(self.client.get(self.page), 'Add from a template')
+        self.client.post(address, {'account': self.account.pk, 'role': ['explorer', 'security', 'nope']})
+        self.client.post(address, {'account': self.account.pk, 'role': ['explorer']})  # Twice adds nothing.
+        self.client.post(reverse('runners:team', args=[other.pk]), {'account': self.chat.pk, 'role': ['explorer']})
+        found = {(a.project, a.name): (a.model, a.effort, a.role) for a in Agent.objects.exclude(project=None)}
+        # This account's program only offers opus, and nobody knows a light model for the other provider.
+        self.assertEqual(found, {(self.project, 'Explorer'): ('', 'low', 'explorer'), (self.project, 'Security'): ('opus', 'high', 'security'),
+                                 (other, 'Explorer'): ('', 'low', 'explorer')})
+        for data in ({'account': self.account.pk}, {'role': ['planner']}, {'account': '9' * 5, 'role': ['planner']}):
+            self.client.post(address, data)
+        self.assertEqual(Agent.objects.count(), 4)
+        page = self.client.get(self.page)
+        self.assertEqual([agent.name for agent in page.context['team']], ['Explorer', 'Security', 'Ana'])
+        self.assertContains(page, 'They help on every project')
+
+    def test_an_agent_only_works_on_its_project(self):
+        other = Project.objects.create(runner=self.runner, key='code/two', commit='a' * 40, enabled=True)
+        Agent.objects.filter(pk=self.agent.pk).update(project=other)
+        self.client.post(reverse('runners:request', args=[self.project.pk]), {'kind': 'card', 'agent': self.agent.pk})
+        self.assertFalse(Job.objects.exists())
+        self.client.post(reverse('runners:request', args=[other.pk]), {'kind': 'card', 'agent': self.agent.pk})
+        self.assertEqual(Job.objects.get().project, other)
+
+    def test_agent_names_repeat_only_between_projects(self):
+        other = Project.objects.create(runner=self.runner, key='code/two', enabled=True)
+        new = reverse('runners:agent-new')
+        data = {'name': 'Eva', 'account': self.account.pk, 'project': self.project.pk}
+        for change, total in (({}, 2), ({}, 2), ({'project': other.pk}, 3), ({'project': ''}, 3), ({'name': 'Ana'}, 3)):
+            self.client.post(new, {**data, **change})
+            self.assertEqual(Agent.objects.count(), total, change)
+        elsewhere = Runner.objects.create(name='taller', token_sha256='2' * 64)
+        distant = Account.objects.create(runner=elsewhere, name='x', provider='claude')
+        self.assertContains(self.client.post(new, {**data, 'name': 'Luz', 'account': distant.pk}), 'on another server')
+
+    def test_maximum_and_usage_on_the_page(self):
+        address = reverse('runners:account', args=[self.account.pk])
+        settings = reverse('runners:settings')
+        self.assertNotContains(self.client.get(settings), 'name="max_week"')
+        now = timezone.now()
+        Account.objects.filter(pk=self.account.pk).update(usage_at=now, usage=[
+            {'kind': 'session', 'used': 82, 'resets': int(time.time()) + 3600}, {'kind': 'week', 'used': 26, 'resets': None}])
+        for bad in ('0', '101', '-5', 'x', '5.5'):
+            self.client.post(address, {'model': 'opus', 'max_session': bad})
+            self.account.refresh_from_db()
+            self.assertIsNone(self.account.max_session)
+        self.client.post(address, {'model': 'opus', 'max_session': '80', 'max_week': ''})
+        self.account.refresh_from_db()
+        self.assertEqual((self.account.max_used, self.account.model), ({'session': 80}, 'opus'))
+        self.assertEqual(Change.objects.first().text, 'Account personal: default model is opus, maximum: 5 hours 80%.')
+        words = 'personal has used 82% of the 5 hours and your maximum is 80%. It starts again at'
+        job = self.job()
+        for page in (settings, reverse('runners:job', args=[job.pk]), self.page, '/'):
+            self.assertContains(self.client.get(page), words)
+        self.assertContains(self.client.get('/'), 'Plan usage')
+
+    def test_tokens_of_the_week(self):
+        now = timezone.now()
+        for days, tokens in ((1, 12_000), (2, None), (9, 50_000)):
+            self.job(state='done', agent='Ana', started=now, finished=now - timezone.timedelta(days=days),
+                     tokens_in=tokens, tokens_cached=tokens, tokens_out=tokens and 400, result=CARD)
+        for page in (self.page, reverse('runners:agents')):
+            self.assertContains(self.client.get(page), '12k tokens in 2 requests (1 did not report tokens)')
+        self.assertContains(self.client.get(reverse('runners:job', args=[Job.objects.filter(tokens_in=None).get().pk])),
+                            'did not say how many tokens')
+
     def test_owner_decides_on_the_card(self):
         job = self.job(state='done', result=CARD, commit='b' * 40)
         page = self.client.get(reverse('runners:job', args=[job.pk]))
@@ -521,6 +669,24 @@ class EndToEndTests(LiveServerTestCase):
         self.assertEqual((job.state, job.error, job.detail), ('done', '', ''))
         self.assertEqual(job.result['answer'], 'esquema:si persona:si opciones: --model gpt-test')
         self.assertTrue((home / '.config/codex-profiles/chat/auth.json').exists())
+
+    def test_a_question_waits_at_the_maximum_and_then_reports_its_tokens(self):
+        self.round()
+        job = self.request_card()
+        Job.objects.filter(pk=job.pk).update(kind='ask', prompt='x')
+        Project.objects.update(card=CARD)
+        (self.install.account / 'used').write_text('50 20\n')
+        Account.objects.update(max_session=50)
+        self.round()  # The server looks again right before starting, although Office did not know yet.
+        job.refresh_from_db()
+        self.assertEqual((job.state, job.events.count()), ('queued', 0))
+        (self.install.account / 'used').write_text('49 20\n')
+        self.round()
+        job.refresh_from_db()
+        self.assertEqual((job.state, job.error, job.tokens, job.tokens_cached, job.used_model),
+                         ('failed', 'output', 1315, 5000, 'claude-main'))  # The stand-in only writes summaries.
+        self.round()
+        self.assertEqual([row['used'] for row in Account.objects.get(name='personal').usage], [49, 20])
 
     def test_folder_removed_after_the_request(self):
         self.round()

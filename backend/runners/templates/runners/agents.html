@@ -2,16 +2,13 @@
 {% load office %}
 {% block title %}Agents · {{ site_name }}{% endblock %}
 {% block content %}
-<header class="dc-page-head"><div><h1>Agents</h1><p>Each agent uses one of your accounts, with its own model and instructions.{% why 'agent' %}</p></div>
+<header class="dc-page-head"><div><h1>Agents</h1><p>Each project has its own team, and each agent its own model, effort and instructions.{% why 'agent' %}</p></div>
   {% if accounts %}<a class="dc-button dc-button-primary" href="{% url 'runners:agent-new' %}">Create agent</a>{% endif %}</header>
-<section class="dc-panel" aria-label="Agents" id="team" data-live>
-  {% for agent in agents %}
-  <a class="dc-event dc-act" href="{% url 'runners:agent' agent.pk %}">
-    <span class="dc-record-icon" aria-hidden="true">{{ agent.name|first|upper }}</span>
-    <span class="dc-record-copy"><strong>{{ agent.name }}</strong>
-      <small>{{ agent.account.get_provider_display }} · {{ agent.account.name }} account on {{ agent.account.runner.name }} · {{ agent.effective_model|default:"provider's model" }}{% if agent.effort %} · {{ agent.get_effort_display|lower }} effort{% endif %}</small>
-      {% if agent.instructions %}<small>{{ agent.instructions|truncatechars:120 }}</small>{% endif %}</span>
-    <span class="dc-tag dc-state-{% if agent.name in working %}review{% elif agent.account.ready %}ready{% else %}blocked{% endif %}">{% if agent.name in working %}Working{% elif agent.account.ready %}Ready{% else %}Account not connected{% endif %}</span></a>
-  {% empty %}<p class="dc-empty-state">{% if accounts %}Create the first one.{% else %}First connect an account in <a href="{% url 'runners:settings' %}#accounts">Settings</a>.{% endif %}</p>{% endfor %}
-</section>
+<div class="dc-stack" id="team" data-live>
+  {% if week.requests %}<p class="rn-help">Last 7 days: {% if week.tokens %}{{ week.tokens|short }} tokens in {% endif %}{{ week.requests }} request{{ week.requests|pluralize }}{% if week.silent %} ({{ week.silent }} did not report tokens){% endif %}.{% why 'tokens' %}</p>{% endif %}
+  {% regroup agents by project as teams %}
+  {% for team in teams %}<section class="dc-panel"><header class="dc-panel-head"><h2>{% if team.grouper %}{{ team.grouper.title }}{% else %}Every project{% endif %}</h2>{% if team.grouper %}<a href="{% url 'runners:project' team.grouper.pk %}">Open project →</a>{% endif %}</header>
+    {% for agent in team.list %}{% include 'runners/_agent.html' %}{% endfor %}</section>
+  {% empty %}<section class="dc-panel"><p class="dc-empty-state">{% if accounts %}Open a project to start its team from a template, or create an agent here.{% else %}First connect an account in <a href="{% url 'runners:settings' %}#accounts">Settings</a>.{% endif %}</p></section>{% endfor %}
+</div>
 {% endblock %}

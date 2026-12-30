@@ -1,14 +1,17 @@
 """Drive the official Claude Code program through its documented print mode."""
+from datetime import datetime
 import json
+import math
 import os
 import subprocess
 
 from . import jail
-from .agent import SCHEMAS, AgentError, failure, plain
+from .agent import SCHEMAS, AgentError, NoUsage, failure, plain
 
 SCHEMA = '/tmp/schema.json'
 # Aliases the program resolves to its latest model of each family.
 MODELS = ('opus', 'sonnet', 'haiku', 'fable')
+WINDOWS = {'session': 'session', 'weekly_all': 'week'}
 SIGN_IN_FROM_OFFICE = False  # Its terms do not let other applications relay the sign-in.
 
 
@@ -24,6 +27,48 @@ def signed_in(config, account):
         return json.loads(result.stdout).get('loggedIn') is True
     except (AttributeError, ValueError):
         return False
+
+
+def usage(config, account):
+    """Ask the program how much of the plan is used. It answers by itself, without calling a model."""
+    env = environment()
+    # This switch also blocks the question, so turn off only what it does not need.
+    del env['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC']
+    env.update(DISABLE_TELEMETRY='1', DISABLE_ERROR_REPORTING='1')
+    result = jail.ask(config, account.program, [
+        '-p', '/usage', '--output-format', 'stream-json', '--verbose', '--restricted', '--tools', '',
+        '--strict-mcp-config', '--permission-prompts', 'none', '--no-session-persistence', '--max-turns', '1'],
+        account.home, env)
+    found = None
+    for line in result.stdout.splitlines():
+        try:
+            message = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(message, dict):
+            continue
+        if message.get('type') == 'result' and message.get('num_turns'):
+            raise NoUsage  # A version that sends the words to a model would spend what it measures.
+        if message.get('usage_report'):
+            found = windows(message['usage_report'])
+    return found
+
+
+def windows(report):
+    """Keep the five hours and the week. None means the program did not say."""
+    limits = report.get('rate_limits') if isinstance(report, dict) else None
+    rows = limits.get('limits') if isinstance(limits, dict) else None
+    found = []
+    for row in rows if isinstance(rows, list) else ():
+        kind, used = (WINDOWS.get(row.get('kind')), row.get('percent')) if isinstance(row, dict) else (None, None)
+        if not kind or type(used) not in (int, float) or not 0 <= used < 1000:
+            continue
+        try:
+            resets = int(datetime.fromisoformat(row['resets_at']).timestamp())
+        except (KeyError, TypeError, ValueError):
+            resets = None
+        found.append({'kind': kind, 'used': min(100, math.ceil(used)), 'resets': resets})
+    return found or None
 
 
 def login(account):
@@ -76,3 +121,17 @@ def outcome(message):
     if not isinstance(message.get('structured_output'), dict):
         raise AgentError('output', 'No structured_output')
     return message['structured_output']
+
+
+def tokens(message):
+    """What the run used, added up over the models that took part. The main one gives its name."""
+    models = message.get('modelUsage') if message.get('type') == 'result' else None
+    rows = {name: row for name, row in models.items() if isinstance(row, dict)} if isinstance(models, dict) else {}
+    if not rows:
+        return None
+
+    def total(*names):
+        return sum(row[name] for row in rows.values() for name in names if type(row.get(name)) is int)
+    return {'input': total('inputTokens', 'cacheCreationInputTokens'), 'cached': total('cacheReadInputTokens'),
+            'output': total('outputTokens'),
+            'model': plain(max(rows, key=lambda name: rows[name].get('outputTokens') or 0), 80)}

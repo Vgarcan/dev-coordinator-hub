@@ -58,7 +58,7 @@ The future *private control repository* is a separate, access-controlled resourc
 - Agent CLIs will run without VS Code and without root, after authentication/terms-of-use feasibility is established.
 - No public API or open inbound port is required for the initial coordinator.
 - No autonomous merge, deployment, destructive operation, or open-ended agent debate.
-- The 80% subscription reserve is a **desired policy**, not an enforceable limit without official, reliable provider telemetry.
+- The 80% subscription reserve can be set as a maximum on Claude accounts, which report their usage. For Codex it is still a **desired policy**.
 
 ## Local preview
 

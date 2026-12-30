@@ -1,25 +1,35 @@
-"""Agents: a name, an account, a model and instructions. Every agent only reads for now."""
+"""Agents: a role with its account, model, effort and instructions. Every agent only reads for now."""
 from django import forms
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
+from django.db.models import F, Q
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_POST
 
-from .models import Account, Agent, Job
+from .models import Account, Agent, Job, Project
+from .office import active_projects, week_total, with_usage
+from .roles import ROLES, model_for
 from .settings_views import MODEL, model_choices, note
+
+
+def name_taken(name, project, but=None):
+    """Names repeat between projects, but not where both agents could be chosen."""
+    others = Agent.objects.filter(name=name).exclude(pk=but)
+    return (others.filter(Q(project=project) | Q(project=None)) if project else others).exists()
 
 
 class AgentForm(forms.ModelForm):
     class Meta:
         model = Agent
-        fields = ['name', 'account', 'model', 'effort', 'instructions']
-        labels = {'name': 'Name', 'account': 'Account', 'model': 'Model', 'effort': 'Effort',
+        fields = ['name', 'project', 'role', 'account', 'model', 'effort', 'instructions']
+        labels = {'name': 'Name', 'project': 'Works on', 'role': 'Best at', 'account': 'Account', 'model': 'Model', 'effort': 'Effort',
                   'instructions': 'Instructions'}
         widgets = {'instructions': forms.Textarea(attrs={
             'rows': 6, 'placeholder': 'Example: you review security. Look for keys, permissions and unvalidated input.'}),
             'model': forms.TextInput(attrs={'list': 'models', 'autocomplete': 'off',
                                             'placeholder': 'The account\'s'})}
-        error_messages = {'name': {'unique': 'An agent with that name already exists.', 'required': 'Give it a name.'},
+        error_messages = {'name': {'required': 'Give it a name.'},
                           'account': {'required': 'Choose an account.'}}
 
     def __init__(self, *args, **kwargs):
@@ -27,6 +37,11 @@ class AgentForm(forms.ModelForm):
         self.fields['account'].queryset = Account.objects.select_related('runner')
         self.fields['effort'].choices = [('', 'The provider\'s'), *self.fields['effort'].choices[1:]]
         self.fields['account'].empty_label = 'Choose an account'
+        # Keep the agent's own project in the list, also when it is disabled.
+        self.fields['project'].queryset = Project.objects.filter(
+            Q(pk__in=active_projects()) | Q(pk=self.instance.project_id)).select_related('runner')
+        self.fields['project'].empty_label = 'Every project'
+        self.fields['role'].choices = [('', 'Anything'), *self.fields['role'].choices[1:]]
 
     def clean_name(self):
         name = ' '.join(self.cleaned_data['name'].split())
@@ -40,19 +55,55 @@ class AgentForm(forms.ModelForm):
             raise forms.ValidationError('That model name is not valid.')
         return model
 
+    def clean(self):
+        data = super().clean()
+        project, account, name = data.get('project'), data.get('account'), data.get('name')
+        if project and account and account.runner_id != project.runner_id:
+            self.add_error('account', f'That account is on another server. {project.title} is on {project.runner}.')
+        if name and 'project' in data and name_taken(name, project, self.instance.pk):
+            self.add_error('name', 'An agent with that name already exists there.')
+        return data
+
 
 @staff_member_required
 def index(request):
+    agents = with_usage(Agent.objects.select_related('account__runner', 'project').order_by(
+        F('project__key').asc(nulls_last=True), 'name'), Job.objects.all())
     return render(request, 'runners/agents.html', {
-        'agents': Agent.objects.select_related('account__runner'), 'accounts': Account.objects.exists(),
-        'working': set(Job.objects.filter(state=Job.State.RUNNING).values_list('agent', flat=True)),
-    })
+        'agents': agents, 'week': week_total(Job.objects.all()), 'accounts': Account.objects.exists()})
+
+
+@staff_member_required
+@require_POST
+def add_team(request, pk):
+    """Create the chosen templates in one project, each with the model its work needs."""
+    project = get_object_or_404(Project.objects.select_related('runner'), pk=pk)
+    number = request.POST.get('account', '')
+    account = Account.objects.filter(runner=project.runner_id, pk=number).first() if number.isascii() and number.isdigit() else None
+    chosen = [key for key in ROLES if key in request.POST.getlist('role')]
+    if not account or not chosen:
+        messages.error(request, 'Choose an account and at least one agent.')
+        return redirect('runners:project', pk=pk)
+    added = []
+    for key in chosen:
+        role = ROLES[key]
+        if project.agents.filter(role=key).exists() or name_taken(role.title, project):
+            continue
+        Agent.objects.create(project=project, role=key, name=role.title, account=account, effort=role.effort,
+                             model=model_for(role, account), instructions=role.instructions)
+        added.append(role.title)
+    if added:
+        note(request, f'Added to the team of {project.title}: {", ".join(added)}.')
+    else:
+        messages.error(request, 'Those agents are already there.')
+    return redirect(reverse('runners:project', args=[pk]) + '#team')
 
 
 @staff_member_required
 def edit(request, pk=None):
     agent = get_object_or_404(Agent, pk=pk) if pk else None
-    form = AgentForm(request.POST or None, instance=agent, label_suffix='')
+    form = AgentForm(request.POST or None, instance=agent, label_suffix='',
+                     initial={} if agent else {'project': request.GET.get('project', '')[:10]})
     if request.method == 'POST' and form.is_valid():
         saved = form.save()
         note(request, f'Agent {saved.name} {"updated" if pk else "created"}.')
