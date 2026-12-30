@@ -456,7 +456,7 @@ def check_team(browser, address, session):
     def maximum(value):
         page.locator('.dc-bottom-nav').get_by_text('Settings').click()
         block = main.locator('#accounts .rn-block').filter(has=page.get_by_text('personal', exact=True))
-        block.get_by_label('Max 5 h (%)').fill(value)
+        block.get_by_label('Max 5 h %').fill(value)
         block.get_by_role('button', name='Save').click()
         expect(main.get_by_role('status')).to_contain_text(f'5 hours {value}%')
     main.get_by_role('button', name='Send request').click()
