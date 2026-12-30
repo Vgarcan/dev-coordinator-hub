@@ -1,4 +1,5 @@
 import json
+import secrets
 import time
 from unittest.mock import patch
 
@@ -7,13 +8,15 @@ from cryptography.fernet import Fernet
 from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
 
+PASSWORD = secrets.token_urlsafe(16)
+
 
 @override_settings(MFA_ENCRYPTION_KEY=Fernet.generate_key().decode(),
                    TURNSTILE_SITE_KEY='sample', TURNSTILE_SECRET_KEY='sample')
 class AccessTests(TestCase):
     def setUp(self):
-        self.user = User.objects.create_superuser('owner', password='test-password')
-        self.credentials = {'login': 'owner', 'password': 'test-password',
+        self.user = User.objects.create_superuser('owner', password=PASSWORD)
+        self.credentials = {'login': 'owner', 'password': PASSWORD,
                             'cf-turnstile-response': 'sample'}
 
     def test_closed(self):
@@ -82,7 +85,7 @@ class AccessTests(TestCase):
 
         def answer(message):
             if 'password' in message.lower():
-                return 'test-password'
+                return PASSWORD
             secret = output.getvalue().splitlines()[-1]
             return str(hotp_value(secret, int(time.time()) // 30)).zfill(6)
 

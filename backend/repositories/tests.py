@@ -31,10 +31,10 @@ class RepositoryListTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.staff = get_user_model().objects.create_user(
-            username='staff', password='test-password', is_staff=True,
+            username='staff', is_staff=True,
         )
         cls.member = get_user_model().objects.create_user(
-            username='member', password='test-password',
+            username='member',
         )
         cls.url = reverse('repositories:list')
 
