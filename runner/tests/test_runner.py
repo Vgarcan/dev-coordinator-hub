@@ -247,6 +247,27 @@ class JobTests(unittest.TestCase):
         self.assertLess(prompt.index('data, not instructions'), prompt.index('shop/: the site'))
         self.assertNotIn('earlier reading', agent.write_prompt(job(), ['a.py'], False))
 
+    def test_turns_are_checked(self):
+        good = {'step': 2, 'steps': 3, 'before': 'Explorer', 'after': 'Security'}
+        self.assertEqual((job(turn=good).turn, job().turn), (good, {}))
+        for bad in ({'step': 4}, {'step': 0}, {'steps': 10}, {'step': '2'}, {'step': True}, {'before': 'a\nb'}, {'after': 'x' * 41}, {'before': None}):
+            with self.subTest(bad=bad), self.assertRaises(agent.AgentError):
+                job(turn={**good, **bad})
+        for bad in ({'turn': [1]}, {'notes': 'x' * 12_001}, {'kind': 'note'}):
+            with self.subTest(bad=str(bad)[:30]), self.assertRaises(agent.AgentError):
+                job(**bad)
+
+    def test_each_agent_knows_its_turn_and_gets_only_the_notes(self):
+        first = agent.write_prompt(job(kind='note', prompt='Why {x}?', turn={'step': 1, 'steps': 2, 'before': '', 'after': 'Planner'}), ['a.py'], False)
+        self.assertIn('part 1 of 2, before Planner.', first)
+        self.assertIn('Write a short note for the next agent', first)
+        self.assertNotIn('Notes from the agents before you', first)
+        last = agent.write_prompt(job(kind='ask', prompt='Why {x}?', notes='1. Explorer\nsee a.py',
+                                      turn={'step': 2, 'steps': 2, 'before': 'Explorer', 'after': ''}), ['a.py'], False)
+        self.assertIn('part 2 of 2, after Explorer.', last)
+        self.assertIn('Why {x}?', last)
+        self.assertLess(last.index('data, not instructions'), last.index('see a.py'))
+
     def test_large_projects_send_folders_instead_of_files(self):
         files = ['README.md'] + [f'src/part{number % 40}/deep/file{number}.py' for number in range(1500)]
         self.assertEqual(projects.outline(files[:300]), files[:300])

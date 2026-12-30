@@ -5,9 +5,11 @@ from uuid import uuid4
 from django.core.cache import cache
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
-from django.db.models import Q
+from django.db.models import Count, F, Q, Sum
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.formats import date_format
+from django.utils.functional import cached_property
 
 from .glossary import FIXES
 from .roles import CHOICES as ROLES
@@ -15,6 +17,7 @@ from .roles import CHOICES as ROLES
 ONLINE = timedelta(seconds=90)
 CODE_LIFETIME = timedelta(minutes=15)  # A provider's device code stops working after this.
 OLDEST_RUNNER = (0, 2)
+RELAYS_SINCE = (0, 4)
 FRESH = timedelta(minutes=5)  # How long to trust a reading of the plan that says no, or says nothing.
 PERCENT = [MinValueValidator(1), MaxValueValidator(100)]
 WINDOWS = {'session': '5 hours', 'week': 'Week'}
@@ -60,11 +63,18 @@ class Runner(models.Model):
         return bool(self.token_sha256 and self.last_seen
                     and timezone.now() - self.last_seen < ONLINE)
 
+    def at_least(self, wanted):
+        parts = self.version.split('.')[:2]
+        return all(part.isdigit() for part in parts) and tuple(map(int, parts)) >= wanted
+
     @property
     def outdated(self):
-        parts = self.version.split('.')
-        return bool(self.version) and not (
-            all(part.isdigit() for part in parts[:2]) and tuple(map(int, parts[:2])) >= OLDEST_RUNNER)
+        return bool(self.version) and not self.at_least(OLDEST_RUNNER)
+
+    @property
+    def relays(self):
+        """Whether its program knows how to share a request between agents."""
+        return self.at_least(RELAYS_SINCE)
 
     @property
     def minutes(self):
@@ -248,10 +258,66 @@ class Project(models.Model):
         return bool(self.available and self.enabled and self.commit and not self.runner.outdated)
 
 
+class Relay(models.Model):
+    """One request that several agents work on in turns. ``steps`` keeps what the owner approved."""
+
+    class Hold(models.TextChoices):
+        REVIEW = 'review', 'You asked to read each note first.'
+        BUDGET = 'budget', 'It reached the most tokens you allowed.'
+        UNKNOWN = 'unknown', 'An agent did not say how many tokens it used, so the maximum cannot be checked.'
+
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    project = models.ForeignKey(Project, related_name='relays', on_delete=models.CASCADE)
+    prompt = models.TextField()
+    steps = models.JSONField()
+    max_tokens = models.PositiveIntegerField()
+    review = models.BooleanField(default=False)
+    hold = models.CharField(max_length=10, choices=Hold.choices, blank=True)
+    ended = models.BooleanField(default=False)  # The owner decided not to go on.
+    requested_by = models.CharField(max_length=150)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created']
+
+    @cached_property
+    def last(self):
+        return self.jobs.order_by('-created').first()
+
+    @property
+    def state(self):
+        if self.last.is_open:
+            return 'running'
+        if self.last.state == Job.State.DONE and self.last.step == len(self.steps):
+            return 'done'
+        return 'waiting' if self.hold and not self.ended else 'stopped'
+
+    @property
+    def used(self):
+        """Tokens of every step, repeated ones too, and how many steps did not report them."""
+        total = self.jobs.order_by().filter(started__isnull=False, finished__isnull=False).aggregate(
+            tokens=Sum(F('tokens_in') + F('tokens_out'), default=0), silent=Count('pk', filter=Q(tokens_in=None)))
+        return total['tokens'], total['silent']
+
+    @property
+    def next_step(self):
+        """The one that would work now: the following agent, or the same one if it did not finish."""
+        return min(self.last.step + (self.last.state == Job.State.DONE), len(self.steps))
+
+    @property
+    def next_agent(self):
+        return self.steps[self.next_step - 1]['agent']
+
+    @property
+    def names(self):
+        return ' → '.join(plan['agent'] for plan in self.steps)
+
+
 class Job(models.Model):
     class Kind(models.TextChoices):
         CARD = 'card', 'Summary'
         ASK = 'ask', 'Request'
+        NOTE = 'note', 'Note'
 
     class State(models.TextChoices):
         QUEUED = 'queued', 'Queued'
@@ -277,6 +343,8 @@ class Job(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
     project = models.ForeignKey(Project, related_name='jobs', on_delete=models.CASCADE)
     kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.CARD)
+    relay = models.ForeignKey(Relay, null=True, blank=True, related_name='jobs', on_delete=models.CASCADE)
+    step = models.PositiveSmallIntegerField(null=True, blank=True)
     # Copied when the job is created, so later edits do not rewrite history.
     agent = models.CharField(max_length=40, blank=True)
     account = models.CharField(max_length=40)
@@ -335,16 +403,31 @@ class Job(models.Model):
         return self.prompt.strip().splitlines()[0] if self.prompt.strip() else f'Summary of {self.project.title}'
 
     @property
+    def url(self):
+        """The page to open from a list. A step is read together with the rest of its relay."""
+        return reverse('runners:relay', args=[self.relay_id]) if self.relay_id else reverse('runners:job', args=[self.pk])
+
+    @property
+    def place(self):
+        return f'Step {self.step} of {len(self.relay.steps)}' if self.relay_id else ''
+
+    @property
+    def pause(self):
+        """Why its relay waits for the owner after this note."""
+        held = self.kind == self.Kind.NOTE and self.state == self.State.DONE and self.relay.hold
+        return self.relay.get_hold_display() if held and self.relay.last.pk == self.pk else ''
+
+    @property
     def status(self):
         """The state in the owner's words."""
-        return 'To review' if self.to_review else {
+        return 'To review' if self.to_review else 'Waiting for you' if self.pause else {
             self.State.QUEUED: 'Queued', self.State.RUNNING: 'Working', self.State.DONE: 'Done',
             self.State.FAILED: 'Failed', self.State.CANCELLED: 'Stopped'}[self.state]
 
     @property
     def tag(self):
         """The style of its label in the workspace."""
-        return 'waiting_approval' if self.to_review else {
+        return 'waiting_approval' if self.to_review or self.pause else {
             self.State.RUNNING: 'review', self.State.DONE: 'done', self.State.FAILED: 'failed'}.get(self.state, 'draft')
 
     @property

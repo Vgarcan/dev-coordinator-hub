@@ -35,6 +35,7 @@ The project selector scopes Timeline to one project. Each bar spans the inclusiv
 | Cockpit | Requests in progress, what only the owner can solve, how much of each plan is used and the latest activity. A new installation shows the next setup step instead |
 | Work items, Board | Every request, with filters, search, the answer in place and buttons to stop, repeat or decide |
 | Projects | Enabled projects. Each one has the request form, its work, its team and its summary |
+| Agents in turns | One page per shared request: who takes part, each note, the tokens used, the answer and the buttons to continue or end. Lists show it as a single entry |
 | Threads | What was asked and what was answered |
 | Agents, Settings | See [configuration](CONFIGURATION.md) |
 | User stories, Sprints, Timeline | Empty for now. The site cannot create planning records yet |
@@ -94,7 +95,7 @@ python backend/scripts/verify.py --full
 python backend/scripts/check_browser.py
 ```
 
-The Workspace checks workflow runs these commands on pull requests and main. Browser checks use loopback servers for the Pages project prefix and for Dev Office with invented data, with third-party CSS blocked. The demo half covers navigation, dialogs, theme, previews, guide, history and search. The Dev Office half covers every width from 320 px, filters, saving, stopping, drafts, live updates, a lost connection, an expired session and the site without JavaScript. `DCH_ONLY` runs one part. These checks cover Chrome emulation. Physical-device, assistive-technology and other browser validation remain separate.
+The Workspace checks workflow runs these commands on pull requests and main. Browser checks use loopback servers for the Pages project prefix and for Dev Office with invented data, with third-party CSS blocked. The demo half covers navigation, dialogs, theme, previews, guide, history and search. The Dev Office half covers every width from 320 px, filters, saving, stopping, drafts, live updates, a lost connection, agents in turns, an expired session and the site without JavaScript. `DCH_ONLY` runs one part. These checks cover Chrome emulation. Physical-device, assistive-technology and other browser validation remain separate.
 
 
 ## Timeline and screenshot evidence

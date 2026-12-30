@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+{% load office %}
+{% block title %}{{ job.title|truncatechars:60 }} · {{ site_name }}{% endblock %}
+{% block crumb %} / <a href="{% url 'dashboard:tasks' %}">Work items</a> / <a href="{% url 'runners:project' project.pk %}">{{ project.title }}</a>{% endblock %}
+{% block content %}
+<span data-clear-draft="{{ project.pk }}" hidden></span>
+<header class="dc-page-head"><div><h1>Request on {{ project.title }}</h1><p>{{ relay.names }} · {{ relay.created|ago }}</p></div></header>
+<div class="dc-stack" id="relay" data-live {% if job.is_open %}data-open{% endif %} aria-live="polite">
+  <section class="dc-panel"><header class="dc-panel-head"><h2>Request</h2></header><div class="dc-panel-inner rn-answer">{{ relay.prompt|linebreaks }}</div></section>
+  {% if relay.state == 'done' %}<section class="dc-panel"><header class="dc-panel-head"><h2>Answer</h2><button type="button" class="dc-button" data-copy="answer" hidden>Copy</button></header><div class="dc-panel-inner rn-answer" id="answer">{{ job.result.answer|rich }}</div></section>
+  {% elif relay.state == 'waiting' %}<section class="dc-panel" id="decide"><header class="dc-panel-head"><h2>Waiting for you</h2></header><div class="dc-panel-inner dc-stack"><p>{{ relay.get_hold_display }} Read the last note and decide whether {{ relay.next_agent }} goes on.</p>
+    <div class="dc-filter-actions"><form method="post" action="{% url 'runners:relay-continue' relay.pk %}">{% csrf_token %}<button class="dc-button dc-button-primary">Continue with {{ relay.next_agent }}</button></form>
+      <form method="post" action="{% url 'runners:relay-end' relay.pk %}">{% csrf_token %}<button class="dc-button" data-title="End here?" data-confirm="The next agents will not work on this and there will be no final answer. The notes are kept.">End here</button></form></div></div></section>
+  {% elif relay.state == 'stopped' %}<section class="dc-panel" id="stopped"><header class="dc-panel-head"><h2>{% if relay.ended %}You ended it here{% elif job.fix %}{{ job.agent }} could not finish{% else %}Stopped{% endif %}</h2></header><div class="dc-panel-inner dc-stack">
+    <p>{% if job.fix %}<strong>{{ job.fix.0 }}</strong> {{ job.fix.1 }} {% endif %}{% if relay.ended %}The notes below are kept.{% else %}The finished notes are kept, so {{ relay.next_agent }} can go on from them.{% endif %}</p>
+    {% if job.detail %}<p class="rn-help">Message from the program: {{ job.detail }}</p>{% endif %}
+    {% if not relay.ended %}<div class="dc-filter-actions"><form method="post" action="{% url 'runners:relay-continue' relay.pk %}">{% csrf_token %}<button class="dc-button dc-button-primary">{% if job.state == 'done' %}Continue with{% else %}Try again with{% endif %} {{ relay.next_agent }}</button></form>
+      {% if fix_url %}<a class="dc-button" href="{{ fix_url }}">{{ job.fix.3 }}</a>{% endif %}
+      <form method="post" action="{% url 'runners:relay-end' relay.pk %}">{% csrf_token %}<button class="dc-button">End here</button></form></div>{% endif %}</div></section>{% endif %}
+  <section class="dc-panel" id="turns"><header class="dc-panel-head"><h2>Agents in turns{% why 'relay' %}</h2>{% if job.is_open %}{% include 'runners/_stop.html' %}{% endif %}</header>
+    <ol class="rn-turns">{% for step in steps %}<li {% if step.job.is_open %}aria-current="step"{% endif %}>
+      <div class="rn-turn"><span class="rn-copy"><strong>{{ step.number }}. {{ step.plan.agent }}</strong><small>{% if step.plan.model %}{{ step.plan.model }}{% else %}{{ step.plan.account }} account{% endif %}{% if step.plan.effort %} · {{ step.plan.effort }} effort{% endif %}{% if step.job.took %} · {{ step.job.took }}{% endif %}{% if step.job.tokens is not None %} · {{ step.job.tokens|short }} tokens{% endif %}</small></span>
+        <span class="dc-tag dc-state-{% if step.job.kind == 'note' and step.job.state == 'done' %}done{% else %}{{ step.job.tag|default:'draft' }}{% endif %}">{% if not step.job %}Next{% elif step.job.kind == 'note' and step.job.state == 'done' %}Note ready{% else %}{{ step.job.status }}{% endif %}</span></div>
+      {% if step.job.is_open %}<p class="rn-help">{% if step.job.state == 'queued' %}{% if step.job.waiting %}{{ step.job.waiting }} <a href="{% url 'runners:settings' %}#accounts">Change the maximum</a>.{% elif project.runner.paused %}{{ project.runner.name }} is paused. It will start when you remove the pause.{% elif not project.runner.online %}{{ project.runner.name }} is not responding. It will start when it is back.{% else %}Starting in a few seconds. You can close this page.{% endif %}{% else %}{% for event in events %}{% if forloop.last %}{{ event.text }}{% endif %}{% endfor %}{% endif %}</p>{% endif %}
+      {% if step.job.kind == 'note' and step.job.result %}<details class="rn-note" id="note-{{ step.number }}" {% if relay.state == 'waiting' and step.job.pk == job.pk %}open{% endif %}><summary>Note for the next agent</summary>{% include 'runners/_note.html' with note=step.job.result %}</details>{% endif %}
+      {% if step.job and not step.job.is_open %}<a class="rn-help" href="{% url 'runners:job' step.job.pk %}">What it did, step by step</a>{% endif %}
+    </li>{% endfor %}</ol>
+    <p class="dc-panel-inner rn-help" id="used">{{ used|short }} of {{ relay.max_tokens|short }} tokens used{% if silent %} ({{ silent }} attempt{{ silent|pluralize }} did not report tokens){% endif %}.{% why 'tokens' %}</p></section>
+  {% if not job.is_open and project.usable %}<div class="dc-filter-actions"><a class="dc-button {% if relay.state == 'done' or relay.ended %}dc-button-primary{% endif %}" href="{% url 'runners:project' project.pk %}">New request</a><a class="dc-button" href="{% url 'runners:project' project.pk %}?repeat={{ job.pk }}">Repeat this one</a></div>{% endif %}
+</div>
+{% endblock %}

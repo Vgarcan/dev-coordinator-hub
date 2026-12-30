@@ -180,6 +180,22 @@ was stopped halfway may have no figures.
 Questions carry the summary you accepted for the project, up to 4,000 characters, so the agent does
 not start from nothing. Projects with more than 300 files send a list of folders instead of files.
 
+### Agents in turns
+
+"Use several agents in turns", in the request form, sends one request to two, three or four agents.
+You choose who takes part, in what order, and the most tokens they may use together.
+
+- Every agent but the last leaves a note: what it found, the files that matter and what is missing.
+  The next one receives the notes, not the conversation. The last one writes the answer.
+- Office stops before the next agent when the maximum is reached, when an agent did not report its
+  tokens, or after every note if you ask to read them. You then continue or end it.
+- The maximum is checked between agents. The one at work can go over it before it finishes.
+- If an agent fails or you stop it, the finished notes are kept and you can try that step again.
+- Changing an agent does not change a request that has already been sent.
+- The project does no other work while an agent is at work. While Office waits for you, it can.
+
+It needs runner 0.4.0 or later. Update the site first and then the runner.
+
 ### Sensitive changes
 
 Adding servers or accounts, signing in and enabling projects ask for the phone code again, which

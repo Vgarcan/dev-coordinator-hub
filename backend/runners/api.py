@@ -16,8 +16,9 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
-from .cards import brief, clean_answer, clean_card
+from .cards import brief, clean_answer, clean_card, clean_note
 from .models import CODE_LIFETIME, WINDOWS, Account, Job, JobEvent, Project, Provider, Runner
+from .relays import advance, notes_for, turn
 
 MAX_BODY = 512 * 1024
 MAX_PROJECTS = 500
@@ -275,7 +276,7 @@ def claim(runner, body):
         # Work for an account at its maximum stays in the queue. The rest goes ahead.
         job = None if runner.paused else mine.filter(state=Job.State.QUEUED, project__enabled=True).exclude(
             account__in=[name for name, item in accounts.items() if item.waiting],
-        ).select_related('project').order_by('created').first()
+        ).select_related('project', 'relay').order_by('created').first()
         if not job or not Job.objects.filter(pk=job.pk, state=Job.State.QUEUED).update(
                 state=Job.State.RUNNING, started=now):
             return JsonResponse(reply)
@@ -284,7 +285,8 @@ def claim(runner, body):
         'model': job.model, 'effort': job.effort, 'instructions': job.instructions, 'prompt': job.prompt,
         'language': runner.language, 'timeout_minutes': runner.timeout_minutes,
         # A new summary is written from the code, not from the previous one.
-        'brief': brief(job.project.card) if job.kind == Job.Kind.ASK else '',
+        'brief': '' if job.kind == Job.Kind.CARD else brief(job.project.card),
+        'notes': notes_for(job), 'turn': turn(job),
         'max_used': accounts[job.account].max_used if job.account in accounts else {},
     }})
 
@@ -333,11 +335,15 @@ def finish(runner, body, key):
     error = text(body, 'error', 12, required=False)
     if error not in ('', *Job.Error.values) or (state == Job.State.FAILED) != bool(error):
         raise BadRequest('Invalid error')
-    clean = clean_answer if job.kind == Job.Kind.ASK else clean_card
+    clean = {Job.Kind.ASK: clean_answer, Job.Kind.NOTE: clean_note, Job.Kind.CARD: clean_card}[job.kind]
     result = clean(body.get('result')) if state == Job.State.DONE else None
-    changed = Job.objects.filter(pk=job.pk, state=Job.State.RUNNING).update(
-        state=state, error=error, detail=text(body, 'detail', 300, required=False), result=result, finished=timezone.now(),
-        commit=text(body, 'commit', 64, required=False), **read_tokens(body))
+    values = {'state': state, 'error': error, 'detail': text(body, 'detail', 300, required=False), 'result': result,
+              'finished': timezone.now(), 'commit': text(body, 'commit', 64, required=False), **read_tokens(body)}
+    with transaction.atomic():
+        changed = Job.objects.filter(pk=job.pk, state=Job.State.RUNNING).update(**values)
+        if changed and job.relay_id:
+            job.refresh_from_db()
+            advance(job)
     if not changed and job.state != state:
         return JsonResponse({'error': 'Job already closed'}, status=409)
     return JsonResponse({'ok': True})

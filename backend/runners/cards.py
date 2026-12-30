@@ -44,6 +44,19 @@ def clean_answer(data):
     return {'answer': _text(data.get('answer'), ANSWER)}
 
 
+def clean_note(data):
+    """A note for the next agent. Short on purpose, and an empty line in a list is not worth losing it."""
+    if not isinstance(data, dict):
+        raise ValueError('Expected an object')
+
+    def lines(name, items, limit):
+        value = data.get(name)
+        if not isinstance(value, list):
+            raise ValueError('Expected a list')
+        return [_text(item, limit) for item in value if not isinstance(item, str) or item.replace('\x00', '').strip()][:items]
+    return {'summary': _text(data.get('summary'), 1400), 'files': lines('files', 12, 120), 'open': lines('open', 6, 200)}
+
+
 def clean_card(data):
     """Keep only known fields with plain text. Raise ValueError otherwise."""
     if not isinstance(data, dict):

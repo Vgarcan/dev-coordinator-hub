@@ -32,6 +32,17 @@ touch escaped 2>/dev/null && seen="$seen writable"
 [ -n "$LEAK" ] && seen="$seen environment"
 case "$prompt" in *README.md*) listed=si;; *) listed=no;; esac
 case "$prompt" in *"Notes from an earlier reading"*) listed="$listed notas";; esac
+if grep -q '"open"' /tmp/schema.json; then
+  # A note for the next agent. It says whether it could read the earlier ones.
+  case "$prompt" in *"NOTE ONE"*) had=yes;; *) had=no;; esac
+  echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"modelUsage\":{\"claude-main\":{\"inputTokens\":1000,\"outputTokens\":100}},\"structured_output\":{\"summary\":\"NOTE ONE earlier:$had\",\"files\":[\"README.md:1\",\"\"],\"open\":[]}}"
+  exit 0
+fi
+if grep -q '"answer"' /tmp/schema.json && [ -e "$CLAUDE_CONFIG_DIR/answers" ]; then
+  case "$prompt" in *"NOTE ONE"*) had=yes;; *) had=no;; esac
+  echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"modelUsage\":{\"claude-main\":{\"inputTokens\":500,\"outputTokens\":50}},\"structured_output\":{\"answer\":\"final earlier:$had\"}}"
+  exit 0
+fi
 echo '{"type":"system","subtype":"init"}'
 echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"/work/README.md"}}]}}'
 echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"modelUsage\":{\"claude-main\":{\"inputTokens\":100,\"cacheCreationInputTokens\":900,\"cacheReadInputTokens\":5000,\"outputTokens\":300},\"claude-helper\":{\"inputTokens\":10,\"outputTokens\":5}},\"structured_output\":{\"summary\":\"visible:$seen; lista:$listed; $(cat README.md)\",\"stack\":[\"sh\"],\"commands\":[{\"name\":\"probar\",\"command\":\"make test\",\"source\":\"README.md\"}],\"layout\":[],\"risks\":[],\"questions\":[],\"next_steps\":[\"Uno\"]}}"

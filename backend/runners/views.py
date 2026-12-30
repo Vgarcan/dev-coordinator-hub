@@ -1,4 +1,5 @@
 """Projects and jobs. These screens only queue work: nothing here runs a command."""
+from itertools import zip_longest
 from uuid import UUID
 
 from django.contrib import messages
@@ -11,10 +12,11 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
+from . import relays
 from .glossary import IDEAS
-from .models import Account, Agent, Job, Project, Runner
-from .office import active_projects, week_total, with_usage
-from .roles import ROLES
+from .models import Account, Agent, Job, Project, Relay, Runner
+from .office import active_projects, requests, waiting_relays, week_total, with_usage
+from .roles import RECIPES, ROLES
 
 
 def team_of(project):
@@ -50,16 +52,25 @@ def index(request):
 @staff_member_required
 def project(request, pk):
     item = get_object_or_404(Project.objects.select_related('runner'), pk=pk)
-    jobs = list(item.jobs.select_related('project')[:10])
+    jobs = list(requests(item)[:10])
     try:
-        previous = item.jobs.filter(pk=UUID(request.GET.get('repeat', ''))).first()
+        previous = item.jobs.select_related('relay').filter(pk=UUID(request.GET.get('repeat', ''))).first()
     except ValueError:
         previous = None
     team = with_usage(team_of(item), item.jobs)
     taken = {agent.role for agent in team if agent.project_id}
+    agents = [agent for agent in team if agent.account.ready]
+    recipes = [(name, order) for name, order in RECIPES if {agent.role for agent in agents}.issuperset(order)]
+    again = previous.relay if previous else None
+    # The order to start from: the one being repeated, or the first usual one this team can do.
+    order = ([next((agent.pk for agent in agents if agent.name == plan['agent']), None) for plan in again.steps] if again else
+             [next(agent.pk for agent in agents if agent.role == role) for role in recipes[0][1]] if recipes else [])
     return render(request, 'runners/project.html', {
         'project': item, 'jobs': jobs, 'team': team, 'week': week_total(item.jobs), 'ideas': IDEAS,
-        'agents': [agent for agent in team if agent.account.ready],
+        'agents': agents, 'recipes': recipes, 'again': again, 'usual': relays.usual(item), 'budgets': relays.BUDGETS,
+        'budget': again.max_tokens if again else relays.BUDGETS[1],
+        'steps': list(zip_longest(range(1, relays.MAX_STEPS + 1), order)),
+        'waiting_relay': waiting_relays(item).first(),
         'templates': [(key, role) for key, role in ROLES.items() if key not in taken], 'starting': not taken,
         'accounts': Account.objects.filter(runner=item.runner_id).order_by('-ready', 'name'),
         'open_job': next((job for job in jobs if job.is_open), None),
@@ -77,7 +88,9 @@ def request_job(request, pk):
     agent = ready_agents(item).filter(pk=number).first() if number.isascii() and number.isdigit() else None
     prompt = request.POST.get('prompt', '').replace('\x00', '').strip()
     kind = request.POST.get('kind')
-    if kind not in Job.Kind.values or not agent or not item.usable:
+    if kind == 'relay':
+        return request_relay(request, item, prompt)
+    if kind not in (Job.Kind.CARD, Job.Kind.ASK) or not agent or not item.usable:
         messages.error(request, 'That project or that agent is not available right now.')
     elif kind == Job.Kind.ASK and not 0 < len(prompt) <= 8000:
         messages.error(request, 'Write the request (8000 characters at most).')
@@ -94,13 +107,75 @@ def request_job(request, pk):
     return redirect('runners:project', pk=pk)
 
 
+def request_relay(request, item, prompt):
+    """Start several agents in turns, in the order the owner chose."""
+    ready = {str(agent.pk): agent for agent in ready_agents(item)}
+    chosen = [request.POST.get(f'step{number}', '') for number in range(1, relays.MAX_STEPS + 1)]
+    chosen = [value for value in chosen if value]
+    top = request.POST.get('max_tokens', '')
+    problem = ('That project is not available right now.' if not item.usable else
+               'The program on this server is too old for agents in turns. Update it first.' if not item.runner.relays else
+               'Choose at least two agents.' if len(chosen) < 2 else
+               'One of those agents is not available right now.' if any(value not in ready for value in chosen) else
+               'Write the request (8000 characters at most).' if not 0 < len(prompt) <= 8000 else
+               'Choose one of the maximums.' if top not in map(str, relays.BUDGETS) else '')
+    if not problem:
+        try:
+            created = relays.create(item, [ready[value] for value in chosen], prompt, request.user.get_username(),
+                                    int(top), request.POST.get('review') == 'on')
+            return redirect('runners:relay', key=created.pk)
+        except IntegrityError:
+            problem = 'This project already has work in progress.'
+    messages.error(request, problem)
+    return redirect('runners:project', pk=item.pk)
+
+
+def fix_url(job):
+    """Where a failure is solved, when it is on this site."""
+    page, _, anchor = (job.fix[2] if job.fix else '').partition('#')
+    return reverse('runners:' + page) + (anchor and '#' + anchor) if page else ''
+
+
+@staff_member_required
+def relay(request, key):
+    """The whole request in one page: who does what, each note, the tokens and the answer."""
+    item = get_object_or_404(Relay.objects.select_related('project__runner'), pk=key)
+    latest = {job.step: job for job in item.jobs.select_related('project').order_by('created')}
+    steps = [{'number': number, 'plan': plan, 'job': latest.get(number)} for number, plan in enumerate(item.steps, 1)]
+    used, silent = item.used
+    return render(request, 'runners/relay.html', {
+        'relay': item, 'project': item.project, 'steps': steps, 'job': item.last, 'used': used, 'silent': silent,
+        'fix_url': fix_url(item.last), 'events': item.last.events.all() if item.last.is_open else [],
+    })
+
+
+@staff_member_required
+@require_POST
+def continue_relay(request, key):
+    get_object_or_404(Relay, pk=key)
+    try:
+        problem = relays.resume(key)
+    except IntegrityError:
+        problem = 'This project already has work in progress. Continue when it ends.'
+    if problem:
+        messages.error(request, problem)
+    return redirect('runners:relay', key=key)
+
+
+@staff_member_required
+@require_POST
+def end_relay(request, key):
+    get_object_or_404(Relay, pk=key)
+    Relay.objects.filter(pk=key).exclude(jobs__state__in=Job.OPEN).update(ended=True, hold='')
+    return redirect('runners:relay', key=key)
+
+
 @staff_member_required
 def job(request, key):
     item = get_object_or_404(Job.objects.select_related('project__runner'), pk=key)
-    page, _, anchor = (item.fix[2] if item.fix else '').partition('#')
     return render(request, 'runners/job.html', {
         'job': item, 'project': item.project, 'events': item.events.all(),
-        'fix_url': reverse('runners:' + page) + (anchor and '#' + anchor) if page else '',
+        'fix_url': fix_url(item),
     })
 
 

@@ -153,6 +153,14 @@
       if (suited) agents.value = suited.value;
       text.focus();
     }
+    // A usual order of work: put the agent made for each part in its place.
+    const recipe = event.target.closest('[data-recipe]');
+    if (recipe) {
+      const order = recipe.dataset.recipe.split(',');
+      all('select[name^=step]', recipe.closest('form')).forEach((turn, index) => {
+        turn.value = all('option', turn).find(item => order[index] && item.dataset.role === order[index])?.value || '';
+      });
+    }
     const copy = event.target.closest('[data-copy]');
     if (copy) navigator.clipboard.writeText(document.getElementById(copy.dataset.copy).innerText.trim())
       .then(() => { copy.textContent = 'Copied'; }, () => { copy.textContent = 'Could not copy'; });
@@ -189,7 +197,7 @@
     const copy = node.cloneNode(true);
     all('[data-glyph]', copy).forEach(icon => icon.replaceChildren());
     all('details', copy).forEach(item => { item.open = false; });
-    all('[data-copy], [data-idea]', copy).forEach(button => { button.hidden = true; });
+    all('[data-copy], [data-idea], [data-recipe]', copy).forEach(button => { button.hidden = true; });
     all('[name=csrfmiddlewaretoken]', copy).forEach(token => token.setAttribute('value', ''));
     return copy.outerHTML;
   }
@@ -227,7 +235,7 @@
 
   /* After any change in the page: icons, drafts and the buttons that need this file. */
   function settle() {
-    all('[data-copy][hidden], [data-idea][hidden]', main).forEach(button => { button.hidden = false; });
+    all('[data-copy][hidden], [data-idea][hidden], [data-recipe][hidden]', main).forEach(button => { button.hidden = false; });
     all('[data-clear-draft]', main).forEach(mark => store.set('draft:' + mark.dataset.clearDraft, ''));
     all('[data-draft]', main).forEach(field => { if (!field.value) field.value = store.get('draft:' + field.dataset.draft); });
     document.dispatchEvent(new Event('dc:render'));

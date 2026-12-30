@@ -5,7 +5,7 @@ from django.db.models import Count, Q
 from django.shortcuts import render
 
 from runners.models import Account, Agent, Job
-from runners.office import REVIEW, activity as recent, attention, next_step, scoped, selected, tiles
+from runners.office import REVIEW, activity as recent, attention, next_step, requests, scoped, selected, tiles
 
 from .catalogue import PROJECTS, planning_records, timeline_data
 
@@ -32,7 +32,7 @@ def task_list(request):
     """The same jobs as a feed or as a board, with the filters in the address."""
     project, status = selected(request), request.GET.get('status', '')
     query, agent = request.GET.get('q', '').strip()[:100], request.GET.get('agent', '')[:40]
-    everything = scoped(project).prefetch_related('events')
+    everything = requests(project).prefetch_related('events')
     if agent:
         everything = everything.filter(agent=agent)
     if query:

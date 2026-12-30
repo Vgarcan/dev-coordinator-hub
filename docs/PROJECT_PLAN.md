@@ -20,8 +20,8 @@ This table is the reference for what works today. Older documents describe the f
 | 0 — Feasibility | Claude Code runs headless on the owner's server. Codex support is written and tested with a stand-in, not yet with a real account. Use of a company account is undecided (D-008) |
 | 1 — Read-only proof | **Done**, through Office instead of GitHub: requests go from the phone to the server and answers come back. Agents read a copy of the last commit inside a sandbox |
 | 2 — Controlled MVP | **Not started.** No agent can change a project. Approval of changes is still to be designed |
-| 3 — Pilot | Started: requests record their tokens, and Claude accounts have usage limits (D-025). No comparison with manual work yet |
-| 4 — Product evolution | Office is in daily use for projects, agents, limits and answers. User stories, sprints and timeline cannot hold real records yet |
+| 3 — Pilot | Started: requests record their tokens, Claude accounts have usage limits (D-025) and several agents can take turns on a request (D-026). No comparison with manual work yet |
+| 4 — Product evolution | Office is in use for projects, agents, limits and answers. User stories, sprints and timeline cannot hold real records yet |
 
 ## Phases and exit gates
 
@@ -38,8 +38,8 @@ The existing static UI is a **demo**, not the read-only proof or a connected web
 
 ## Next
 
-1. Relays: agents of a project's team work in turns and pass each other a short note (D-024).
-2. Compare the tokens and the quality of real requests, with and without the project summary.
+1. Compare the tokens and the quality of real requests: one agent against several in turns.
+2. Make user stories hold real records, so that a request can belong to one.
 3. Prove Codex with a real account.
 4. Design how the owner approves a change before any agent may write (Phase 2, D-012 and D-016).
 

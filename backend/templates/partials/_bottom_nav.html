@@ -1,7 +1,7 @@
 {% with here=request.resolver_match.view_name %}{% with scope=selected_project.pk %}
 <nav class="dc-bottom-nav" aria-label="Quick navigation">
   <a class="dc-nav-link" href="{% url 'dashboard:home' %}{% if scope %}?project={{ scope }}{% endif %}" {% if here == 'dashboard:home' %}aria-current="page"{% endif %}><i data-glyph="grid"></i>Cockpit</a>
-  <a class="dc-nav-link" href="{% url 'dashboard:tasks' %}{% if scope %}?project={{ scope }}{% endif %}" {% if here == 'dashboard:tasks' or here == 'runners:job' %}aria-current="page"{% endif %}><i data-glyph="list"></i>Work</a>
+  <a class="dc-nav-link" href="{% url 'dashboard:tasks' %}{% if scope %}?project={{ scope }}{% endif %}" {% if here == 'dashboard:tasks' or here == 'runners:job' or here == 'runners:relay' %}aria-current="page"{% endif %}><i data-glyph="list"></i>Work</a>
   <a class="dc-nav-link" href="{% url 'runners:index' %}" {% if here == 'runners:index' or here == 'runners:project' %}aria-current="page"{% endif %}><i data-glyph="folder-git"></i>Projects</a>
   <a class="dc-nav-link" href="{% url 'runners:agents' %}" {% if here == 'runners:agents' or here == 'runners:agent' or here == 'runners:agent-new' %}aria-current="page"{% endif %}><i data-glyph="users"></i>Agents</a>
   <a class="dc-nav-link" href="{% url 'runners:settings' %}" {% if here == 'runners:settings' %}aria-current="page"{% endif %}><i data-glyph="shield"></i>Settings</a>

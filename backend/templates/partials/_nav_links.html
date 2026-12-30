@@ -1,6 +1,6 @@
 {% with here=request.resolver_match.view_name %}{% with scope=selected_project.pk %}
 <a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:home' %}{% if scope %}?project={{ scope }}{% endif %}" {% if here == 'dashboard:home' %}aria-current="page"{% endif %}>Cockpit</a>
-{% if primary %}<a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:tasks' %}{% if scope %}?project={{ scope }}{% endif %}" {% if here == 'dashboard:tasks' or here == 'runners:job' %}aria-current="page"{% endif %}>Work items</a>
+{% if primary %}<a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:tasks' %}{% if scope %}?project={{ scope }}{% endif %}" {% if here == 'dashboard:tasks' or here == 'runners:job' or here == 'runners:relay' %}aria-current="page"{% endif %}>Work items</a>
 <a class="dc-nav-link" data-dc-nav href="{% url 'runners:index' %}" {% if here == 'runners:index' or here == 'runners:project' %}aria-current="page"{% endif %}>Projects</a>
 <a class="dc-nav-link" data-dc-nav href="{% url 'runners:agents' %}" {% if here == 'runners:agents' or here == 'runners:agent' or here == 'runners:agent-new' %}aria-current="page"{% endif %}>Agents</a>{% endif %}
 <a class="dc-nav-link" data-dc-nav href="{% url 'runners:settings' %}" {% if here == 'runners:settings' %}aria-current="page"{% endif %}>Settings</a>

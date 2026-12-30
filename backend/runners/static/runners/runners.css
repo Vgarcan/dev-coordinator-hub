@@ -105,3 +105,14 @@
   .dc-help { margin:auto 0 0; width:100%; max-width:none; border-radius:18px 18px 0 0; padding-bottom:calc(20px + env(safe-area-inset-bottom)); }
   .dc-act .dc-record-copy { flex-basis:50%; }
 }
+/* Agents in turns: the form and the list of steps. */
+.rn-half { flex:1 1 calc(50% - 6px); }
+.rn-relay { border-top:1px solid var(--dc-line); }
+.rn-relay > summary,.rn-note > summary { padding:12px 0; min-height:44px; cursor:pointer; font-weight:600; }
+.rn-turns { list-style:none; margin:0; padding:0; }
+.rn-turns > li { display:grid; gap:6px; padding:13px 16px; border-bottom:1px solid var(--dc-line); }
+.rn-turns > li > a { justify-self:start; }
+.rn-turn { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.rn-turn strong,.rn-turn small { display:block; }
+.rn-turn .dc-tag { flex-shrink:0; white-space:nowrap; }
+.rn-note > summary { padding:6px 0; }

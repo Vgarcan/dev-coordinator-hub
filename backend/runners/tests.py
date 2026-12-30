@@ -20,8 +20,8 @@ from django.utils import timezone
 
 from . import api_urls
 from .api import PAIRING, PAIRING_MAX, digest
-from .cards import clean_answer, clean_card
-from .models import Account, Agent, Change, Job, JobEvent, Project, Runner
+from .cards import clean_answer, clean_card, clean_note
+from .models import Account, Agent, Change, Job, JobEvent, Project, Relay, Runner
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'runner'))
 
@@ -124,7 +124,7 @@ class ProtocolTests(Base):
         self.assertEqual({key: job[key] for key in job if key != 'id'}, {
             'project': 'code/app', 'account': 'personal', 'kind': 'ask', 'model': 'opus', 'effort': 'high',
             'instructions': 'Eres Ana', 'prompt': '¿Qué es?', 'language': 'English', 'timeout_minutes': 7,
-            'brief': '', 'max_used': {}})
+            'brief': '', 'max_used': {}, 'notes': '', 'turn': {}})
 
     def reading(self, *used, ago=0, resets=3600):
         now = int(time.time())
@@ -578,6 +578,185 @@ class ScreenTests(Base):
         self.assertContains(self.client.get(reverse('runners:job', args=[running.pk])), 'Stopping…')
 
 
+@isolated_views
+class RelayTests(Base):
+    """Agents in turns, from the owner's approval to the answer. The gate is off and the runner is a direct call."""
+    NOTE = {'summary': 'Orders live in shop/orders.py', 'files': ['shop/orders.py:12'], 'open': ['Who may cancel?']}
+
+    def setUp(self):
+        super().setUp()
+        Runner.objects.update(version='0.4.0', last_seen=timezone.now())
+        self.client.force_login(self.staff)
+        self.second = Agent.objects.create(name='Eva', account=self.account, project=self.project, role='planner', effort='low')
+        self.page = reverse('runners:project', args=[self.project.pk])
+
+    def send(self, steps=None, **data):
+        steps = steps or [self.agent, self.second]
+        turns = {f'step{number}': agent.pk for number, agent in enumerate(steps, 1)}
+        return self.client.post(reverse('runners:request', args=[self.project.pk]), {
+            'kind': 'relay', 'prompt': 'How do orders work?', 'max_tokens': '100000', **turns, **data}, follow=True)
+
+    def act(self, name, relay):
+        return self.client.post(reverse('runners:' + name, args=[relay.pk]), follow=True)
+
+    def work(self, state='done', result=None, tokens=(1000, 0, 100), **values):
+        """The runner takes the next job and reports it. Returns what it received."""
+        job = self.call('claim').json()['job']
+        body = {'state': state, 'result': result or (self.NOTE if job['kind'] == 'note' else {'answer': 'It works **so**'}), **values}
+        if tokens:
+            body['tokens'] = dict(zip(('input', 'cached', 'output'), tokens))
+        self.assertEqual(self.call('finish', body, key=job['id']).status_code, 200)
+        return job
+
+    def test_each_agent_gets_the_notes_and_the_last_one_answers(self):
+        Project.objects.update(card=CARD)
+        third = Agent.objects.create(name='Leo', account=self.account)
+        self.assertContains(self.send([self.agent, self.second, third]), 'Starting in a few seconds')
+        relay = Relay.objects.get()
+        # What was approved stays, whatever happens to the agent meanwhile.
+        Agent.objects.filter(pk=self.second.pk).update(name='Other', effort='max', instructions='Changed')
+        first, middle, last = self.work(), self.work(), self.work()
+        self.assertEqual([first['kind'], middle['kind'], last['kind']], ['note', 'note', 'ask'])
+        self.assertEqual((first['notes'], first['turn']), ('', {'step': 1, 'steps': 3, 'before': '', 'after': 'Eva'}))
+        self.assertEqual((middle['effort'], middle['instructions'], middle['turn']['before']), ('low', '', 'Ana'))
+        self.assertEqual(middle['notes'], '1. Ana\nOrders live in shop/orders.py\nFiles: shop/orders.py:12\nMissing or doubtful: Who may cancel?')
+        self.assertIn('2. Eva', last['notes'])
+        self.assertIn('Una web', last['brief'])
+        self.assertEqual({job['prompt'] for job in (first, middle, last)}, {'How do orders work?'})
+        self.assertIsNone(self.call('claim').json()['job'])
+        self.assertEqual((relay.state, relay.used, relay.names), ('done', (3300, 0), 'Ana → Eva → Leo'))
+        page = self.client.get(reverse('runners:relay', args=[relay.pk]))
+        for words in ('<strong>so</strong>', 'Who may cancel?', '3.3k of 100k tokens used', 'Repeat this one'):
+            self.assertContains(page, words)
+
+    def test_what_cannot_start(self):
+        offline = Agent.objects.create(name='Out', account=self.chat)
+        for data, words in (({'step2': ''}, 'at least two'), ({'step2': offline.pk}, 'not available'), ({'step2': '٣'}, 'not available'),
+                            ({'prompt': ' '}, 'Write the request'), ({'max_tokens': ''}, 'one of the maximums'), ({'max_tokens': '9'}, 'one of the maximums')):
+            with self.subTest(data=data):
+                self.assertContains(self.send(**data), words)
+        Runner.objects.update(version='0.3.0')
+        self.assertContains(self.send(), 'too old')
+        self.assertContains(self.client.get(self.page), 'update the program on casa')
+        Runner.objects.update(version='0.4.0')
+        self.job()
+        self.assertContains(self.send(), 'already has work in progress')
+        self.assertEqual((Relay.objects.count(), Job.objects.count()), (0, 1))
+
+    def test_it_waits_when_the_owner_wants_to_read_each_note(self):
+        self.send(review='on')
+        relay = Relay.objects.get()
+        self.work()
+        self.assertIsNone(self.call('claim').json()['job'])
+        self.assertContains(self.client.get(reverse('runners:relay', args=[relay.pk])), 'Continue with Eva')
+        self.assertContains(self.client.get(self.page), 'Read and decide')
+        home = self.client.get('/')
+        self.assertContains(home, 'waiting for you')
+        listed = self.client.get('/tasks/?status=review')
+        self.assertContains(listed, 'Waiting for you')
+        self.assertContains(listed, 'To review 1')
+        # Other work may go first. The relay then continues from its note.
+        other = self.job()
+        self.assertContains(self.act('relay-continue', relay), 'Continue when it ends')
+        other.delete()
+        self.act('relay-continue', relay)
+        self.act('relay-continue', relay)
+        self.assertEqual(relay.jobs.count(), 2)
+        self.assertIn('Orders live in', self.work()['notes'])
+        self.assertEqual(Relay.objects.get().state, 'done')
+
+    def test_the_maximum_stops_the_next_agent(self):
+        self.send(max_tokens='50000')
+        self.work(tokens=(49_000, 900_000, 1000))
+        relay = Relay.objects.get()
+        self.assertEqual((relay.state, relay.hold), ('waiting', 'budget'))
+        page = self.act('relay-end', relay)
+        self.assertContains(page, 'You ended it here')
+        self.assertContains(self.act('relay-continue', relay), 'nothing to continue')
+        self.assertEqual((relay.jobs.count(), Relay.objects.get().state), (1, 'stopped'))
+        self.assertNotContains(self.client.get('/'), 'waiting for you')
+
+    def test_unknown_use_asks_the_owner(self):
+        self.send()
+        self.work(tokens=None)
+        self.assertEqual(Relay.objects.get().hold, 'unknown')
+
+    def test_a_failure_or_a_stop_keeps_the_notes(self):
+        self.send()
+        relay = Relay.objects.get()
+        self.work()
+        self.work('failed', error='limit', result={})
+        self.assertIsNone(self.call('claim').json()['job'])
+        page = self.client.get(reverse('runners:relay', args=[relay.pk]))
+        self.assertContains(page, 'Eva could not finish')
+        self.assertContains(page, 'Try again with Eva')
+        Account.objects.filter(name='personal').update(ready=False)
+        self.assertContains(self.act('relay-continue', relay), 'not available right now')
+        Account.objects.filter(name='personal').update(ready=True)
+        self.act('relay-continue', relay)
+        again = relay.jobs.first()
+        self.assertEqual((again.step, again.kind), (2, 'ask'))
+        self.client.post(reverse('runners:cancel', args=[again.pk]))
+        self.assertEqual(Relay.objects.get().state, 'stopped')
+        self.act('relay-continue', relay)
+        self.assertIn('Orders live in', self.work()['notes'])
+        self.assertEqual(Relay.objects.get().state, 'done')
+
+    def test_a_stop_that_arrives_late_starts_nothing(self):
+        self.send()
+        job = self.call('claim').json()['job']
+        self.client.post(reverse('runners:cancel', args=[job['id']]))
+        self.call('finish', {'state': 'done', 'result': self.NOTE, 'tokens': {'input': 1, 'cached': 0, 'output': 1}}, key=job['id'])
+        relay = Relay.objects.get()
+        self.assertEqual((relay.jobs.count(), relay.state, relay.next_agent), (1, 'stopped', 'Eva'))
+
+    def test_reporting_twice_starts_one_agent(self):
+        self.send()
+        job = self.work()
+        self.call('finish', {'state': 'done', 'result': self.NOTE}, key=job['id'])
+        self.assertEqual(Job.objects.count(), 2)
+
+    def test_lists_show_one_entry_and_repeating_keeps_the_order(self):
+        self.send([self.second, self.agent], max_tokens='200000', review='on')
+        relay = Relay.objects.get()
+        self.work()
+        self.act('relay-continue', relay)
+        self.work()
+        for address in ('/tasks/', self.page):
+            self.assertContains(self.client.get(address), reverse('runners:relay', args=[relay.pk]), msg_prefix=address)
+        self.assertContains(self.client.get('/tasks/'), 'All 1<')
+        self.assertContains(self.client.get('/conversations/'), 'It works')
+        page = self.client.get(self.page + f'?repeat={relay.last.pk}')
+        self.assertEqual(page.context['steps'], [(1, self.second.pk), (2, self.agent.pk), (3, None), (4, None)])
+        self.assertEqual(page.context['budget'], 200_000)
+        step = self.client.get(reverse('runners:job', args=[relay.jobs.last().pk]))
+        self.assertContains(step, 'Step 1 of 2')
+        self.assertContains(step, 'Who may cancel?')
+
+    def test_a_usual_order_is_offered_when_the_team_can_do_it(self):
+        self.assertEqual(self.client.get(self.page).context['recipes'], [])
+        reader = Agent.objects.create(name='Explorer', account=self.account, project=self.project, role='explorer')
+        page = self.client.get(self.page)
+        self.assertEqual([name for name, _ in page.context['recipes']], ['Understand and plan'])
+        self.assertEqual(page.context['steps'][:2], [(1, reader.pk), (2, self.second.pk)])
+
+    def test_only_staff_and_only_with_the_button(self):
+        self.send(review='on')
+        relay = Relay.objects.get()
+        for name in ('relay', 'relay-continue', 'relay-end'):
+            address = reverse('runners:' + name, args=[relay.pk])
+            self.assertEqual(Client().post(address).status_code, 302)
+            self.assertEqual(self.client.get(address).status_code, 200 if name == 'relay' else 405)
+
+    def test_notes_are_short_and_checked(self):
+        note = clean_note({'summary': 'x' * 9000, 'files': ['a', ' ', *['b' * 500] * 40], 'open': []})
+        self.assertLessEqual(len(note['summary']), 1401)
+        self.assertEqual((len(note['files']), note['open']), (12, []))
+        for bad in (None, {}, {**self.NOTE, 'files': 'x'}, {**self.NOTE, 'open': [1]}, {**self.NOTE, 'summary': ' '}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                clean_note(bad)
+
+
 class SharedCacheTests(TestCase):
     def test_login_limits_live_in_the_database(self):
         cache.set('attempts', 3)
@@ -687,6 +866,23 @@ class EndToEndTests(LiveServerTestCase):
                          ('failed', 'output', 1315, 5000, 'claude-main'))  # The stand-in only writes summaries.
         self.round()
         self.assertEqual([row['used'] for row in Account.objects.get(name='personal').usage], [49, 20])
+
+    def test_agents_in_turns_with_the_real_program(self):
+        self.round()
+        project = Project.objects.get()
+        self.client.post(reverse('runners:enable', args=[project.pk]))
+        (self.install.account / 'answers').write_text('')
+        account = Account.objects.get(name='personal')
+        turns = {f'step{number}': Agent.objects.create(name=name, account=account).pk for number, name in enumerate(('Ana', 'Eva', 'Leo'), 1)}
+        self.client.post(reverse('runners:request', args=[project.pk]), {
+            'kind': 'relay', 'prompt': 'Why?', 'max_tokens': '50000', **turns})
+        for _ in turns:
+            self.round()
+        relay = Relay.objects.get()
+        self.assertEqual([(job.state, job.error, job.detail) for job in relay.jobs.all()], [('done', '', '')] * 3)
+        self.assertEqual([next(iter(job.result.values())) for job in relay.jobs.order_by('step')],
+                         ['NOTE ONE earlier:no', 'NOTE ONE earlier:yes', 'final earlier:yes'])
+        self.assertEqual((relay.state, relay.used), ('done', (2750, 0)))
 
     def test_folder_removed_after_the_request(self):
         self.round()

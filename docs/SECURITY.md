@@ -47,6 +47,8 @@ Manual sign-in happens in a trusted SSH session as the same non-root OS account 
 
 Task text, Issues, PR comments, repository source and model responses are untrusted inputs. The model's instruction to 'approve' or 'ignore rules' is never an authority to change system policy. Approvals are validated in code against explicit policy, not inferred from prose.
 
+A note from one agent to the next is a model response too. Office accepts only short text in three fields, and the next agent receives it marked as data. A misleading note can spoil an answer, but it cannot add agents, raise the token maximum, reach another project or leave the sandbox: those come from what the owner approved.
+
 Treat output artifacts as potentially sensitive. Do not paste full transcripts into public Issues. Redact credentials, private paths, account names and identifying data before publication. Review third-party dependencies and repository scripts before running them.
 
 ## Audit, recovery and incidents

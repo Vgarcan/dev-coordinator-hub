@@ -23,6 +23,9 @@ TERMS = {
     'tokens': ('Tokens', 'The unit AI usage is counted in. A token is about three quarters of a word, read or written.',
                'Reused tokens are text the AI had already read moments before. They cost much less.',
                'No. Smaller requests and lighter agents use fewer.'),
+    'relay': ('Agents in turns', 'Several agents work on the same request, one after another. Each one leaves a short note, and the next starts from it instead of reading everything again. The last one writes your answer.',
+              'It uses the allowance of every agent in it. The maximum is checked between agents, so the one working can go over it before it ends.',
+              'You can stop it at any time. The notes already written are kept.'),
     'maximum': ('Your maximum', 'How much of your plan the agents may use. Plans have two counters: one restarts every 5 hours and the other every week.',
                 'When a counter reaches your maximum, new requests wait and start by themselves when it restarts. '
                 'One that has already started is allowed to finish, so it can go slightly over. What you use outside this site counts too.',

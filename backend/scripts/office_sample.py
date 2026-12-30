@@ -58,6 +58,20 @@ CARD = {
     'questions': ['Does anyone else use the panel?'], 'next_steps': ['Add a test for the orders route.']}
 
 
+NOTES = [
+    {'summary': 'Orders are created in shop/orders.py and their state changes only in Order.advance. Nothing returns stock today.',
+     'files': ['shop/orders.py:41', 'shop/stock.py:12', 'shop/tests/test_orders.py'], 'open': ['May a customer cancel after payment?']},
+    {'summary': 'The script compresses every file again each night, even the ones that did not change.',
+     'files': ['backup.sh:18', 'lib/pack.py:40'], 'open': []}]
+PLAN = '''Three small steps, each one easy to check:
+
+1. Add a `cancelled` state to `Order.advance` in `shop/orders.py`.
+2. Return the stock in `shop/stock.py` when it changes to that state.
+3. Show the button only while the order is not paid.
+
+**To decide:** may a customer cancel after paying? This plan assumes not.'''
+
+
 def fill(empty):
     """Runs inside the sample's own process and database."""
     import django
@@ -66,7 +80,8 @@ def fill(empty):
     from django.contrib.auth.models import User
     from django.contrib.sessions.backends.db import SessionStore
     from django.utils import timezone
-    from runners.models import Account, Agent, Change, Job, JobEvent, Project, Runner
+    from runners.models import Account, Agent, Change, Job, JobEvent, Project, Relay, Runner
+    from runners.relays import snapshot
     from runners.roles import ROLES, model_for
     now = timezone.now()
     owner = User.objects.create_superuser('sample')
@@ -76,7 +91,7 @@ def fill(empty):
     session.save()
     if not empty:
         home = Runner.objects.create(
-            name='home', token_sha256='0' * 64, version='0.3.0', last_seen=now + timedelta(days=1), max_minutes=30,
+            name='home', token_sha256='0' * 64, version='0.4.0', last_seen=now + timedelta(days=1), max_minutes=30,
             timeout_minutes=15, checks=[{'name': 'git', 'problem': ''}],
             providers=[{'name': 'claude', 'version': '2.1', 'models': ['opus', 'sonnet', 'haiku'], 'sign_in': False},
                        {'name': 'codex', 'version': '0.180', 'models': ['gpt-6.3-astra', 'gpt-6-luna'], 'sign_in': True}])
@@ -115,6 +130,18 @@ def fill(empty):
             prompt='Where is it decided who can sign in?\nI want to add a new role.')
         job(blog, 'Ana', 'personal', 'done', timedelta(minutes=50), kind='card', result=CARD, commit=blog.commit,
             tokens_in=26_500, tokens_cached=130_000, tokens_out=1_900, used_model='claude-sonnet-5-6')
+        def turns(project, names, prompt, max_tokens, **values):
+            agents = [Agent.objects.filter(project__in=[shop], name=name).first() or Agent.objects.get(name=name) for name in names]
+            return Relay.objects.create(project=project, prompt=prompt, requested_by='sample', max_tokens=max_tokens,
+                                        steps=[snapshot(agent) for agent in agents], **values)
+        plan = turns(shop, ('Explorer', 'Planner'), 'Plan how to let customers cancel an order.', 100_000)
+        job(shop, 'Explorer', 'personal', 'done', timedelta(hours=5), kind='note', relay=plan, step=1, prompt=plan.prompt, model='haiku', effort='low',
+            tokens_in=14_200, tokens_cached=22_000, tokens_out=900, used_model='claude-haiku-5-5', result=NOTES[0])
+        job(shop, 'Planner', 'personal', 'done', timedelta(hours=4, minutes=55), kind='ask', relay=plan, step=2, prompt=plan.prompt, model='sonnet', effort='medium',
+            tokens_in=9_600, tokens_cached=18_000, tokens_out=1_300, used_model='claude-sonnet-5-6', result={'answer': PLAN})
+        review = turns(tools, ('Bruno', 'Ana'), 'Find what makes the backup script slow.', 50_000, review=True, hold='review')
+        job(tools, 'Bruno', 'chat', 'done', timedelta(minutes=20), kind='note', relay=review, step=1, prompt=review.prompt,
+            tokens_in=16_000, tokens_cached=9_000, tokens_out=700, used_model='gpt-6-luna', result=NOTES[1])
         running = job(shop, 'Security', 'personal', 'running', timedelta(minutes=1), kind='ask', model='opus', effort='high',
                       prompt='Review the security: exposed keys, permissions and unvalidated input.')
         for number, text in enumerate(('Copy ready (a1b2c3d)', 'Reads README.md', 'Reads shop/permissions.py')):

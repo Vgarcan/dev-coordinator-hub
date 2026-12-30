@@ -300,8 +300,15 @@ def check_widths(browser, address, session):
         for width in (320, 390, 768, 1280):
             page.set_viewport_size({'width': width, 'height': 844})
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (path, width)
+            if path == '/' and width == 390:  # The relay page has its own address each time.
+                relay = page.locator('#attention').get_by_role('link', name='Read and decide').get_attribute('href')
             if path == '/':
                 page.screenshot(path=str(EVIDENCE / f'office-{width}.png'), full_page=True)
+    page.goto(address + relay)
+    for width in (320, 390, 768, 1280):
+        page.set_viewport_size({'width': width, 'height': 844})
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), ('relay', width)
+        page.screenshot(path=str(EVIDENCE / f'relay-{width}.png'), full_page=True)
     assert not errors, errors
     print('Office fits every width')
 
@@ -331,7 +338,7 @@ def check_office(browser, address, session):
     work = tiles.filter(has=page.get_by_text('Work items', exact=True))
     expect(work).to_have_attribute('href', re.compile('project='))
     work.click()
-    expect(posts).to_have_count(2)
+    expect(posts).to_have_count(3)  # Two agents in turns are one entry.
     page.go_back()
     expect(page.locator('#project-scope option:checked')).to_have_text('shop')
     page.locator('#project-scope').select_option(index=0)
@@ -340,15 +347,16 @@ def check_office(browser, address, session):
 
     # Filters, search and the answer in place.
     bottom.get_by_text('Work').click()
-    expect(posts).to_have_count(5)
+    expect(posts).to_have_count(7)
     main.locator('.dc-chips').get_by_text('To review').click()
-    expect(posts).to_have_count(1)
+    expect(posts).to_have_count(2)
     posts.locator('summary').first.click()
     expect(posts.get_by_role('button', name='Save summary')).to_be_visible()
     # Saving happens in the list itself, says so, and leaves the list ready for the next one.
     posts.get_by_role('button', name='Save summary').click()
     expect(main.get_by_role('status')).to_contain_text('Summary saved.')
-    expect(posts).to_have_count(0)
+    expect(posts).to_have_count(1)
+    expect(posts).to_contain_text('Waiting for you')
     assert page.url.endswith('status=review'), page.url
 
     # Stopping asks first, and Cancel leaves everything as it was.
@@ -364,6 +372,7 @@ def check_office(browser, address, session):
 
     # An explanation opens with a tap and closes with Escape.
     bottom.get_by_text('Projects').click()
+    expect(main.locator('h1')).to_have_text('Projects')
     main.get_by_text('tools', exact=True).click()
     expect(main.locator('h1')).to_have_text('tools')
     main.get_by_role('button', name='Explain: Project summary').click()
@@ -437,10 +446,9 @@ def check_team(browser, address, session):
     team, chosen = main.locator('#team'), main.locator('#agent option:checked')
     expect(chosen).to_contain_text('Bruno')
     team.get_by_label('Account').select_option(label='personal · Claude')
-    team.get_by_label('Planner').uncheck()
     team.get_by_role('button', name='Add to the team').click()
-    expect(main.get_by_role('status')).to_contain_text('Explorer, Reviewer, Security')
-    expect(team.locator('.dc-act')).to_have_count(6)
+    expect(main.get_by_role('status')).to_contain_text('Explorer, Planner, Reviewer, Security')
+    expect(team.locator('.dc-act')).to_have_count(7)
     expect(team.locator('.dc-act').filter(has_text='Security')).to_contain_text('opus · high effort')
 
     # A suggestion brings its own agent, but never changes one the person picked.
@@ -472,8 +480,57 @@ def check_team(browser, address, session):
     maximum('90')
     page.goto(request)
     expect(main.locator('#job')).to_contain_text('Starting in a few seconds')
+    check_turns(page, main, address)
     assert not errors, errors
-    print('Team and limits passed')
+    print('Team, limits and turns passed')
+
+
+def check_turns(page, main, address):
+    """Read a note, let the next agent go on, and send a request to several agents in a usual order."""
+    page.goto(address)
+    page.evaluate('window.sameDocument = true')
+    main.locator('#attention').get_by_role('link', name='Read and decide').click()
+    steps = main.locator('.rn-turns li')
+    expect(steps.first).to_contain_text('compresses every file again')
+    expect(steps.last).to_contain_text('Next')
+    page.screenshot(path=EVIDENCE / 'relay-waiting.png', full_page=True)
+    # The project already has other work, so it explains itself. Once that is stopped the relay goes on.
+    main.get_by_role('button', name='Continue with Ana').click()
+    expect(main.get_by_text('Continue when it ends')).to_be_visible()
+    page.goto(address + '/runners/projects/3/')
+    page.evaluate('window.sameDocument = true')
+    main.get_by_role('link', name='See current work').click()
+    main.get_by_role('button', name='Stop').click()
+    page.locator('#dc-detail-dialog').get_by_role('button', name='Stop').click()
+    expect(main.get_by_text('You stopped it.')).to_be_visible()
+    main.get_by_role('link', name='New request').click()
+    main.get_by_role('link', name='Read and decide').click()
+    main.get_by_role('button', name='End here').click()
+    page.locator('#dc-detail-dialog').get_by_role('button', name='End here').click()
+    expect(main.locator('#stopped')).to_contain_text('You ended it here')
+
+    main.get_by_role('link', name='New request').click()
+    main.get_by_role('textbox', name='Request').fill('Which parts are risky?')
+    main.get_by_text('Use several agents in turns').click()
+    picked = main.locator('#turns select[name^=step] option:checked')
+    main.get_by_role('button', name='Find bugs and plan fixes').click()
+    expect(picked).to_contain_text(['Reviewer', 'Planner', 'Nobody', 'Nobody'])
+    main.get_by_role('button', name='Understand and plan').click()
+    expect(picked).to_contain_text(['Explorer', 'Planner', 'Nobody', 'Nobody'])
+    main.get_by_label('Most tokens in total').select_option(label='50k')
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    page.screenshot(path=EVIDENCE / 'relay-form.png', full_page=True)
+    main.get_by_role('button', name='Send to these agents').click()
+    expect(main.locator('#turns')).to_contain_text('0 of 50k tokens used')
+    expect(main.locator('.rn-turns [aria-current=step]')).to_contain_text('Explorer')
+    page.screenshot(path=EVIDENCE / 'relay-running.png', full_page=True)
+    main.get_by_role('button', name='Stop').click()
+    page.locator('#dc-detail-dialog').get_by_role('button', name='Stop').click()
+    main.get_by_role('button', name='Try again with Explorer').click()
+    expect(main.locator('.rn-turns [aria-current=step]')).to_contain_text('Queued')
+    page.locator('.dc-bottom-nav').get_by_text('Work').click()
+    expect(main.locator('.dc-post').filter(has_text='Which parts are risky?')).to_have_count(1)
+    assert page.evaluate('window.sameDocument'), 'The page was loaded again'
 
 
 def check_plain(browser, address, session):

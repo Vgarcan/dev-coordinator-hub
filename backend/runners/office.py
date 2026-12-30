@@ -2,13 +2,13 @@
 from datetime import timedelta
 
 from django.conf import settings
-from django.db.models import Count, F, Q, Sum
+from django.db.models import Count, Exists, F, OuterRef, Q, Sum
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.functional import SimpleLazyObject
 
 from .glossary import FIXES, rows
-from .models import Account, Agent, Change, Job, Project, Runner
+from .models import Account, Agent, Change, Job, Project, Relay, Runner
 
 # Key, words, icon and address of each module. The key also picks its count in the cockpit.
 MODULES = (
@@ -19,7 +19,9 @@ MODULES = (
     ('plan', 'Planning', (('stories', 'User stories', 'book', 'dashboard:stories'), ('sprints', 'Sprints', 'cycle', 'dashboard:sprints'),
                                ('timeline', 'Timeline', 'calendar', 'dashboard:timeline'))),
 )
-REVIEW = Q(kind=Job.Kind.CARD, state=Job.State.DONE, accepted=None)
+SUMMARIES = Q(kind=Job.Kind.CARD, state=Job.State.DONE, accepted=None)
+# What waits for the owner's decision: a proposed summary, or agents that paused after a note.
+REVIEW = SUMMARIES | Q(kind=Job.Kind.NOTE, state=Job.State.DONE, relay__hold__gt='')
 
 
 def active_projects():
@@ -41,8 +43,14 @@ def navigation(request):
 
 def scoped(project):
     """Jobs of one project, or of all of them, with what the cards need."""
-    found = Job.objects.select_related('project__runner')
+    found = Job.objects.select_related('project__runner', 'relay')
     return found.filter(project=project) if project else found
+
+
+def requests(project):
+    """The same, with agents in turns as a single entry: the step they are at."""
+    later = Job.objects.filter(relay=OuterRef('relay'), created__gt=OuterRef('created'))
+    return scoped(project).filter(~Exists(later))
 
 
 def week_total(jobs):
@@ -68,6 +76,11 @@ def with_usage(agents, jobs):
     return agents
 
 
+def waiting_relays(project=None):
+    found = Relay.objects.exclude(hold='').filter(ended=False).select_related('project')
+    return found.filter(project=project) if project else found
+
+
 def attention(project=None):
     """Things only the owner can solve, most important first."""
     found = []
@@ -87,8 +100,10 @@ def attention(project=None):
             # Accounts have their own notice below.
             for check in [item for item in runner.problems if not item['name'].startswith('Account ')][:1]:
                 add('blocked', f'Check {runner.name}', check['name'], 'See server', settings_page + '#servers')
-    for job in scoped(project).filter(REVIEW)[:5]:
+    for job in scoped(project).filter(SUMMARIES)[:5]:
         add('review', f'Summary of {job.project.title} ready', 'Read it and decide whether to save it.', 'Review', reverse('runners:job', args=[job.pk]))
+    for relay in waiting_relays(project)[:5]:
+        add('waiting_approval', f'Agents on {relay.project.title} are waiting for you', relay.get_hold_display(), 'Read and decide', reverse('runners:relay', args=[relay.pk]))
     for account in Account.objects.filter(ready=False, runner__token_sha256__isnull=False).prefetch_related('agents'):
         names = [agent.name for agent in account.agents.all()]
         if names and not account.signing_in:
@@ -102,8 +117,8 @@ def attention(project=None):
     for job in scoped(project).filter(created__gte=timezone.now() - timedelta(days=2)).order_by('created'):
         latest[job.project_id] = job
     for job in latest.values():
-        if job.state == Job.State.FAILED:
-            add('failed', f'The request on {job.project.title} failed', FIXES[job.error][0], 'What to do', reverse('runners:job', args=[job.pk]))
+        if job.state == Job.State.FAILED and not (job.relay_id and job.relay.ended):
+            add('failed', f'The request on {job.project.title} failed', FIXES[job.error][0], 'What to do', job.url)
     return found
 
 
@@ -112,7 +127,7 @@ def activity(project=None, limit=60):
     found = []
     for job in scoped(project)[:limit]:
         found.append({'time': job.finished or job.started or job.created, 'title': f'{job.agent or job.account}: {job.status.lower()}',
-                      'detail': job.title, 'where': job.project.title, 'url': reverse('runners:job', args=[job.pk])})
+                      'detail': job.title, 'where': job.project.title, 'url': job.url})
     if not project:
         found += [{'time': change.created, 'title': 'Settings changed', 'detail': change.text, 'where': change.user, 'url': ''}
                   for change in Change.objects.all()[:limit]]
@@ -121,7 +136,7 @@ def activity(project=None, limit=60):
 
 def tiles(project=None):
     """The short line under each module."""
-    jobs, agents = scoped(project), Agent.objects.count()
+    jobs, agents = requests(project), Agent.objects.count()
     opened, review = jobs.filter(state__in=Job.OPEN).count(), jobs.filter(REVIEW).count()
     active = active_projects().count()
     return {

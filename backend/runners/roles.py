@@ -34,6 +34,12 @@ ROLES = {
         'Writer', 'Finds what the documentation is missing. Light.', 'low', {'claude': 'haiku'},
         'You review the documentation. Say what is missing or no longer true, and give the exact text to add.', False),
 }
+# Usual orders of work. Offered when the team has those roles.
+RECIPES = (
+    ('Understand and plan', ('explorer', 'planner')),
+    ('Find bugs and plan fixes', ('reviewer', 'planner')),
+    ('Security, start to end', ('explorer', 'security', 'planner')),
+)
 CHOICES = [(key, role.title) for key, role in ROLES.items()]
 
 
