@@ -34,6 +34,8 @@
 
 See [GitHub workflow](GITHUB_WORKFLOW.md) for message ownership and approval rules.
 
+[Claude Code account setup](CLAUDE_PROFILES.md) covers installation, sign-in and switching between profiles.
+
 ## Document lifecycle
 
 1. Propose a change in an Issue or a PR, with reason and affected requirements.

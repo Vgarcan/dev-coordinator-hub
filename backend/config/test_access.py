@@ -1,0 +1,94 @@
+import json
+import time
+from unittest.mock import patch
+
+from allauth.mfa.totp.internal.auth import TOTP, generate_totp_secret, hotp_value
+from cryptography.fernet import Fernet
+from django.contrib.auth.models import User
+from django.test import TestCase, override_settings
+
+
+@override_settings(MFA_ENCRYPTION_KEY=Fernet.generate_key().decode(),
+                   TURNSTILE_SITE_KEY='sample', TURNSTILE_SECRET_KEY='sample')
+class AccessTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_superuser('owner', password='test-password')
+        self.credentials = {'login': 'owner', 'password': 'test-password',
+                            'cf-turnstile-response': 'sample'}
+
+    def test_closed(self):
+        for path in ['/', '/admin/', '/admin/login/', '/repositories/', '/agents/']:
+            self.assertEqual(self.client.get(path, secure=True).url, '/accounts/login/')
+        self.assertEqual(self.client.get('/accounts/signup/', secure=True).status_code, 404)
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get('/', secure=True).status_code, 403)
+
+    @patch('config.access.verify_turnstile')
+    def test_login(self, verify):
+        def login():
+            return self.client.post('/accounts/login/', self.credentials, secure=True)
+
+        verify.return_value = False
+        self.assertEqual(login().status_code, 200)
+        verify.return_value = True
+        self.assertEqual(login().status_code, 200)
+        secret = generate_totp_secret()
+        auth = TOTP.activate(self.user, secret)
+        self.assertNotEqual(auth.instance.data['secret'], secret)
+        self.assertEqual(login().url, '/accounts/code/')
+        self.assertEqual(self.client.get('/accounts/code/', secure=True).status_code, 200)
+        self.assertEqual(self.client.get('/', secure=True).status_code, 302)
+        code = str(hotp_value(secret, int(time.time()) // 30)).zfill(6)
+        self.assertEqual(self.client.post('/accounts/code/', {'code': code}, secure=True).status_code, 302)
+        self.assertEqual(self.client.get('/', secure=True).status_code, 200)
+        self.assertEqual(self.client.get('/admin/', secure=True).status_code, 200)
+
+    @patch('config.access.urlopen')
+    def test_cloudflare_binding(self, post):
+        from config.access import verify_turnstile
+        response = post.return_value.__enter__.return_value
+        with self.settings(TURNSTILE_HOSTNAMES=['office.example.com']):
+            for host, action, success, expected in [
+                ('unexpected.example', 'login', True, False),
+                ('office.example.com', 'other', True, False),
+                ('office.example.com', 'login', False, False),
+                ('office.example.com', 'login', True, True),
+            ]:
+                response.read.return_value = json.dumps({
+                    'hostname': host, 'action': action, 'success': success,
+                }).encode()
+                self.assertEqual(verify_turnstile('token'), expected)
+            post.side_effect = TimeoutError()
+            self.assertFalse(verify_turnstile('token'))
+
+    @override_settings(TURNSTILE_SECRET_KEY='')
+    def test_missing_keys(self):
+        page = self.client.get('/accounts/login/', secure=True)
+        self.assertNotContains(page, 'type="password"')
+        self.assertIn('no-store', page['Cache-Control'])
+        self.assertEqual(self.client.post('/accounts/login/', self.credentials, secure=True).status_code, 200)
+
+    def test_transport_and_api(self):
+        self.assertEqual(self.client.get('/').status_code, 301)
+        self.assertEqual(self.client.get('/api/v1/projects/ui/', secure=True).status_code, 302)
+        self.assertEqual(self.client.get('/accounts/login/', secure=True, HTTP_HOST='other.example').status_code, 400)
+
+    @patch('dashboard.management.commands.enroll_totp.sys')
+    @patch('dashboard.management.commands.enroll_totp.getpass')
+    def test_terminal_enrollment(self, prompt, terminal):
+        from io import StringIO
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+
+        def answer(message):
+            if 'password' in message.lower():
+                return 'test-password'
+            secret = output.getvalue().splitlines()[-1]
+            return str(hotp_value(secret, int(time.time()) // 30)).zfill(6)
+
+        output = StringIO()
+        prompt.side_effect = answer
+        call_command('enroll_totp', 'owner', stdout=output)
+        self.assertEqual(self.user.authenticator_set.count(), 1)
+        with self.assertRaises(CommandError):
+            call_command('enroll_totp', 'owner', stdout=output)

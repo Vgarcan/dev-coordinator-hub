@@ -3,8 +3,8 @@
 {% block content %}
 <header class="dc-banner">
   <canvas aria-hidden="true"></canvas>
-  <div><h1>Project cockpit</h1><span class="dc-demo-label">Demo</span>
-    <p>{{ active_count }} active sprint{{ active_count|pluralize }} <span>·</span> {{ attention_count }} item{{ attention_count|pluralize }} requiring attention</p>
+  <div><h1>Project cockpit</h1>{% if demo_workspace %}<span class="dc-demo-label">Demo</span>{% endif %}
+    {% if not projects %}<p>No projects yet.</p>{% else %}<p>{{ active_count }} active sprint{{ active_count|pluralize }} <span>·</span> {{ attention_count }} item{{ attention_count|pluralize }} requiring attention</p>{% endif %}
   </div>
   {% include 'dashboard/_project_scope.html' %}
 </header>
@@ -23,5 +23,5 @@
     {% for event in events|slice:":3" %}{% include 'dashboard/_event.html' %}{% empty %}<p class="dc-empty-state">No activity for this project.</p>{% endfor %}
   </section>
 </div>
-<p class="dc-footnote">Fictional workspace · Not connected to agents</p>
+{% if demo_workspace %}<p class="dc-footnote">Fictional workspace · Not connected to agents</p>{% endif %}
 {% endblock %}

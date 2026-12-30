@@ -6,6 +6,7 @@ import secrets
 from unittest.mock import patch
 from uuid import uuid4
 
+from config.view_tests import demo_workspace, isolated_views
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase
@@ -14,6 +15,8 @@ from PIL import Image
 from .models import AgentMessage, Evidence, EvidenceUsage
 
 
+@demo_workspace
+@isolated_views
 class EvidenceTests(TestCase):
     story = '/api/v1/projects/ui/stories/US-124/evidence/'
     private = '/private/projects/ui/stories/US-124/evidence/'

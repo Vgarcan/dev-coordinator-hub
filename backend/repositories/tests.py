@@ -1,3 +1,4 @@
+from config.view_tests import isolated_views
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.test import TestCase
@@ -23,6 +24,7 @@ class RepositoryModelTests(TestCase):
             repository.full_clean()
 
 
+@isolated_views
 class RepositoryListTests(TestCase):
     """Only active staff members may view the inventory."""
 

@@ -85,7 +85,7 @@ class WorkspaceSourceTests(unittest.TestCase):
         self.assertNotIn("method:'POST'", js)
 
     def test_pages_uses_same_shared_assets_and_fictional_fixture(self):
-        html = source(BACKEND.parent / "index.html")
+        html = source(BACKEND.parent / "docs/demo.html")
         self.assertIn("dashboard/css/app.css", html)
         self.assertIn("dashboard/js/workspace.js", html)
         self.assertIn("dashboard/js/demo.js", html)

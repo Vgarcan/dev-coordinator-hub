@@ -1,9 +1,27 @@
+from config.view_tests import demo_workspace, isolated_views
 from django.test import SimpleTestCase
 from django.urls import reverse
 
-# Create your tests here.
+@isolated_views
+class EmptyWorkspaceTests(SimpleTestCase):
+    def test_initial_workspace(self):
+        response = self.client.get('/', {'project': 'ui'})
+        self.assertContains(response, 'No projects yet.')
+        self.assertEqual(response.context['selected_project'], '')
+        for key in ('projects', 'tasks', 'stories', 'sprints', 'agents', 'threads', 'events'):
+            self.assertEqual(response.context[key], [])
+        for path in ('/', '/projects/', '/stories/', '/sprints/', '/timeline/',
+                     '/tasks/', '/tasks/?mode=board', '/agents/', '/activity/', '/conversations/'):
+            with self.subTest(path=path):
+                page = self.client.get(path)
+                self.assertNotContains(page, 'DEMO-')
+                self.assertNotContains(page, 'dc-demo-label')
+                self.assertNotContains(page, 'data-start-guide')
 
 
+
+@demo_workspace
+@isolated_views
 class DashboardHomeTests(SimpleTestCase):
     """Keep the initial user-facing route and its truthful status testable."""
 
@@ -33,6 +51,8 @@ class DashboardHomeTests(SimpleTestCase):
         self.assertEqual(response.status_code, 302)
         self.assertIn('/admin/login/', response['Location'])
 
+@demo_workspace
+@isolated_views
 class DashboardTaskDemoTests(SimpleTestCase):
     """Keep fictional task browsing separate from operational coordination."""
 
@@ -61,7 +81,7 @@ class DashboardTaskDemoTests(SimpleTestCase):
     def test_no_mock_records_for_a_valid_status(self):
         response = self.client.get(reverse('dashboard:tasks'), {'status': 'running'})
         self.assertEqual(response.context['tasks'], [])
-        self.assertContains(response, 'No example tasks in this state')
+        self.assertContains(response, 'No tasks in this state')
 
     def test_mock_page_has_no_write_controls(self):
         response = self.client.get(reverse('dashboard:tasks'))
@@ -118,6 +138,8 @@ class DotenvConfigurationTests(SimpleTestCase):
             missing = Path(directory) / 'missing.env'
             self.assertFalse(load_dotenv(dotenv_path=missing, override=False))
 
+@demo_workspace
+@isolated_views
 class DashboardAgentGalleryTests(SimpleTestCase):
     """A public-safe role preview is never mistaken for live agent inventory."""
 
@@ -157,6 +179,8 @@ class DashboardAgentGalleryTests(SimpleTestCase):
         response = self.client.get(reverse('dashboard:home'))
         self.assertContains(response, reverse('dashboard:agents'))
 
+@demo_workspace
+@isolated_views
 class WorkspaceContextTests(SimpleTestCase):
     """Scoped examples and relationships remain server-rendered without JS."""
 

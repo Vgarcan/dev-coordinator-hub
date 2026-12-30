@@ -1,3 +1,4 @@
+{% if projects %}
 <form class="dc-scope-form" method="get" action="{{ request.path }}" data-dc-filter>
   <div class="dc-filter-field dc-context-select">
     <label for="project-scope">Project scope</label>
@@ -10,3 +11,4 @@
   </div>
   <button type="submit" class="dc-button">Apply</button>
 </form>
+{% endif %}

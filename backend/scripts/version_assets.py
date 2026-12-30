@@ -22,7 +22,7 @@ def updates():
                      lambda match: match[1] + '?v=' + digest(STATIC / 'data/workspace.json') + match[2], source)
     yield demo, source, revised
     # The JS digest must use the revised JSON reference during a write pass.
-    for path in (ROOT / 'index.html', ROOT / 'backend/templates/base.html'):
+    for path in (ROOT / 'docs/demo.html', ROOT / 'backend/templates/base.html'):
         source = path.read_text()
         def version(match):
             asset = STATIC / match['asset']

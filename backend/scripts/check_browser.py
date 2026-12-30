@@ -36,13 +36,26 @@ def servers():
         prefix = Path(temp) / 'dev-coordinator-hub'
         static = prefix / 'backend/dashboard/static'
         static.mkdir(parents=True)
-        (prefix / 'index.html').symlink_to(ROOT / 'index.html')
+        (prefix / 'index.html').symlink_to(ROOT / 'docs/demo.html')
         (static / 'dashboard').symlink_to(ROOT / 'backend/dashboard/static/dashboard')
         handler = partial(QuietHandler, directory=temp)
         with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server:
             Thread(target=server.serve_forever, daemon=True).start()
             env = dict(os.environ, DJANGO_SECRET_KEY=secrets.token_urlsafe(48),
                        DJANGO_DEBUG='1', DJANGO_ALLOWED_HOSTS='127.0.0.1', DCH_AGENT_GRANTS='')
+            # Only the disposable loopback renderer exercises views in isolation.
+            # Use a separate settings module and database outside the checkout.
+            Path(temp, 'browser_settings.py').write_text(
+                "from config.settings import *\n"
+                "DEMO_WORKSPACE = True\n"
+                "from pathlib import Path\n"
+                "DATABASES['default']['NAME'] = Path(__file__).with_name('browser.sqlite3')\n"
+                "MIDDLEWARE = [m for m in MIDDLEWARE if m != 'config.access.AdminGate']\n"
+                "SECURE_SSL_REDIRECT = False\n"
+                "TURNSTILE_SITE_KEY = TURNSTILE_SECRET_KEY = MFA_ENCRYPTION_KEY = ''\n"
+            )
+            env['PYTHONPATH'] = temp
+            env['DJANGO_SETTINGS_MODULE'] = 'browser_settings'
             process = subprocess.Popen(
                 [sys.executable, 'manage.py', 'runserver', '127.0.0.1:8765', '--noreload'],
                 cwd=ROOT / 'backend', env=env,
@@ -293,8 +306,8 @@ def check(page, url, django):
     page.set_viewport_size({'width': 1440, 'height': 900})
     tiles.filter(has_text='Repositories').click()
     if django:
-        page.wait_for_url('**/admin/login/**')
-        expect(page.locator('input[type=password]')).to_be_visible()
+        page.wait_for_url('**/accounts/login/**')
+        expect(page.locator('input[type=password]')).to_have_count(0)
         assert any(r.headers.get('x-requested-with') == 'XMLHttpRequest' for r in requests)
     else:
         expect(page.locator('h1')).to_have_text('Repositories')

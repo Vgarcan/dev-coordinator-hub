@@ -1,0 +1,35 @@
+{% extends "account/access.html" %}
+{% block title %}Iniciar sesión{% endblock %}
+{% block step %}1{% endblock %}
+{% block heading %}Iniciar sesión{% endblock %}
+{% block error %}Comprueba tus credenciales y repite la verificación de seguridad.{% endblock %}
+{% block content %}
+  {% if form.site_key %}
+    <form method="post">
+      {% csrf_token %}
+      <label for="{{ form.login.id_for_label }}">Usuario</label>
+      {{ form.login }}
+      <label for="{{ form.password.id_for_label }}">Contraseña</label>
+      <div class="password">
+        {{ form.password }}
+        <button type="button" id="toggle" hidden>Mostrar</button>
+      </div>
+      <div class="cf-turnstile" data-sitekey="{{ form.site_key }}" data-action="login"
+           data-size="flexible" data-language="es"></div>
+      <button type="submit">Continuar</button>
+    </form>
+    <script>
+      const toggle = document.getElementById('toggle');
+      const password = document.querySelector('.password input');
+      toggle.hidden = false;
+      toggle.addEventListener('click', () => {
+        const show = password.type === 'password';
+        password.type = show ? 'text' : 'password';
+        toggle.textContent = show ? 'Ocultar' : 'Mostrar';
+      });
+    </script>
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+  {% else %}
+    <p>Acceso temporalmente deshabilitado.</p>
+  {% endif %}
+{% endblock %}

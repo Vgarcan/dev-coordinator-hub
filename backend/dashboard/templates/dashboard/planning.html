@@ -21,7 +21,7 @@
       <a class="dc-button" href="{% url 'dashboard:sprints' %}?project={{ project.id }}">Sprints</a>
     </article>
   </details>
-  {% endfor %}
+  {% empty %}<p class="dc-empty-state">No projects yet.</p>{% endfor %}
 {% elif section == 'stories' %}
   {% for story in stories %}
   <details class="dc-record"><summary><i class="dc-record-icon" data-glyph="book"></i><span class="dc-record-copy"><strong>{{ story.title }}</strong><small>{{ story.id }} · {{ story.project_name }} · {{ story.points }} pts · {{ story.sprint|default:"Backlog" }}</small></span><span class="dc-tag">{% if story.done %}Done{% elif story.sprint %}Planned{% else %}Backlog{% endif %}</span></summary>

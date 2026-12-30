@@ -1,10 +1,15 @@
 {% extends 'base.html' %}
 {% block title %}Agents — Dev Coordination Hub{% endblock %}
 {% block content %}
+{% if demo_workspace %}
 <header class="dc-page-head"><div><h1>Agents</h1><p>Proposed roles and responsibilities.</p></div></header>
 <div class="dc-notice"><strong>Concept only.</strong> No agents are connected. No authentication, model availability, GPU usage or execution readiness has been verified here.</div>
 <div class="dc-stack">
     <section class="dc-panel"><header class="dc-panel-head"><h2>Coordination</h2><span class="dc-tag">Human supervised</span></header><div class="dc-panel-inner"><h3>ChatGPT</h3><p>Plans work, recommends tools and reviews evidence. Not an always-on worker or an independent approval authority.</p></div></section>
     <section class="dc-panel"><header class="dc-panel-head"><h2>Potential workers</h2><span class="dc-tag">0 connected</span></header>{% for agent in agents %}{% include 'dashboard/_agent_card.html' %}{% endfor %}</section>
 </div>
+{% else %}
+<header class="dc-page-head"><h1>Agents</h1></header>
+<section class="dc-panel"><p class="dc-empty-state">No agents are connected.</p></section>
+{% endif %}
 {% endblock %}

@@ -5,11 +5,14 @@ import secrets
 from unittest.mock import patch
 from uuid import uuid4
 
+from config.view_tests import demo_workspace, isolated_views
 from django.test import Client, TestCase
 
 from .models import AgentMessage
 
 
+@demo_workspace
+@isolated_views
 class AgentApiTests(TestCase):
     base = '/api/v1/projects/ui/'
     url = base + 'threads/THR-001/messages/'

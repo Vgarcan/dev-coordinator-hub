@@ -14,10 +14,17 @@ Including another URLconf
     1. Import the include() function: from django.urls import include, path
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
+from allauth.account.views import LoginView, LogoutView
+from allauth.mfa.base.views import authenticate
+from django.views.generic import RedirectView
 from django.contrib import admin
 from django.urls import include, path
 
 urlpatterns = [
+    path("accounts/login/", LoginView.as_view(), name="account_login"),
+    path("accounts/logout/", LogoutView.as_view(), name="account_logout"),
+    path("accounts/code/", authenticate, name="mfa_authenticate"),
+    path("admin/login/", RedirectView.as_view(pattern_name="account_login")),
     path('admin/', admin.site.urls),
     # Staff-only inventory. This route cannot dispatch work to agents.
     path('repositories/', include('repositories.urls')),

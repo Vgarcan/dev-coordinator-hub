@@ -38,21 +38,21 @@
       {% if selected_story %}<a href="{% querystring story='' %}">{{ selected_story }} ×</a>{% endif %}
       {% if search %}<a href="{% querystring q='' %}">“{{ search }}” ×</a>{% endif %}
     </nav>
-    <p class="dc-assist" role="status">Showing {{ tasks|length }} of {{ total_tasks }} fictional tasks. Simulation only. No agents are connected.</p>
+    <p class="dc-assist" role="status">Showing {{ tasks|length }} of {{ total_tasks }} tasks.{% if demo_workspace %} Simulation only. No agents are connected.{% endif %}</p>
     {% if mode == 'board' %}
       <div class="dc-board">
         {% for title, items in board_columns %}
           <section class="dc-board-column">
             <h2>{{ title }} <span class="dc-tag">{{ items|length }}</span></h2>
             {% for task in items %}{% include 'dashboard/_task_card.html' %}
-            {% empty %}<div class="dc-empty-state"><p>No examples</p></div>{% endfor %}
+            {% empty %}<div class="dc-empty-state"><p>No tasks</p></div>{% endfor %}
           </section>
         {% endfor %}
       </div>
     {% else %}
       <section class="dc-feed" aria-label="Work feed">
         {% for task in tasks %}{% include 'dashboard/_post.html' %}
-        {% empty %}<div class="dc-empty-state"><h2>No example tasks in this state</h2><a class="dc-button" href="{{ work }}?project={{ selected_project }}">Clear filters</a></div>{% endfor %}
+        {% empty %}<div class="dc-empty-state"><h2>No tasks in this state</h2><a class="dc-button" href="{{ work }}?project={{ selected_project }}">Clear filters</a></div>{% endfor %}
       </section>
     {% endif %}
   </div>
@@ -61,7 +61,7 @@
     <section class="dc-panel"><header class="dc-panel-head"><h2>Recent activity</h2><a href="{% url 'dashboard:activity' %}?project={{ selected_project }}">View all →</a></header>
       {% for event in events|slice:":3" %}{% include 'dashboard/_event.html' %}{% empty %}<p class="dc-empty-state">No updates yet.</p>{% endfor %}
     </section>
-    <p>Demo · Fictional tasks and conversations</p>
+    {% if demo_workspace %}<p>Demo · Fictional tasks and conversations</p>{% endif %}
   </aside>
   {% endif %}
 </div>

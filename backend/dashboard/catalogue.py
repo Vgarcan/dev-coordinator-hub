@@ -1,11 +1,18 @@
-"""Shared public demo records. This module never reads staff or runtime data."""
+"""Workspace navigation and records. Demo records are reserved for tests."""
 import json
+
 from datetime import date
 from pathlib import Path
 
-DATA = json.loads(
+from django.conf import settings
+
+CATALOGUE = json.loads(
     (Path(__file__).parent / 'static/dashboard/data/workspace.json').read_text(encoding='utf-8')
 )
+DATA = {key: CATALOGUE[key] for key in ('modules', 'statuses')}
+for key in ('projects', 'tasks', 'agents', 'threads', 'events', 'sprints', 'stories'):
+    DATA[key] = CATALOGUE[key] if getattr(settings, 'DEMO_WORKSPACE', False) else []
+
 ATTENTION = {'blocked', 'auth_required', 'waiting_approval', 'review', 'failed'}
 PROJECTS = {p['id']: p['name'] for p in DATA['projects']}
 STORIES = {story['id']: story for story in DATA['stories']}
@@ -37,7 +44,8 @@ def navigation(request):
     project = request.GET.get('project', '')
     if project not in PROJECTS:
         project = ''
-    return {'projects': DATA['projects'], 'selected_project': project,
+    return {'demo_workspace': getattr(settings, 'DEMO_WORKSPACE', False),
+            'projects': DATA['projects'], 'selected_project': project,
             'module_groups': DATA['modules']}
 
 

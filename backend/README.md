@@ -1,5 +1,7 @@
 # Django foundation — Dev Coordination Hub
 
+[Acceso privado, Turnstile y alta del autenticador](ACCESS.md)
+
 **Status:** early implementation scaffold, **not** a deployed coordinator or secure production application.
 
 ## Table of contents
@@ -84,21 +86,13 @@ python3.13 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 
-# This example creates an ephemeral development key for this shell session.
-# Use a persistent, securely stored key for any non-disposable environment.
-export DJANGO_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(50))')"
-export DJANGO_DEBUG=1
-export DJANGO_ALLOWED_HOSTS=127.0.0.1,localhost
-
-python manage.py check
+# Configure backend/.env using ACCESS.md first.
+python manage.py check --deploy
 python manage.py migrate
 python manage.py test
-python manage.py runserver 127.0.0.1:8000
 ```
 
-Navigate to http://127.0.0.1:8000/ (the Django landing page), or http://127.0.0.1:8000/admin/ (Django's built-in admin). The `repositories` app has one project-owned database model. `migrate` applies Django's standard migrations plus `repositories/0001_initial.py` and `dashboard/0001_agentmessage.py`. Create a local admin account with `python manage.py createsuperuser` to enter and inspect inventory records.
-
-**No inbound port forwarding is necessary** to run these local development steps.
+Use [private access setup](ACCESS.md) to enroll the administrator and configure HTTPS.
 
 ## Set up on Windows PowerShell
 
@@ -110,14 +104,10 @@ py -3.13 -m venv .venv
 .\\.venv\\Scripts\\Activate.ps1
 python -m pip install -r requirements.txt
 
-$env:DJANGO_SECRET_KEY = python -c "import secrets; print(secrets.token_urlsafe(50))"
-$env:DJANGO_DEBUG = "1"
-$env:DJANGO_ALLOWED_HOSTS = "127.0.0.1,localhost"
-
-python manage.py check
+# Configure backend/.env using ACCESS.md first.
+python manage.py check --deploy
 python manage.py migrate
 python manage.py test
-python manage.py runserver 127.0.0.1:8000
 ```
 
 The commands above set environment variables directly. This takes precedence
@@ -175,6 +165,8 @@ The original `SimpleTestCase` checks verify the home template/content and admin 
 Run `python manage.py makemigrations --check --dry-run` to verify migration consistency, followed by `python manage.py test`.
 
 ### Read-only preflight (no Django or AI tokens)
+
+[Claude Code account setup](../docs/CLAUDE_PROFILES.md) covers installation, sign-in and switching between profiles.
 
 The standard-library environment diagnostic only checks for Python 3.13, a Django import and `git`/`codex`/`claude` commands on PATH. It **does not run any CLI**, contact GitHub, validate credentials or inspect subscription quotas:
 
