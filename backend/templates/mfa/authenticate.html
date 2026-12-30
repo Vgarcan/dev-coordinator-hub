@@ -1,16 +1,16 @@
 {% extends "account/access.html" %}
-{% block title %}Verificar código{% endblock %}
+{% block title %}Verify code{% endblock %}
 {% block step %}2{% endblock %}
-{% block heading %}Verifica tu identidad{% endblock %}
-{% block error %}El código no es válido o ha caducado. Prueba con el siguiente.{% endblock %}
+{% block heading %}Verify your identity{% endblock %}
+{% block error %}The code is not valid or has expired. Try the next one.{% endblock %}
 {% block content %}
-  <p>Introduce los seis dígitos que aparecen en tu aplicación de autenticación.</p>
+  <p>Enter the six digits shown in your authenticator app.</p>
   <form method="post">
     {% csrf_token %}
-    <label for="code">Código de verificación</label>
+    <label for="code">Verification code</label>
     <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code"
            pattern="[0-9]{6}" maxlength="6" placeholder="000000" required autofocus>
-    <button type="submit">Verificar y entrar</button>
+    <button type="submit">Verify and sign in</button>
   </form>
-  <a href="{% url 'account_login' %}">← Volver al inicio de sesión</a>
+  <a href="{% url 'account_login' %}">← Back to sign in</a>
 {% endblock %}

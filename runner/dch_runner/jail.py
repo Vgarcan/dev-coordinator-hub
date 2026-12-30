@@ -29,7 +29,7 @@ def environment(**extra):
 def program_path(program):
     found = shutil.which(os.path.expanduser(program))
     if not found:
-        raise JailError(f'No se encuentra el programa "{program}".')
+        raise JailError(f'The program "{program}" was not found.')
     return Path(os.path.realpath(found))
 
 
@@ -37,7 +37,7 @@ def command(config, program, args, *, account_home, work=None, files=None):
     """Build the bubblewrap command. The project copy and ``files`` are mounted read-only."""
     bwrap = shutil.which(config.bwrap)
     if not bwrap:
-        raise JailError(f'No se encuentra bubblewrap ("{config.bwrap}").')
+        raise JailError(f'bubblewrap ("{config.bwrap}") was not found.')
     jail = [bwrap, '--unshare-all', '--share-net', '--die-with-parent', '--new-session',
             '--ro-bind', '/usr', '/usr']
     for name in SYSTEM:
@@ -85,4 +85,4 @@ def check(config):
     except (OSError, subprocess.TimeoutExpired) as error:
         raise JailError(str(error)) from None
     if result.stdout.strip() != 'ok':
-        raise JailError(result.stderr.strip()[-300:] or 'La jaula no oculta los archivos privados.')
+        raise JailError(result.stderr.strip()[-300:] or 'The sandbox does not hide private files.')

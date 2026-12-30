@@ -61,9 +61,9 @@ def progress(message):
         elif block.get('type') == 'tool_use':
             target = block.get('input') or {}
             if block.get('name') == 'Read':
-                yield plain('Lee ' + str(target.get('file_path', '')).removeprefix(jail.WORK + '/'))
+                yield plain('Reads ' + str(target.get('file_path', '')).removeprefix(jail.WORK + '/'))
             elif block.get('name') in ('Glob', 'Grep'):
-                yield plain('Busca ' + str(target.get('pattern', '')))
+                yield plain('Searches ' + str(target.get('pattern', '')))
 
 
 def final(message):
@@ -74,5 +74,5 @@ def outcome(message):
     if message.get('is_error') or message.get('subtype') != 'success':
         raise failure(plain(message.get('result') or message.get('subtype') or ''))
     if not isinstance(message.get('structured_output'), dict):
-        raise AgentError('output', 'Sin structured_output')
+        raise AgentError('output', 'No structured_output')
     return message['structured_output']

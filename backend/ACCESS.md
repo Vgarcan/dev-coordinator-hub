@@ -1,57 +1,51 @@
-# Acceso privado a Django
+# Private access to Django
 
-Ejecuta los comandos desde la raíz del repositorio con el usuario del servicio.
-Mantén el código, SQLite, Git y el entorno virtual fuera de las rutas que sirve
-el servidor de archivos. La demo se conserva en `docs/demo.html`.
+Run the commands from the root of the repository as the service user. Keep the code, SQLite, Git and
+the virtual environment outside the paths served by the file server. The demo lives in
+`docs/demo.html`.
 
-## Configuración
+## Configuration
 
-En una instalación nueva crea `backend/.env` con permisos 600 a partir de
-`.env.example`. Conserva el archivo existente al actualizar. Genera
-`DJANGO_SECRET_KEY` con `secrets.token_urlsafe(64)` y `MFA_ENCRYPTION_KEY`
-con `cryptography.fernet.Fernet.generate_key().decode()`. Guarda una copia
-cifrada de la clave MFA aparte de SQLite. Cambiarla invalida los secretos TOTP.
+In a new installation create `backend/.env` with permissions 600 from `.env.example`. Keep the
+existing file when you update. Generate `DJANGO_SECRET_KEY` with `secrets.token_urlsafe(64)` and
+`MFA_ENCRYPTION_KEY` with `cryptography.fernet.Fernet.generate_key().decode()`. Keep an encrypted
+copy of the MFA key apart from the database. Changing it invalidates the TOTP secrets.
 
-En Cloudflare Turnstile crea un widget para el dominio exacto de la oficina.
-Introduce la clave pública en `TURNSTILE_SITE_KEY` y la privada en
-`TURNSTILE_SECRET_KEY`. Configura `TURNSTILE_HOSTNAMES` con los dominios
-autorizados. Reinicia Django después de editar el archivo. Si faltan claves,
-el acceso queda cerrado. El widget requiere un dominio válido. Usa el nombre
-DNS también en la LAN, con HTTPS y un certificado válido.
+In Cloudflare Turnstile create a widget for the exact domain of the site. Put the public key in
+`TURNSTILE_SITE_KEY` and the private one in `TURNSTILE_SECRET_KEY`. Set `TURNSTILE_HOSTNAMES` to the
+authorised domains. Restart Django after editing the file. If any key is missing, access stays
+closed. The widget needs a valid domain. Use the DNS name on the LAN too, with HTTPS and a valid
+certificate.
 
-## Alta y recuperación
+## Registration and recovery
 
-En una terminal privada, sin grabación, ejecuta lo siguiente. Sustituye
-`miusuario` por el nombre elegido durante el alta.
+In a private terminal, without recording, run the following. Replace `myuser` with the name chosen
+during registration.
 
 ```bash
 source .venv/bin/activate
 python backend/manage.py migrate
 python backend/manage.py createsuperuser
-python backend/manage.py enroll_totp miusuario
+python backend/manage.py enroll_totp myuser
 ```
 
-Introduce la contraseña y copia la clave de configuración en el autenticador
-como TOTP de seis dígitos y 30 segundos. Confirma el código actual en la
-terminal. Para entrar en `/accounts/login/`, completa Turnstile, introduce
-usuario y contraseña y confirma el siguiente código en `/accounts/code/`.
-Cada administrador necesita su propio dispositivo registrado. Para sustituirlo
-usa `python backend/manage.py enroll_totp miusuario --replace` desde la
-terminal privada. Al confirmar el nuevo código se cierran todas las sesiones.
+Enter the password and copy the setup key into the authenticator as a six-digit, 30-second TOTP.
+Confirm the current code in the terminal. To sign in at `/accounts/login/`, complete Turnstile, enter
+the username and password and confirm the next code at `/accounts/code/`. Each administrator needs
+their own registered device. To replace it use
+`python backend/manage.py enroll_totp myuser --replace` from the private terminal. Confirming the new
+code closes every session.
 
-## Publicación
+## Publishing
 
-Envía todas las rutas al servicio Django por HTTPS. Si terminas TLS en un
-proxy, configura el esquema seguro en el servidor de aplicaciones y elimina
-las cabeceras de proxy aportadas por clientes. Evita la caché de páginas y
-API en el proxy y en Cloudflare. Sirve únicamente los recursos de collectstatic
-desde una carpeta pública independiente. Conserva los directorios privados
-en 700 y los secretos y SQLite en 600. Los límites de intentos y el control de
-reutilización de códigos se guardan en la base de datos y los comparten todos los
-procesos. Ejecuta `migrate` antes de reiniciar.
+Send every path to the Django service over HTTPS. If a proxy terminates TLS, set the secure scheme in
+the application server and remove proxy headers supplied by clients. Avoid caching pages and the API
+in the proxy and in Cloudflare. Serve only the collectstatic files from a separate public folder. Keep
+private folders at 700 and secrets and SQLite at 600. Attempt limits and the reuse check for codes are
+stored in the database and shared by every process. Run `migrate` before restarting.
 
-El acceso exige un superusuario activo con permisos de personal, contraseña
-y TOTP. Esta política también bloquea los clientes de API que solo presentan
-un token. La única excepción son las rutas `/runner/v1/`, que exigen el token de un runner. Entre ellas, `/runner/v1/pair/` recibe a los servidores nuevos,
-que aún no tienen token, y solo responde durante los 15 minutos siguientes a pulsar **Añadir servidor**. Las pruebas de vistas aisladas comprueban los permisos internos
-de cada vista. Las pruebas de acceso comprueban el conjunto con el filtro activo.
+Access requires an active superuser with staff permission, a password and TOTP. This policy also blocks
+API clients that only present a token. The only exception is the `/runner/v1/` routes, which require a
+runner's token. Among them, `/runner/v1/pair/` receives new servers, which have no token yet, and only
+answers during the 15 minutes after **Add server** is pressed. The isolated view tests check each
+view's own permissions. The access tests check the whole site with the filter active.

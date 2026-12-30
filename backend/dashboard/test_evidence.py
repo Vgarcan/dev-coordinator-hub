@@ -96,7 +96,7 @@ class EvidenceTests(TestCase):
         self.assertEqual(self.client.get(path).status_code, 401)
         self.assertEqual(self.read(path.replace('ui/', 'docs/')).status_code, 403)
         for public in ('/', '/stories/?project=ui', '/conversations/'):
-            self.assertNotContains(self.client.get(public), 'Private screenshot marker')
+            self.assertEqual(self.client.get(public).status_code, 302)
         self.assertEqual(self.client.get(self.private).status_code, 302)
 
     def test_invalid_images_and_relationships(self):
@@ -118,9 +118,8 @@ class EvidenceTests(TestCase):
         staff.is_superuser = True
         staff.save()
         page = self.client.get(self.private)
-        self.assertContains(page, 'Story evidence')
+        self.assertContains(page, 'Screenshots of US-124')
         self.assertContains(page, 'href="/static/dashboard/css/app.css?v=')
-        self.assertContains(page, 'src="/static/dashboard/js/evidence.js?v=')
         self.assertEqual(self.client.post(self.private, {}).status_code, 403)
         self.assertEqual(self.upload(caption='<script>marker</script>').status_code, 201)
         self.assertContains(self.client.get(self.private), '&lt;script&gt;marker&lt;/script&gt;')

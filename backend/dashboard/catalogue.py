@@ -1,4 +1,4 @@
-"""Workspace navigation and records. Demo records are reserved for tests."""
+"""Planning records and the threads of the agent API. Demo records are reserved for tests."""
 import json
 
 from datetime import date
@@ -9,7 +9,7 @@ from django.conf import settings
 CATALOGUE = json.loads(
     (Path(__file__).parent / 'static/dashboard/data/workspace.json').read_text(encoding='utf-8')
 )
-DATA = {key: CATALOGUE[key] for key in ('modules', 'statuses')}
+DATA = {}
 for key in ('projects', 'tasks', 'agents', 'threads', 'events', 'sprints', 'stories'):
     DATA[key] = CATALOGUE[key] if getattr(settings, 'DEMO_WORKSPACE', False) else []
 
@@ -37,17 +37,6 @@ def planning_records(project):
         planned = [s for s in stories if s['sprint'] == sprint['id']]
         sprints.append({**sprint, 'project_name': PROJECTS[sprint['project']], 'stories': planned, 'completed': sum(s['done'] for s in planned)})
     return stories, sprints
-
-
-def navigation(request):
-    """One catalogue drives the cockpit and menu. Staff inventory stays separate."""
-    project = request.GET.get('project', '')
-    if project not in PROJECTS:
-        project = ''
-    return {'site_name': settings.SITE_NAME,
-            'demo_workspace': getattr(settings, 'DEMO_WORKSPACE', False),
-            'projects': DATA['projects'], 'selected_project': project,
-            'module_groups': DATA['modules']}
 
 
 def timeline_data(project):

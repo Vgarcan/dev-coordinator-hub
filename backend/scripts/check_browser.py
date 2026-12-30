@@ -1,23 +1,20 @@
-"""Check both renderers on loopback, including the GitHub Pages project prefix.
+"""Check the private site and the public demo in a real browser, on loopback.
 
 Requires the Django environment, Playwright for Python and Google Chrome.
-Run from a disposable checkout after running verify.py --full.
+CHROME_PATH selects another Chromium. DCH_ONLY=pages, widths, office or plain runs one part, so they can run side by side.
 """
 from contextlib import contextmanager
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
-import secrets
-import subprocess
-import sys
+import re
 from tempfile import TemporaryDirectory
 from threading import Thread
-import time
-from urllib.error import URLError
-from urllib.request import urlopen
 
 from playwright.sync_api import expect, sync_playwright
+
+from office_sample import office
 
 ROOT = Path(__file__).resolve().parents[2]
 EVIDENCE = ROOT / 'backend/browser-evidence'
@@ -30,7 +27,7 @@ class QuietHandler(SimpleHTTPRequestHandler):
 
 
 @contextmanager
-def servers():
+def pages():
     """Serve only the public files from a temporary Pages document root."""
     with TemporaryDirectory() as temp:
         prefix = Path(temp) / 'dev-coordinator-hub'
@@ -41,42 +38,9 @@ def servers():
         handler = partial(QuietHandler, directory=temp)
         with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server:
             Thread(target=server.serve_forever, daemon=True).start()
-            env = dict(os.environ, DJANGO_SECRET_KEY=secrets.token_urlsafe(48),
-                       DJANGO_DEBUG='1', DJANGO_ALLOWED_HOSTS='127.0.0.1', DCH_AGENT_GRANTS='')
-            # Only the disposable loopback renderer exercises views in isolation.
-            # Use a separate settings module and database outside the checkout.
-            Path(temp, 'browser_settings.py').write_text(
-                "from config.settings import *\n"
-                "DEMO_WORKSPACE = True\n"
-                "from pathlib import Path\n"
-                "DATABASES['default']['NAME'] = Path(__file__).with_name('browser.sqlite3')\n"
-                "MIDDLEWARE = [m for m in MIDDLEWARE if m != 'config.access.AdminGate']\n"
-                "SECURE_SSL_REDIRECT = False\n"
-                "TURNSTILE_SITE_KEY = TURNSTILE_SECRET_KEY = MFA_ENCRYPTION_KEY = ''\n"
-            )
-            env['PYTHONPATH'] = temp
-            env['DJANGO_SETTINGS_MODULE'] = 'browser_settings'
-            process = subprocess.Popen(
-                [sys.executable, 'manage.py', 'runserver', '127.0.0.1:8765', '--noreload'],
-                cwd=ROOT / 'backend', env=env,
-            )
-            django = 'http://127.0.0.1:8765/'
             try:
-                for _ in range(50):
-                    if process.poll() is not None:
-                        raise RuntimeError('Django server exited')
-                    try:
-                        with urlopen(django, timeout=2) as response:
-                            if response.status == 200:
-                                break
-                    except URLError:
-                        time.sleep(.1)
-                else:
-                    raise RuntimeError('Django server unavailable')
-                yield f'http://127.0.0.1:{server.server_port}/{prefix.name}/', django
+                yield f'http://127.0.0.1:{server.server_port}/{prefix.name}/'
             finally:
-                process.terminate()
-                process.wait(timeout=10)
                 server.shutdown()
 
 
@@ -103,7 +67,7 @@ def check_feed(page):
         page.screenshot(path=str(EVIDENCE / f'work-{width}.jpg'), type='jpeg', quality=85, scale='css')
         if width == 1280:
             page.locator('.dc-topbar [data-start-guide]').click()
-            expect(page.locator('.dc-instructions h2')).to_have_text('Elige un proyecto')
+            expect(page.locator('.dc-instructions h2')).to_have_text('Choose a project')
             page.locator('.dc-exit').click()
             expect(page.locator('.dc-tour')).to_be_hidden()
     main.locator('.dc-chips').get_by_text('Attention').click()
@@ -129,19 +93,19 @@ def check_feed(page):
     tour = page.locator('.dc-tour')
     start = page.locator('.dc-bottom-nav [data-start-guide]')
     start.click()
-    expect(tour.get_by_text('Elige un proyecto')).to_be_visible()
+    expect(tour.get_by_text('Choose a project')).to_be_visible()
     tour.locator('.dc-spot').click()
-    expect(tour.get_by_text('De la historia al sprint')).to_be_visible()
+    expect(tour.get_by_text('From story to sprint')).to_be_visible()
     tour.locator('.dc-prev').click()
     page.keyboard.press('Escape')
     expect(tour).to_be_hidden()
     expect(start).to_be_focused()
     start.click()
     for step in range(1, 11):
-        expect(tour.locator('.dc-instructions header span')).to_have_text(f'{step} de 10')
+        expect(tour.locator('.dc-instructions header span')).to_have_text(f'{step} of 10')
         expect(tour.locator('.dc-spot')).to_be_in_viewport(ratio=.95)
         if step == 9:
-            tour.get_by_text('Ver ejemplo').click()
+            tour.get_by_text('See example').click()
             expect(tour.locator('[data-practice] section').first).to_be_visible()
         tour.locator('.dc-next').click()
     expect(tour).to_be_hidden()
@@ -162,13 +126,13 @@ def check_feed(page):
     print('Feed and guide passed')
 
 
-def check_trace_and_images(page, django):
+def check_trace_and_images(page):
     """Follow the warning to a reply and test local-only image drafts."""
     row = page.locator('.dc-schedule-row').first
     row.locator('.dc-trace > summary').click()
     expect(row.locator('.dc-trace-item')).to_contain_text('DEMO-003')
     expect(row.locator('.dc-trace-item')).to_contain_text('Confirm viewport')
-    page.screenshot(path=str(EVIDENCE / ('django-timeline.png' if django else 'pages-timeline.png')), full_page=True)
+    page.screenshot(path=str(EVIDENCE / 'pages-timeline.png'), full_page=True)
     row.locator('.dc-trace-item a').click()
     post = page.locator('.dc-post')
     expect(post).to_have_count(1)
@@ -202,13 +166,13 @@ def check_trace_and_images(page, django):
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), width
         assert dialog.evaluate('(el)=>el.scrollWidth<=el.clientWidth'), width
     page.set_viewport_size({'width': 390, 'height': 844})
-    page.screenshot(path=str(EVIDENCE / ('django-story.png' if django else 'pages-story.png')))
+    page.screenshot(path=str(EVIDENCE / 'pages-story.png'))
     page.keyboard.press('Escape')
     page.locator('.dc-bottom-nav a').first.click()
-    print('Traceability and image previews passed for', 'Django' if django else 'Pages')
+    print('Traceability and image previews passed for Pages')
 
 
-def check(page, url, django):
+def check(page, url):
     # The shared local CSS must work with external stylesheets unavailable.
     errors, requests = [], []
     page.on('pageerror', lambda e: errors.append(str(e)))
@@ -221,13 +185,12 @@ def check(page, url, django):
     expect(tiles).to_have_count(9)
     expect(page.locator('.dc-tile-icon svg:visible')).to_have_count(9)
     page.evaluate('window.sameDocument = true')
-    if not django:
-        clean = page.evaluate("""() => {
-            const target=document.createElement('div');
-            window.DCHContent.replace(target, '<script>window.untrusted=true</script><img src="javascript:alert(1)" onerror="alert(1)"><a href="javascript:alert(1)">Unsafe</a>');
-            return !target.querySelector('script') && !target.querySelector('[onerror]') && !target.querySelector('[href]') && !target.querySelector('[src]');
-        }""")
-        assert clean, 'Unsafe markup survived the DOM allowlist'
+    clean = page.evaluate("""() => {
+        const target=document.createElement('div');
+        window.DCHContent.replace(target, '<script>window.untrusted=true</script><img src="javascript:alert(1)" onerror="alert(1)"><a href="javascript:alert(1)">Unsafe</a>');
+        return !target.querySelector('script') && !target.querySelector('[onerror]') && !target.querySelector('[href]') && !target.querySelector('[src]');
+    }""")
+    assert clean, 'Unsafe markup survived the DOM allowlist'
 
     for width in (1440, 1280, 1024, 768, 390, 360, 320):
         page.set_viewport_size({'width': width, 'height': 844})
@@ -236,7 +199,7 @@ def check(page, url, django):
         if width == 390:
             expect(tiles.last).to_be_in_viewport(ratio=1)
         if width in (390,1440):
-            page.screenshot(path=str(EVIDENCE / f"{'django' if django else 'pages'}-cockpit-{width}.png"), full_page=True)
+            page.screenshot(path=str(EVIDENCE / f'pages-cockpit-{width}.png'), full_page=True)
     # Visit every public module on a narrow viewport before the linked journey.
     for name in ('Timeline', 'User stories', 'Sprints', 'Work items', 'Board',
                  'Threads', 'Agents', 'Agent API'):
@@ -260,7 +223,7 @@ def check(page, url, django):
     tiles.filter(has_text='Timeline').click()
     expect(page.locator('.dc-period')).to_have_count(2)
     expect(page.locator('.dc-period').first).to_contain_text('Needs attention')
-    check_trace_and_images(page, django)
+    check_trace_and_images(page)
     expect(page.locator('.dc-banner #project-scope')).to_have_value('ui')
     tiles.filter(has_text='User stories').click()
     summaries = page.locator('.dc-record > summary')
@@ -305,34 +268,191 @@ def check(page, url, django):
     assert all('/api/v1/' not in r.url and r.method == 'GET' for r in requests)
     page.set_viewport_size({'width': 1440, 'height': 900})
     tiles.filter(has_text='Repositories').click()
-    if django:
-        page.wait_for_url('**/accounts/login/**')
-        expect(page.locator('input[type=password]')).to_have_count(0)
-        assert any(r.headers.get('x-requested-with') == 'XMLHttpRequest' for r in requests)
-    else:
-        expect(page.locator('h1')).to_have_text('Repositories')
-        page.reload()
-        expect(summaries).to_have_count(1)
-        expect(summaries.first).to_contain_text('Developer Portal')
+    expect(page.locator('h1')).to_have_text('Repositories')
+    page.reload()
+    expect(summaries).to_have_count(1)
+    expect(summaries.first).to_contain_text('Developer Portal')
     assert not errors, errors
-    print('Browser checks passed for', 'Django' if django else 'Pages')
+    print('Browser checks passed for Pages')
+
+
+SCREENS = ('/', '/tasks/', '/tasks/?mode=board', '/conversations/', '/activity/', '/stories/', '/timeline/', '/governance/', '/agent-api/',
+           '/runners/', '/runners/projects/3/', '/runners/agents/', '/runners/agents/1/', '/runners/settings/', '/repositories/')
+
+
+def visitor(browser, address, session, errors, **options):
+    context = browser.new_context(reduced_motion='reduce', **options)
+    context.add_cookies([{'name': 'sessionid', 'value': session, 'url': address}])
+    context.set_default_timeout(5000)
+    page = context.new_page()
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    # The shared local CSS must work with external stylesheets unavailable.
+    page.route('https://**/*', lambda route: route.abort())
+    return page
+
+
+def check_widths(browser, address, session):
+    """No screen scrolls sideways, from a small phone to a desktop."""
+    errors = []
+    page = visitor(browser, address, session, errors, viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
+    for path in SCREENS:
+        page.goto(address + path)
+        for width in (320, 390, 768, 1280):
+            page.set_viewport_size({'width': width, 'height': 844})
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (path, width)
+            if path == '/':
+                page.screenshot(path=str(EVIDENCE / f'office-{width}.png'), full_page=True)
+    assert not errors, errors
+    print('Office fits every width')
+
+
+def check_office(browser, address, session):
+    """Walk through the private site as its owner would, on a phone and without a single reload."""
+    errors = []
+    page = visitor(browser, address, session, errors, viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
+    page.goto(address)
+    page.evaluate('window.sameDocument = true')
+    main, bottom, dialog = page.locator('#main-content'), page.locator('.dc-bottom-nav'), page.locator('#dc-detail-dialog')
+    tiles, posts = page.locator('.dc-tile'), main.locator('.dc-post')
+    expect(tiles).to_have_count(9)
+    expect(page.locator('.dc-tile-icon svg:visible')).to_have_count(9)
+
+    # Every module is one tap away and the way back is always in the same place.
+    for name, title in (('Work items', 'Work items'), ('Board', 'Work items'), ('Projects', 'Projects'), ('Threads', 'Threads'),
+                        ('Agents', 'Agents'), ('Agent API', 'Agent API'), ('User stories', 'User stories'),
+                        ('Sprints', 'Sprints'), ('Timeline', 'Timeline')):
+        tiles.filter(has=page.get_by_text(name, exact=True)).click()
+        expect(main.locator('h1')).to_have_text(title)
+        bottom.locator('a').first.click()
+        expect(tiles).to_have_count(9)
+
+    # The project chosen in the cockpit stays chosen in the links.
+    page.locator('#project-scope').select_option(label='shop')
+    work = tiles.filter(has=page.get_by_text('Work items', exact=True))
+    expect(work).to_have_attribute('href', re.compile('project='))
+    work.click()
+    expect(posts).to_have_count(2)
+    page.go_back()
+    expect(page.locator('#project-scope option:checked')).to_have_text('shop')
+    page.locator('#project-scope').select_option(index=0)
+    expect(work).to_have_attribute('href', '/tasks/')
+    expect(main.locator('#totals')).to_contain_text('4 to look at')
+
+    # Filters, search and the answer in place.
+    bottom.get_by_text('Work').click()
+    expect(posts).to_have_count(5)
+    main.locator('.dc-chips').get_by_text('To review').click()
+    expect(posts).to_have_count(1)
+    posts.locator('summary').first.click()
+    expect(posts.get_by_role('button', name='Save summary')).to_be_visible()
+    # Saving happens in the list itself, says so, and leaves the list ready for the next one.
+    posts.get_by_role('button', name='Save summary').click()
+    expect(main.get_by_role('status')).to_contain_text('Summary saved.')
+    expect(posts).to_have_count(0)
+    assert page.url.endswith('status=review'), page.url
+
+    # Stopping asks first, and Cancel leaves everything as it was.
+    main.locator('.dc-chips').get_by_text('All').click()
+    stop = posts.get_by_role('button', name='Stop')
+    stop.click()
+    expect(dialog).to_contain_text('Stop this request?')
+    dialog.get_by_role('button', name='Cancel').click()
+    expect(stop).to_be_enabled()
+    stop.click()
+    dialog.get_by_role('button', name='Stop').click()
+    expect(posts.get_by_role('button', name='Stopping…')).to_be_disabled()
+
+    # An explanation opens with a tap and closes with Escape.
+    bottom.get_by_text('Projects').click()
+    main.get_by_text('tools', exact=True).click()
+    expect(main.locator('h1')).to_have_text('tools')
+    main.get_by_role('button', name='Explain: Project summary').click()
+    help_box = page.get_by_role('dialog', name='Project summary')
+    expect(help_box).to_contain_text('Can it be undone?')
+    page.keyboard.press('Escape')
+    expect(help_box).to_be_hidden()
+
+    # What is typed survives an idea and leaving the page. Sending clears it.
+    text = main.get_by_role('textbox', name='Request')
+    text.fill('Look only at the payments folder.')
+    main.get_by_role('button', name='Find bugs').click()
+    assert text.input_value().startswith('Look only at the payments folder.\n\nFind likely bugs')
+    bottom.get_by_text('Agents').click()
+    expect(main.locator('h1')).to_have_text('Agents')
+    page.go_back()
+    expect(text).to_have_value(re.compile('^Look only'))
+    main.get_by_role('button', name='Send request').dblclick()
+    expect(main.locator('h1')).to_have_text('Request on tools')
+    expect(main.get_by_role('button', name='Stop')).to_be_visible()
+    page.go_back()
+    expect(main.get_by_text('See current work')).to_be_visible()
+
+    # What changes on the server appears by itself.
+    page.goto(address + '/tasks/')
+    page.evaluate('window.sameDocument = true')
+    other = visitor(browser, address, session, errors)
+    other.goto(address + '/tasks/')
+    waiting = posts.filter(has_text='Look only')
+    expect(waiting).to_contain_text('Queued')
+    other.locator('.dc-post').filter(has_text='Look only').get_by_role('button', name='Stop').click()
+    other.locator('#dc-detail-dialog').get_by_role('button', name='Stop').click()
+    expect(waiting).to_contain_text('Stopped', timeout=9000)
+
+    # Search, theme and menu.
+    page.get_by_role('button', name='Search').first.click()
+    dialog.locator('input').fill('likely bugs')
+    page.keyboard.press('Enter')
+    expect(posts.first).to_contain_text('tools')
+    page.locator('[data-dc-theme-toggle]').click()
+    expect(page.locator('html')).to_have_attribute('data-dc-theme', 'dark')
+    page.locator('.dc-mobile-menu summary').click()
+    expect(page.locator('.dc-mobile-nav').get_by_role('button', name='Sign out')).to_be_visible()
+    page.keyboard.press('Escape')
+    assert page.evaluate('window.sameDocument === true'), 'Unexpected page reload'
+
+    # Without a connection nothing is lost and the page says so.
+    bottom.get_by_text('Settings').click()
+    expect(main.locator('h1')).to_have_text('Settings')
+    page.context.set_offline(True)
+    bottom.get_by_text('Agents').click()
+    expect(main.get_by_role('alert')).to_contain_text('could not be loaded')
+    expect(main.locator('h1')).to_have_text('Settings')
+    page.context.set_offline(False)
+
+    # When the session ends the next tap goes to the sign-in page.
+    page.context.clear_cookies()
+    bottom.get_by_text('Agents').click()
+    page.wait_for_url('**/login/**')
+    assert not errors, errors
+    print('Office journey passed')
+
+
+def check_plain(browser, address, session):
+    """The same buttons work with JavaScript turned off."""
+    page = visitor(browser, address, session, [], java_script_enabled=False, viewport={'width': 320, 'height': 720})
+    page.goto(address)
+    page.locator('.dc-tile').filter(has_text='Projects').click()
+    page.get_by_text('cooking-blog', exact=True).click()
+    page.get_by_role('textbox', name='Request').fill('Without JavaScript')
+    page.get_by_role('button', name='Send request').click()
+    expect(page.locator('h1')).to_have_text('Request on cooking-blog')
+    page.get_by_role('button', name='Stop').click()
+    expect(page.get_by_text('You stopped it.')).to_be_visible()
+    print('Office works without JavaScript')
 
 
 if __name__ == '__main__':
-    with servers() as urls, sync_playwright() as playwright:
-        browser = playwright.chromium.launch(channel='chrome')
-        for index, address in enumerate(urls):
-            tab = browser.new_page(has_touch=True, is_mobile=True, device_scale_factor=2)
-            check(tab, address, django=bool(index))
-            tab.close()
-        # The Django fallback keeps planning navigable with JS turned off.
-        tab = browser.new_page(java_script_enabled=False, viewport={'width': 320, 'height': 720})
-        tab.route('https://**/*', lambda route: route.abort())
-        tab.goto(urls[1])
-        tab.locator('#project-scope').select_option('ui')
-        tab.locator('.dc-scope-form button').click()
-        tab.locator('.dc-tile').filter(has_text='User stories').click()
-        tab.locator('summary').filter(has_text='US-124').click()
-        expect(tab.get_by_text('Acceptance criteria').first).to_be_visible()
-        print('Browser checks passed for Django without JavaScript')
+    only = os.environ.get('DCH_ONLY', '')
+    with sync_playwright() as playwright:
+        path = os.environ.get('CHROME_PATH')
+        browser = playwright.chromium.launch(**({'executable_path': path} if path else {'channel': 'chrome'}))
+        if only in ('', 'pages'):
+            with pages() as url:
+                tab = browser.new_page(has_touch=True, is_mobile=True, device_scale_factor=2)
+                check(tab, url)
+                tab.close()
+        for name, journey in (('widths', check_widths), ('office', check_office), ('plain', check_plain)):
+            if only in ('', name):
+                with office() as (address, session):
+                    journey(browser, address, session)
         browser.close()

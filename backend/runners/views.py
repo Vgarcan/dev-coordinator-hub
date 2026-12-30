@@ -1,34 +1,57 @@
 """Projects and jobs. These screens only queue work: nothing here runs a command."""
+from uuid import UUID
+
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
+from .glossary import IDEAS
 from .models import Agent, Job, Project, Runner
+from .office import active_projects
 
 
 def ready_agents(project):
     return Agent.objects.filter(account__runner=project.runner_id, account__ready=True).select_related('account')
 
 
+def back(request, name, *args):
+    """Return to the screen where the button was, if it is one of ours."""
+    target = request.POST.get('next', '')
+    if target.startswith('/') and url_has_allowed_host_and_scheme(target, None):
+        return redirect(target)
+    return redirect(name, *args)
+
+
 @staff_member_required
 def index(request):
+    projects = list(active_projects())
+    opened = {job.project_id: job for job in Job.objects.filter(state__in=Job.OPEN)}
+    for item in projects:
+        item.open_job = opened.get(item.pk)
     return render(request, 'runners/index.html', {
-        'projects': Project.objects.filter(enabled=True, available=True).select_related('runner'),
-        'waiting': Project.objects.filter(enabled=False, available=True).count(),
-        'runners': Runner.objects.exclude(token_sha256=None), 'view_label': 'Proyectos',
+        'projects': projects, 'waiting': Project.objects.filter(enabled=False, available=True).count(),
+        'runners': Runner.objects.exclude(token_sha256=None),
     })
 
 
 @staff_member_required
 def project(request, pk):
     item = get_object_or_404(Project.objects.select_related('runner'), pk=pk)
-    jobs = list(item.jobs.all()[:10])
+    jobs = list(item.jobs.select_related('project')[:10])
+    try:
+        previous = item.jobs.filter(pk=UUID(request.GET.get('repeat', ''))).first()
+    except ValueError:
+        previous = None
     return render(request, 'runners/project.html', {
-        'project': item, 'jobs': jobs, 'view_label': item.key, 'agents': ready_agents(item),
+        'project': item, 'jobs': jobs, 'agents': ready_agents(item), 'ideas': IDEAS,
         'open_job': next((job for job in jobs if job.is_open), None),
+        'prompt': previous.prompt if previous else '',
+        'chosen_agent': previous.agent if previous else jobs[0].agent if jobs else '',
     })
 
 
@@ -42,9 +65,9 @@ def request_job(request, pk):
     prompt = request.POST.get('prompt', '').replace('\x00', '').strip()
     kind = request.POST.get('kind')
     if kind not in Job.Kind.values or not agent or not item.usable:
-        messages.error(request, 'Ese proyecto o ese agente no están disponibles ahora.')
+        messages.error(request, 'That project or that agent is not available right now.')
     elif kind == Job.Kind.ASK and not 0 < len(prompt) <= 8000:
-        messages.error(request, 'Escribe el encargo (máximo 8000 caracteres).')
+        messages.error(request, 'Write the request (8000 characters at most).')
     else:
         try:
             with transaction.atomic():
@@ -54,16 +77,17 @@ def request_job(request, pk):
                     prompt=prompt if kind == Job.Kind.ASK else '', requested_by=request.user.get_username())
             return redirect('runners:job', key=created.pk)
         except IntegrityError:
-            messages.error(request, 'Ya hay un trabajo abierto en este proyecto.')
+            messages.error(request, 'This project already has work in progress.')
     return redirect('runners:project', pk=pk)
 
 
 @staff_member_required
 def job(request, key):
     item = get_object_or_404(Job.objects.select_related('project__runner'), pk=key)
+    page, _, anchor = (item.fix[2] if item.fix else '').partition('#')
     return render(request, 'runners/job.html', {
         'job': item, 'project': item.project, 'events': item.events.all(),
-        'view_label': 'Trabajo', 'live': item.is_open,
+        'fix_url': reverse('runners:' + page) + (anchor and '#' + anchor) if page else '',
     })
 
 
@@ -75,7 +99,7 @@ def cancel(request, key):
     Job.objects.filter(pk=key, state=Job.State.QUEUED).update(
         state=Job.State.CANCELLED, finished=timezone.now())
     Job.objects.filter(pk=key, state=Job.State.RUNNING).update(cancel_requested=True)
-    return redirect('runners:job', key=key)
+    return back(request, 'runners:job', key)
 
 
 @staff_member_required
@@ -85,7 +109,9 @@ def review(request, key):
     with transaction.atomic():
         item = get_object_or_404(Job.objects.select_related('project'), pk=key)
         accepted = request.POST.get('decision') == 'accept'
-        if Job.objects.filter(pk=key, kind=Job.Kind.CARD, state=Job.State.DONE, accepted=None).update(accepted=accepted) and accepted:
-            Project.objects.filter(pk=item.project_id).update(
-                card=item.result, card_commit=item.commit, card_at=timezone.now())
-    return redirect('runners:project', pk=item.project_id)
+        if Job.objects.filter(pk=key, kind=Job.Kind.CARD, state=Job.State.DONE, accepted=None).update(accepted=accepted):
+            if accepted:
+                Project.objects.filter(pk=item.project_id).update(
+                    card=item.result, card_commit=item.commit, card_at=timezone.now())
+            messages.success(request, 'Summary saved.' if accepted else 'Summary discarded.')
+    return back(request, 'runners:project', item.project_id)

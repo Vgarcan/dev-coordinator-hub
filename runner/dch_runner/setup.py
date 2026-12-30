@@ -17,27 +17,27 @@ from .office import Office, OfficeError
 UNIT = 'dch-runner.service'
 PAIR_MINUTES = 15
 
-TEMPLATE = '''# Configuración del runner en este servidor. Guía: docs/CONFIGURATION.md
-# Las rutas admiten ~ y variables de entorno. Se aplica sin reiniciar.
-# Las cuentas, los modelos y los agentes se gestionan en Office.
+TEMPLATE = '''# Runner configuration for this server. Guide: docs/CONFIGURATION.md
+# Paths accept ~ and environment variables. Changes apply without a restart.
+# Accounts, models and agents are managed in Office.
 
 name = {name}
-language = "español"        # idioma por defecto
+language = "English"        # default language of the answers
 
 [office]
 url = {url}
-token_file = "token"        # junto a este archivo, permisos 600
+token_file = "token"        # next to this file, permissions 600
 poll_seconds = 5
-web_accounts = true         # false: solo valen las cuentas de este archivo
+web_accounts = true         # false: only the accounts in this file count
 
 [limits]
-timeout_minutes = 30        # máximo por trabajo. Office puede bajarlo, no subirlo
+timeout_minutes = 30        # maximum per request. Office can lower it, not raise it
 
 [sandbox]
 bwrap = "bwrap"
-read_only = []              # rutas extra que el agente puede leer
+read_only = []              # extra paths the agent may read
 
-# Zona permitida: Office solo puede activar proyectos de estas carpetas.
+# Allowed folders: Office can only enable projects inside them.
 '''
 
 
@@ -56,19 +56,19 @@ def pair(url, name, wait=3):
     token = secrets.token_urlsafe(32)
     office = Office(url, token)
     code = str(office.post('pair/', {'name': name}).get('code'))
-    print(f'\nEscribe este código en Office, en Ajustes, dentro de «Añadir servidor»:\n\n    {code}\n\n'
-          f'Este servidor aparecerá como «{name}». Esperando…', flush=True)
+    print(f'\nType this code in Office, in Settings, under "Add server":\n\n    {code}\n\n'
+          f'This server will appear as "{name}". Waiting…', flush=True)
     deadline = time.monotonic() + PAIR_MINUTES * 60
     while time.monotonic() < deadline:
         time.sleep(wait)
         try:
             office.post('hello/', {})
-            print('Conectado con Office.')
+            print('Connected to Office.')
             return token
         except OfficeError as error:
             if error.status not in (401, None):
                 raise
-    raise ConfigError('El código ha caducado. Vuelve a empezar.')
+    raise ConfigError('The code has expired. Start again.')
 
 
 def create(path, url, name, token):
@@ -93,14 +93,14 @@ def add_folder(path, folder, name=None):
     try:
         folder = Path(folder).expanduser().resolve()
     except RuntimeError:
-        raise ConfigError(f'{folder}: ese usuario no existe.') from None
+        raise ConfigError(f'{folder}: that user does not exist.') from None
     if not folder.is_dir():
-        raise ConfigError(f'{folder} no es una carpeta.')
+        raise ConfigError(f'{folder} is not a folder.')
     if any(item.path == folder for item in config.folders):
-        raise ConfigError(f'{folder} ya está autorizada.')
+        raise ConfigError(f'{folder} is already allowed.')
     check_folder(folder, [path.parent.resolve(), config.state_dir, *(item.home for item in config.accounts)])
     if not name:
-        name = base = re.sub(r'[^a-zA-Z0-9_.-]+', '-', folder.name).strip('-._')[:36] or 'proyecto'
+        name = base = re.sub(r'[^a-zA-Z0-9_.-]+', '-', folder.name).strip('-._')[:36] or 'project'
         number = 2
         while any(item.name == name for item in config.folders):
             name, number = f'{base}-{number}', number + 1
@@ -110,17 +110,17 @@ def add_folder(path, folder, name=None):
 
 def choose_folders(path):
     found = list(projects.repositories(Path.home().resolve(), 2))
-    print('\n¿Qué puede ver Office en este servidor? Los proyectos que elijas aparecerán apagados en Ajustes.')
+    print('\nWhat may Office see on this server? The projects you choose will appear disabled in Settings.')
     for number, repository in enumerate(found, 1):
         print(f'{number:>4}  {repository}')
-    print('También vale la ruta de una carpeta con varios proyectos: los nuevos aparecerán solos.')
-    for item in input('Números o rutas, separados por comas: ').split(','):
+    print('You can also give the path of a folder with several projects: new ones will appear by themselves.')
+    for item in input('Numbers or paths, separated by commas: ').split(','):
         item = item.strip()
         if not item:
             continue
         folder = found[int(item) - 1] if item.isdigit() and 0 < int(item) <= len(found) else item
         try:
-            print(f'  {folder}: {", ".join(add_folder(path, folder)) or "sin repositorios todavía"}')
+            print(f'  {folder}: {", ".join(add_folder(path, folder)) or "no repositories yet"}')
         except ConfigError as error:
             print(f'  {error}')
 
@@ -134,7 +134,7 @@ def sign_in(path):
         rows = None
     config = config.with_web_accounts(rows)
     if not config.accounts and shutil.which(os.path.expanduser(config.program('claude'))):
-        name = input('\nPara conectar tu cuenta de Claude, ponle un nombre, por ejemplo personal (Enter: ahora no): ').strip()
+        name = input('\nTo connect your Claude account, give it a name, for example personal (Enter: not now): ').strip()
         if name:
             config = append(path, f'[[accounts]]\nname = {toml_text(name)}\nprovider = "claude"\n')
             providers.login(config.accounts[0])
@@ -143,7 +143,7 @@ def sign_in(path):
         if (providers.of(account).SIGN_IN_FROM_OFFICE or not shutil.which(os.path.expanduser(account.program))
                 or providers.signed_in(config, account)):
             continue
-        if input(f'\n¿Iniciar sesión ahora en la cuenta «{account.name}»? [s/N] ').strip().lower() == 's':
+        if input(f'\nSign in to the "{account.name}" account now? [y/N] ').strip().lower() == 'y':
             providers.login(account)
 
 
@@ -151,7 +151,7 @@ def unit(path, default):
     chosen = '' if path == default else ' --config "{}"'.format(str(path).replace('%', '%%'))
     program = sys.executable.replace('%', '%%')
     return f'''[Unit]
-Description=Dev Coordination Hub runner
+Description=Dev Office runner
 StartLimitIntervalSec=0
 
 [Service]
@@ -177,28 +177,28 @@ def install_service(path, default):
         try:
             result = subprocess.run(command, capture_output=True, text=True, timeout=90)
         except (OSError, subprocess.TimeoutExpired) as error:
-            raise ConfigError(f'No se pudo crear el servicio: {error}. Usa dch-runner run.') from None
+            raise ConfigError(f'The service could not be created: {error}. Use dch-runner run.') from None
         if result.returncode:
-            raise ConfigError(f'No se pudo crear el servicio ({" ".join(command)}): {result.stderr.strip()[-200:]}')
-    print('El runner queda en marcha y arrancará con el servidor.')
+            raise ConfigError(f'The service could not be created ({" ".join(command)}): {result.stderr.strip()[-200:]}')
+    print('The runner is working and will start with the server.')
 
 
 def setup(path, options, default):
     """Everything in one go. Repeating it updates the service and keeps the settings."""
     if not sys.stdin.isatty():
-        raise ConfigError('La instalación hace preguntas: ejecútala en una terminal.')
+        raise ConfigError('The setup asks questions: run it in a terminal.')
     if not path.exists():
         if not options.office:
-            raise ConfigError('Falta --office con la dirección de tu Office.')
+            raise ConfigError('--office with the address of your Office is missing.')
         url = check_url(options.office)
         name = options.name or re.sub(r'[^a-zA-Z0-9_-]+', '-', socket.gethostname().split('.')[0]).strip('-_')[:40]
         if not NAME.fullmatch(name):
-            raise ConfigError('Elige un nombre con --name: letras, números, guion y guion bajo.')
+            raise ConfigError('Choose a name with --name: letters, numbers, hyphens and underscores.')
         create(path, url, name, pair(url, name))
     if not load(path).folders:
         choose_folders(path)
     try:
         sign_in(path)
     except (ConfigError, jail.JailError) as error:
-        print(f'La cuenta queda pendiente: {error}')
+        print(f'The account is still pending: {error}')
     install_service(path, default)

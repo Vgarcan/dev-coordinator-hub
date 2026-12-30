@@ -81,7 +81,7 @@ def progress(message):
     if message.get('type') != 'item.started' or not isinstance(item, dict):
         return
     if item.get('type') == 'command_execution':
-        yield plain('Ejecuta ' + str(item.get('command', '')))
+        yield plain('Runs ' + str(item.get('command', '')))
 
 
 def final(message):
@@ -102,5 +102,5 @@ def outcome(message):
     except ValueError:
         result = None
     if not isinstance(result, dict):
-        raise AgentError('output', 'La respuesta no es un objeto JSON')
+        raise AgentError('output', 'The answer is not a JSON object')
     return result

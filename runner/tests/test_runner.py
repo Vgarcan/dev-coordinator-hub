@@ -36,7 +36,7 @@ class ConfigTests(Case):
 
     def test_typing_mistakes_are_explained(self):
         self.setup.edit('[[folders]]', '[[folders]]\ndeep = 3')
-        self.rejects('opción desconocida: deep')
+        self.rejects('unknown option: deep')
 
     def test_insecure_address(self):
         self.setup.edit('https://', 'http://')
@@ -48,11 +48,11 @@ class ConfigTests(Case):
 
     def test_unknown_provider(self):
         self.setup.edit('"claude"', '"otro"')
-        self.rejects('no disponible')
+        self.rejects('not available')
 
     def test_folders_that_would_expose_credentials(self):
         self.setup.edit(f'path = "{self.setup.code}"', f'path = "{self.setup.root}"')
-        self.rejects('privada')
+        self.rejects('private')
         for folder in (Path.home(), Path('/'), Path.home().parent):
             with self.assertRaises(ConfigError):
                 check_folder(Path(os.path.realpath(folder)), [])
@@ -60,7 +60,7 @@ class ConfigTests(Case):
     def test_link_to_the_home_folder(self):
         (self.setup.root / 'link').symlink_to(Path.home())
         self.setup.edit(f'path = "{self.setup.code}"', f'path = "{self.setup.root}/link"')
-        self.rejects('demasiado amplia')
+        self.rejects('too wide')
 
 
 class CommandTests(Case):
@@ -136,8 +136,8 @@ class CommandTests(Case):
     def test_scan_marks_permission(self):
         repository(self.setup.root / 'elsewhere')
         output = self.call('scan', str(self.setup.root))[1]
-        self.assertRegex(output, r'autorizado +\S+/code/app')
-        self.assertRegex(output, r'sin permiso +\S+/elsewhere')
+        self.assertRegex(output, r'(?m)^allowed +\S+/code/app')
+        self.assertRegex(output, r'not allowed +\S+/elsewhere')
 
 
 class ProjectTests(Case):
@@ -194,7 +194,7 @@ class ClaudeTests(unittest.TestCase):
             {'type': 'tool_use', 'name': 'Read', 'input': {'file_path': '/work/a.py'}}]}}
         lines = list(claude.progress(message))
         self.assertTrue(all(line.isprintable() and len(line) <= 300 for line in lines))
-        self.assertEqual(lines[1], 'Lee a.py')
+        self.assertEqual(lines[1], 'Reads a.py')
 
     def test_agent_only_gets_reading_tools(self):
         args = claude.arguments(ACCOUNT, job())
@@ -209,7 +209,7 @@ ACCOUNT = type('A', (), {'model': ''})
 
 
 def job(config=None, **values):
-    config = config or type('C', (), {'language': 'español', 'timeout_minutes': 15})
+    config = config or type('C', (), {'language': 'English', 'timeout_minutes': 15})
     return agent.read_job(config, {'id': '0' * 36, 'project': 'code/app', 'account': 'personal', **values})
 
 
@@ -228,8 +228,8 @@ class JobTests(unittest.TestCase):
     def test_prompt_keeps_braces_and_puts_the_owner_first(self):
         text = agent.write_prompt(job(kind='ask', prompt='usa {language} y {x}', instructions='Eres Ana'), ['a.py'], True)
         self.assertIn('usa {language} y {x}', text)
-        self.assertLess(text.index('Eres Ana'), text.index('Encargo:'))
-        self.assertIn('lista parcial', text)
+        self.assertLess(text.index('Eres Ana'), text.index('Request:'))
+        self.assertIn('partial list', text)
 
 
 class CodexTests(unittest.TestCase):
@@ -296,7 +296,7 @@ class JailTests(Case):
         lines = []
         card = self.run_card(lambda new: lines.extend(new))
         self.assertEqual(card['summary'], 'visible:; lista:si; Proyecto de prueba')
-        self.assertEqual(lines, ['Lee README.md'])
+        self.assertEqual(lines, ['Reads README.md'])
 
     def test_failures_have_a_reason(self):
         for session, code in (('login', 'login'), ('crash', 'agent'), ('shapeless', 'output'),
@@ -334,7 +334,7 @@ class JailTests(Case):
                                instructions='Eres Ana', model='gpt-test', effort='low')
         self.assertIn('esquema:si persona:si', result['answer'])
         self.assertIn('--model gpt-test --effort low', result['answer'])
-        self.assertEqual(lines, ['Ejecuta cat README.md'])
+        self.assertEqual(lines, ['Runs cat README.md'])
 
     def test_errors_written_outside_the_result_are_understood(self):
         account = self.codex_account()

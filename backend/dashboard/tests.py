@@ -1,114 +1,207 @@
+"""The workspace shows real jobs, and says so honestly when there is nothing to show."""
+from datetime import timedelta
+import re
+from uuid import uuid4
+
 from config.view_tests import demo_workspace, isolated_views
-from django.test import SimpleTestCase
+from django.test import Client, SimpleTestCase, TestCase
 from django.urls import reverse
+from django.utils import timezone
+
+from runners.glossary import TERMS
+from runners.models import Account, Agent, Change, Job, JobEvent, Project, Runner
+from runners.urls import urlpatterns
+from runners.tests import CARD, Base as RunnerBase
+from runners.templatetags.office import plain, rich
+
+SCREENS = ('/', '/tasks/', '/tasks/?mode=board', '/conversations/', '/activity/', '/stories/', '/sprints/', '/timeline/',
+           '/governance/', '/agent-api/', '/repositories/', '/runners/', '/runners/agents/', '/runners/agents/new/', '/runners/settings/')
+
 
 @isolated_views
-class EmptyWorkspaceTests(SimpleTestCase):
-    def test_initial_workspace(self):
-        response = self.client.get('/', {'project': 'ui'})
-        self.assertContains(response, 'Abrir proyectos')
-        self.assertEqual(response.context['selected_project'], '')
-        for key in ('projects', 'tasks', 'stories', 'sprints', 'agents', 'threads', 'events'):
-            self.assertEqual(response.context[key], [])
-        for path in ('/', '/projects/', '/stories/', '/sprints/', '/timeline/',
-                     '/tasks/', '/tasks/?mode=board', '/activity/', '/conversations/'):
+class WorkspaceTests(RunnerBase):
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.staff)
+
+    def other(self, key='code/dos'):
+        return Project.objects.create(runner=self.runner, key=key, commit='b' * 40, enabled=True)
+
+    def test_every_screen_needs_staff(self):
+        for path in SCREENS:
+            with self.subTest(path=path):
+                self.assertEqual(Client().get(path).status_code, 302)
+                self.assertEqual(self.client.get(path).status_code, 200)
+
+    def test_every_button_needs_staff(self):
+        for route in urlpatterns:
+            kwargs = {'pk': 1} if '<int:pk>' in str(route.pattern) else {'key': uuid4()} if '<uuid:key>' in str(route.pattern) else {}
+            address = reverse('runners:' + route.name, kwargs=kwargs)
+            with self.subTest(route=route.name):
+                for answer in (Client().get(address), Client().post(address)):
+                    # A button may refuse the method first. Nothing gets further than that.
+                    self.assertIn(answer.status_code, (302, 405))
+                    self.assertTrue(answer.status_code == 405 or '/login/' in answer.url)
+
+    def test_screens_share_the_shell_and_every_button_points_to_something(self):
+        job = self.job(state='done', result=CARD, agent='Ana')
+        used = set()
+        for path in (*SCREENS, f'/runners/projects/{self.project.pk}/', f'/runners/jobs/{job.pk}/', f'/runners/agents/{self.agent.pk}/'):
+            html = self.client.get(path).content.decode()
+            ids = re.findall(r'\sid="([^"]+)"', html)
+            with self.subTest(path=path):
+                self.assertIn('<html lang="en">', html)
+                self.assertIn('Dev Office</title>', html)
+                self.assertEqual(html.count('<h1'), 1)
+                self.assertEqual(len(ids), len(set(ids)), [name for name in ids if ids.count(name) > 1])
+                self.assertFalse(set(re.findall(r'(?:popovertarget|data-copy|aria-labelledby|for)="([^"]+)"', html)) - set(ids))
+                self.assertEqual(len(re.findall(r'<(?:div|section|p|nav)[^>]*\sdata-live', html)),
+                                 len(re.findall(r'<(?:div|section|p|nav)[^>]*\sid="[^"]+"[^>]*\sdata-live', html)))
+            used |= set(re.findall(r'class="why" popovertarget="help-([a-z]+)"', html))
+        # The rest appear while the settings are unlocked or a server is connected.
+        self.assertLessEqual(used, set(TERMS))
+        self.assertGreaterEqual(len(used), len(TERMS) - 3, set(TERMS) - used)
+
+    def test_new_installation(self):
+        for model in (Agent, Account, Project, Runner):
+            model.objects.all().delete()
+        self.assertContains(self.client.get('/'), 'Connect the server that holds your code.')
+        for path in SCREENS:
             with self.subTest(path=path):
                 page = self.client.get(path)
+                self.assertEqual(page.status_code, 200)
                 self.assertNotContains(page, 'DEMO-')
-                self.assertNotContains(page, 'dc-demo-label')
-                self.assertNotContains(page, 'data-start-guide')
 
+    def test_the_first_steps_are_offered_one_at_a_time(self):
+        self.assertNotContains(self.client.get('/'), 'Create your first agent.')
+        Agent.objects.all().delete()
+        self.assertContains(self.client.get('/'), 'Create your first agent.')
+        Project.objects.all().delete()
+        self.assertContains(self.client.get('/'), 'Enable the first project')
+        Account.objects.all().delete()
+        self.assertContains(self.client.get('/'), 'Connect your Claude or ChatGPT account.')
+
+    def test_cockpit_counts_work_and_says_what_needs_the_owner(self):
+        Runner.objects.update(last_seen=timezone.now() - timedelta(hours=1))
+        self.job(state='running', agent='Ana', kind='ask', prompt='Look at this')
+        self.job(project=self.other(), state='done', result=CARD)
+        self.job(project=self.other('code/tres'), state='failed', error='limit')
+        page = self.client.get('/')
+        self.assertNotContains(page, 'Connect the chat account')  # Nobody uses it yet.
+        Agent.objects.create(name='Beto', account=self.chat)
+        page = self.client.get('/')
+        for text in ('1 in progress', '1 to review', '3 enabled', 'casa is not responding', 'Summary of dos ready',
+                     'Connect the chat account', 'The request on tres failed', 'Ana: working'):
+            self.assertContains(page, text)
+        self.assertContains(page, 'class="dc-tile"', count=9)
+
+    def test_a_later_success_clears_the_warning(self):
+        self.job(state='failed', error='limit')
+        self.assertContains(self.client.get('/'), 'The request on app failed')
+        self.job(state='done', kind='ask', prompt='x', result={'answer': 'y'})
+        self.assertNotContains(self.client.get('/'), 'The request on app failed')
+
+    def test_project_scope(self):
+        self.job(kind='ask', prompt='Question de app', state='done', result={'answer': 'x'})
+        self.job(project=self.other(), kind='ask', prompt='Question de dos', state='done', result={'answer': 'x'})
+        Change.objects.create(user='owner', text='A setting')
+        for path in ('/', '/tasks/', '/tasks/?mode=board', '/conversations/', '/activity/'):
+            with self.subTest(path=path):
+                everything = self.client.get(path)
+                self.assertContains(everything, 'Question de app')
+                self.assertContains(everything, 'Question de dos')
+                scoped = self.client.get(path + ('&' if '?' in path else '?') + f'project={self.project.pk}')
+                self.assertContains(scoped, 'Question de app')
+                self.assertNotContains(scoped, 'Question de dos')
+        for value in ('x', '-1', '٣', '99999999999999999999', '777'):
+            self.assertContains(self.client.get('/tasks/', {'project': value}), 'Question de dos')
+
+    def test_filters_search_and_board(self):
+        self.job(state='queued', kind='ask', prompt='Waiting', agent='Ana')
+        other = self.other()
+        self.job(project=other, state='done', kind='ask', prompt='Question <b>finished</b>', result={'answer': '**Yes**'}, agent='Beto')
+        self.job(project=other, state='done', result=CARD)
+        self.job(project=other, state='failed', error='timeout', kind='ask', prompt='The one that failed')
+        expected = {'': 4, 'open': 1, 'review': 1, 'done': 1, 'failed': 1, 'made-up': 4}
+        for status, count in expected.items():
+            with self.subTest(status=status):
+                self.assertContains(self.client.get('/tasks/', {'status': status}), 'class="dc-post dc-panel"', count=count)
+        page = self.client.get('/tasks/', {'q': 'finished'})
+        self.assertContains(page, 'Question &lt;b&gt;finished&lt;/b&gt;')
+        self.assertContains(page, '<strong>Yes</strong>')
+        self.assertEqual([job.prompt for job in page.context['page']], ['Question <b>finished</b>'])
+        self.assertContains(self.client.get('/tasks/', {'agent': 'Beto'}), 'class="dc-post dc-panel"', count=1)
+        board = self.client.get('/tasks/', {'mode': 'board'})
+        self.assertContains(board, 'class="dc-board-column"', count=4)
+        self.assertEqual([len(rows) for _, rows in board.context['columns']], [1, 0, 1, 2])
+
+    def test_pages_keep_the_filters(self):
+        for number in range(17):
+            self.job(state='done', kind='ask', prompt=f'Question {number}', result={'answer': 'x'})
+        self.assertContains(self.client.get('/tasks/', {'q': 'Question'}), 'q=Question&amp;page=2')
+        self.assertContains(self.client.get('/tasks/', {'q': 'Question', 'page': '2'}), 'class="dc-post dc-panel"', count=2)
+        self.assertEqual(self.client.get('/tasks/', {'page': 'x'}).status_code, 200)
+
+    def test_actions_return_to_the_screen_where_they_were(self):
+        job = self.job()
+        cancel = reverse('runners:cancel', args=[job.pk])
+        self.assertEqual(self.client.post(cancel, {'next': '/tasks/?status=open'}).url, '/tasks/?status=open')
+        for bad in ('//evil.example/', 'https://evil.example/', 'javascript:alert(1)', '/\\evil.example', ''):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.client.post(cancel, {'next': bad}).url, reverse('runners:job', args=[job.pk]))
+
+    def test_repeating_only_fills_the_form(self):
+        old = self.job(kind='ask', prompt='And <this>?', agent='Ana', state='done', result={'answer': 'x'})
+        page = self.client.get(reverse('runners:project', args=[self.project.pk]), {'repeat': str(old.pk)})
+        self.assertContains(page, 'And &lt;this&gt;?</textarea>')
+        other = self.client.get(reverse('runners:project', args=[self.other().pk]), {'repeat': str(old.pk)})
+        self.assertNotContains(other, 'And &lt;this')
+        self.assertEqual(self.client.get(reverse('runners:project', args=[self.project.pk]), {'repeat': 'x'}).status_code, 200)
+        self.assertEqual(Job.objects.count(), 1)
+
+    def test_running_work_shows_its_last_step(self):
+        job = self.job(state='running', kind='ask', prompt='x')
+        for number, text in enumerate(('Copy ready', 'Reads README.md')):
+            JobEvent.objects.create(job=job, seq=number, text=text)
+        page = self.client.get('/tasks/')
+        self.assertContains(page, 'Reads README.md')
+        self.assertContains(page, 'data-confirm=')
+
+    def test_old_addresses(self):
+        self.assertRedirects(self.client.get('/projects/'), '/runners/')
+        self.assertRedirects(self.client.get('/agents/'), '/runners/agents/')
 
 
 @demo_workspace
 @isolated_views
-class DashboardHomeTests(SimpleTestCase):
-    """Keep the initial user-facing route and its truthful status testable."""
+class PlanningTests(TestCase):
+    """The planning screens keep working with records, although the site cannot create them yet."""
 
-    def test_home_page_renders_without_a_database(self):
-        response = self.client.get(reverse('dashboard:home'))
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Project cockpit')
-        self.assertContains(response, 'Not connected to agents')
-        self.assertTemplateUsed(response, 'dashboard/home.html')
-        self.assertTemplateUsed(response, 'base.html')
-        self.assertTemplateUsed(response, 'dashboard/_task_card.html')
-        self.assertTemplateUsed(response, 'partials/_module.html')
-        self.assertTemplateUsed(response, 'partials/_site_header.html')
-        self.assertTemplateUsed(response, 'partials/_nav_links.html')
-        self.assertContains(response, 'class="dc-desktop-nav"')
-        self.assertContains(response, 'class="dc-mobile-menu"')
-        self.assertContains(response, 'dashboard/css/app.css')
-        self.assertContains(response, 'Skip to main content')
-        self.assertContains(response, 'aria-current="page"')
-        self.assertContains(response, reverse('repositories:list'))
-        self.assertContains(response, reverse('dashboard:tasks'))
-        self.assertContains(response, reverse('dashboard:agents'))
+    def setUp(self):
+        from django.contrib.auth.models import User
+        self.client.force_login(User.objects.create_superuser('owner'))
 
-    def test_admin_requires_authentication(self):
-        """The standard Django admin must not expose its index anonymously."""
-        response = self.client.get('/admin/')
-        self.assertEqual(response.status_code, 302)
-        self.assertIn('/admin/login/', response['Location'])
+    def test_story_sprint_and_calendar(self):
+        page = self.client.get('/stories/', {'story': 'US-124'})
+        self.assertEqual([story['id'] for story in page.context['stories']], ['US-124'])
+        self.assertContains(page, 'Acceptance criteria')
+        self.assertContains(page, 'sprint=SP-12')
+        self.assertContains(self.client.get('/sprints/', {'sprint': 'SP-12'}), '1/2 stories complete')
+        backlog = self.client.get('/stories/', {'project': 'ui', 'sprint': 'backlog'})
+        self.assertEqual([story['id'] for story in backlog.context['stories']], ['US-127'])
+        self.assertContains(self.client.get('/stories/', {'project': 'ui', 'sprint': 'SP-07'}), 'No user stories yet')
+        self.assertContains(self.client.get('/timeline/'), 'class="dc-period"')
 
-@demo_workspace
-@isolated_views
-class DashboardTaskDemoTests(SimpleTestCase):
-    """Keep fictional task browsing separate from operational coordination."""
 
-    def test_demo_page_uses_shared_templates(self):
-        response = self.client.get(reverse('dashboard:tasks'))
-        self.assertEqual(response.status_code, 200)
-        self.assertTemplateUsed(response, 'dashboard/tasks.html')
-        self.assertTemplateUsed(response, 'dashboard/_post.html')
-        self.assertTemplateUsed(response, 'base.html')
-        self.assertContains(response, 'Simulation only')
-        self.assertContains(response, 'No agents are connected')
-        self.assertContains(response, 'DEMO-001')
-        self.assertEqual(len(response.context['tasks']), 11)
+class FormattingTests(SimpleTestCase):
+    def test_answers_are_escaped_before_they_are_formatted(self):
+        html = rich('# Uno\n**dos** `<b>`\n- a\n- [x](javascript:alert(1))\n1. b\n```\n<script>x</script>\n**no**\n```\n<img src=x onerror=1>')
+        self.assertEqual(html, '<h3>Uno</h3><p><strong>dos</strong> <code>&lt;b&gt;</code></p><ul><li>a</li>'
+                               '<li>[x](javascript:alert(1))</li></ul><ol><li>b</li></ol><pre>&lt;script&gt;x&lt;/script&gt;\n**no**</pre>'
+                               '<p>&lt;img src=x onerror=1&gt;</p>')
+        self.assertEqual(rich('```\nsin cerrar'), '<pre>sin cerrar</pre>')
+        self.assertEqual(plain('## Uno\n- **dos** `tres`'), 'Uno dos tres')
 
-    def test_status_filter_is_read_only(self):
-        response = self.client.get(reverse('dashboard:tasks'), {'status': 'review'})
-        self.assertEqual([item['id'] for item in response.context['tasks']], ['DEMO-003'])
-        self.assertContains(response, 'DEMO-003')
-        self.assertNotContains(response, 'DEMO-001')
-
-    def test_unknown_status_does_not_change_results(self):
-        response = self.client.get(reverse('dashboard:tasks'), {'status': 'untrusted'})
-        self.assertFalse(response.context['is_filtered'])
-        self.assertEqual(len(response.context['tasks']), 11)
-
-    def test_no_mock_records_for_a_valid_status(self):
-        response = self.client.get(reverse('dashboard:tasks'), {'status': 'running'})
-        self.assertEqual(response.context['tasks'], [])
-        self.assertContains(response, 'No tasks in this state')
-
-    def test_mock_page_has_no_write_controls(self):
-        response = self.client.get(reverse('dashboard:tasks'))
-        self.assertNotContains(response, 'method="post"')
-        self.assertNotContains(response, 'Run agent')
-        self.assertNotContains(response, 'Approve task')
-
-    def test_auth_required_is_a_read_only_provider_bound_pause(self):
-        response = self.client.get(reverse('dashboard:tasks'), {
-            'status': 'auth_required',
-        })
-        self.assertEqual(
-            [(item['id'], item['auth_provider']) for item in response.context['tasks']],
-            [('DEMO-005', 'codex'), ('DEMO-006', 'claude')],
-        )
-        self.assertTemplateUsed(response, 'dashboard/_auth_required_help.html')
-        self.assertContains(response, 'Authentication required')
-        self.assertContains(response, 'codex login')
-        self.assertContains(response, 'claude auth login')
-        self.assertContains(response, 'No credentials or device codes')
-        self.assertNotContains(response, 'method="post"')
-        self.assertNotContains(response, '<input type="password"')
-
-    def test_normal_task_filters_never_show_auth_instructions(self):
-        response = self.client.get(reverse('dashboard:tasks'), {'status': 'review'})
-        self.assertNotContains(response, 'codex login')
-        self.assertNotContains(response, 'claude auth login')
 
 class DotenvConfigurationTests(SimpleTestCase):
     """Local .env is optional and never overwrites process configuration."""
@@ -137,131 +230,3 @@ class DotenvConfigurationTests(SimpleTestCase):
         with tempfile.TemporaryDirectory() as directory:
             missing = Path(directory) / 'missing.env'
             self.assertFalse(load_dotenv(dotenv_path=missing, override=False))
-
-@demo_workspace
-@isolated_views
-class DashboardAgentGalleryTests(SimpleTestCase):
-    """A public-safe role preview is never mistaken for live agent inventory."""
-
-    def test_gallery_renders_three_fictional_profiles(self):
-        response = self.client.get(reverse('dashboard:agents'))
-        self.assertEqual(response.status_code, 200)
-        self.assertTemplateUsed(response, 'dashboard/agents.html')
-        self.assertTemplateUsed(response, 'dashboard/_agent_card.html')
-        self.assertTemplateUsed(response, 'base.html')
-        self.assertTemplateUsed(response, 'partials/_nav_links.html')
-        self.assertEqual(
-            [agent['key'] for agent in response.context['agents']],
-            ['codex', 'claude', 'ollama'],
-        )
-        self.assertContains(response, 'Codex CLI')
-        self.assertContains(response, 'Claude Code')
-        self.assertContains(response, 'Ollama')
-        self.assertContains(response, 'Concept only')
-        self.assertContains(response, 'Not connected')
-
-    def test_gallery_has_no_agent_controls_or_backend_probes(self):
-        response = self.client.get(reverse('dashboard:agents'))
-        self.assertNotContains(response, 'method="post"')
-        self.assertNotContains(response, 'Run agent')
-        self.assertNotContains(response, 'Connect agent')
-        self.assertNotContains(response, 'Approve task')
-        self.assertContains(response, 'No authentication, model availability,')
-
-    def test_navigation_marks_only_agents_active(self):
-        response = self.client.get(reverse('dashboard:agents'))
-        rendered = response.content.decode('utf-8')
-        # Template whitespace between attributes is intentional.
-        self.assertRegex(rendered, r'href="/agents/"\s+aria-current="page"')
-        self.assertNotRegex(rendered, r'href="/"\s+aria-current="page"')
-
-    def test_overview_links_to_gallery(self):
-        response = self.client.get(reverse('dashboard:home'))
-        self.assertContains(response, reverse('dashboard:agents'))
-
-@demo_workspace
-@isolated_views
-class WorkspaceContextTests(SimpleTestCase):
-    """Scoped examples and relationships remain server-rendered without JS."""
-
-    def test_project_scope_filters_overview(self):
-        response = self.client.get(reverse('dashboard:home'), {'project': 'ui'})
-        self.assertEqual([item['id'] for item in response.context['tasks']], ['DEMO-003', 'DEMO-007', 'DEMO-008', 'DEMO-010', 'DEMO-011'])
-        self.assertEqual(len(response.context['threads']), 1)
-        self.assertContains(response, 'Navigation review requested')
-
-    def test_attention_filter_and_search(self):
-        response = self.client.get(reverse('dashboard:tasks'), {'status': 'attention', 'q': 'Codex'})
-        self.assertEqual([item['id'] for item in response.context['tasks']], ['DEMO-005'])
-
-    def test_conversation_links_to_work_item(self):
-        response = self.client.get(reverse('dashboard:conversations'), {'task': 'DEMO-003', 'project': 'ui'})
-        self.assertContains(response, 'Review test evidence')
-        self.assertNotContains(response, 'Missing authorisation')
-        self.assertContains(response, '/tasks/?q=DEMO-003')
-        self.assertContains(response, 'Read-only preview')
-        self.assertNotContains(response, 'method="post"')
-
-    def test_activity_never_claims_live_telemetry(self):
-        response = self.client.get(reverse('dashboard:activity'))
-        self.assertContains(response, 'not a live audit trail')
-        self.assertEqual(response.status_code, 200)
-
-    def test_governance_reports_unverified_quota(self):
-        response = self.client.get(reverse('dashboard:governance'))
-        self.assertContains(response, 'Actual quota is unknown')
-
-    def test_ajax_get_renders_same_server_template(self):
-        response = self.client.get(reverse('dashboard:tasks'), HTTP_X_REQUESTED_WITH='XMLHttpRequest')
-        self.assertTemplateUsed(response, 'base.html')
-        self.assertContains(response, 'id="main-content"')
-
-    def test_project_to_story_to_sprint_and_work(self):
-        project = {'project': 'ui'}
-        response = self.client.get(reverse('dashboard:home'), project)
-        self.assertContains(response, 'class="dc-tile"', count=9)
-        self.assertContains(response, '/stories/?project=ui')
-        response = self.client.get(reverse('dashboard:stories'), {**project, 'story': 'US-124'})
-        self.assertEqual(len(response.context['stories']), 1)
-        self.assertContains(response, 'Acceptance criteria')
-        self.assertContains(response, 'sprint=SP-12')
-        response = self.client.get(reverse('dashboard:sprints'), {**project, 'sprint': 'SP-12'})
-        self.assertEqual(response.context['sprints'][0]['completed'], 1)
-        self.assertContains(response, '1/2 stories complete')
-        response = self.client.get(reverse('dashboard:tasks'), {
-            **project, 'story': 'US-124', 'mode': 'board',
-        })
-        self.assertEqual([t['id'] for t in response.context['tasks']], ['DEMO-003', 'DEMO-011'])
-        self.assertContains(response, 'class="dc-board-column"', count=4)
-
-    def test_backlog_and_cross_project_sprint(self):
-        response = self.client.get(reverse('dashboard:stories'), {'project': 'ui', 'sprint': 'backlog'})
-        self.assertEqual([s['id'] for s in response.context['stories']], ['US-127'])
-        response = self.client.get(reverse('dashboard:stories'), {'project': 'ui', 'sprint': 'SP-07'})
-        self.assertContains(response, 'No stories match this scope.')
-
-    def test_work_feed_shows_public_discussions_in_recent_order(self):
-        response = self.client.get(reverse('dashboard:tasks'))
-        self.assertTemplateUsed(response, 'dashboard/_post.html')
-        self.assertTemplateUsed(response, 'dashboard/_messages.html')
-        self.assertContains(response, 'class="dc-discussion"', count=3)
-        self.assertContains(response, 'data-practice', count=3)
-        self.assertEqual([t['id'] for t in response.context['tasks'][:3]],
-                         ['DEMO-004', 'DEMO-003', 'DEMO-001'])
-        filtered = self.client.get(reverse('dashboard:tasks'), {'project': 'ui', 'status': 'attention'})
-        self.assertContains(filtered, 'class="dc-post dc-panel"', count=1)
-        self.assertContains(filtered, '3 messages')
-        self.assertNotContains(filtered, 'no immutable approval')
-
-    def test_switch_project_with_story_and_an_empty_thread(self):
-        from unittest.mock import patch
-        from .catalogue import DATA
-
-        empty = {**DATA['threads'][2], 'messages': []}
-        with patch.dict(DATA, {'threads': [empty]}):
-            response = self.client.get(reverse('dashboard:tasks'), {
-                'project': 'docs', 'story': 'US-124',
-            })
-        self.assertEqual(response.context['selected_story'], '')
-        self.assertContains(response, 'class="dc-post dc-panel"', count=2)
-        self.assertNotContains(response, 'class="dc-discussion"')

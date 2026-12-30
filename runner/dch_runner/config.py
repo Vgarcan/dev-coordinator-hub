@@ -86,32 +86,32 @@ def default_path():
 
 def _table(data, where, allowed):
     if not isinstance(data, dict):
-        raise ConfigError(f'{where}: se esperaba una tabla.')
+        raise ConfigError(f'{where}: expected a table.')
     unknown = sorted(set(data) - set(allowed))
     if unknown:
-        raise ConfigError(f'{where}: opción desconocida: {", ".join(unknown)}.')
+        raise ConfigError(f'{where}: unknown option: {", ".join(unknown)}.')
     return data
 
 
 def _get(data, where, key, kind, default=None):
     value = data.get(key, default)
     if value is None:
-        raise ConfigError(f'{where}: falta "{key}".')
+        raise ConfigError(f'{where}: "{key}" is missing.')
     if type(value) is not kind:
-        raise ConfigError(f'{where}: "{key}" tiene un tipo incorrecto.')
+        raise ConfigError(f'{where}: "{key}" has the wrong type.')
     return value
 
 
 def _number(data, where, key, default, low, high):
     value = _get(data, where, key, int, default)
     if not low <= value <= high:
-        raise ConfigError(f'{where}: "{key}" debe estar entre {low} y {high}.')
+        raise ConfigError(f'{where}: "{key}" must be between {low} and {high}.')
     return value
 
 
 def _name(value, where):
     if not NAME.fullmatch(value):
-        raise ConfigError(f'{where}: el nombre "{value}" solo admite letras, números, punto, guion y guion bajo.')
+        raise ConfigError(f'{where}: the name "{value}" may only have letters, numbers, dots, hyphens and underscores.')
     return value
 
 
@@ -130,24 +130,24 @@ def check_url(url):
     parts = urlsplit(url)
     local = parts.hostname in ('127.0.0.1', 'localhost', '::1')
     if not parts.hostname or parts.scheme not in ('https', 'http') or (parts.scheme == 'http' and not local):
-        raise ConfigError('La dirección de Office debe empezar por https://.')
+        raise ConfigError('The Office address must start with https://.')
     return url
 
 
 def private_text(path, what):
     try:
         if stat.S_IMODE(path.stat().st_mode) & 0o077:
-            raise ConfigError(f'{what} ({path}) debe tener permisos 600.')
+            raise ConfigError(f'{what} ({path}) must have permissions 600.')
         return path.read_text(encoding='utf-8').strip()
     except OSError as error:
-        raise ConfigError(f'No se puede leer {what} ({path}): {error.strerror}.') from None
+        raise ConfigError(f'Cannot read {what} ({path}): {error.strerror}.') from None
 
 
 def _unique(items, what):
     names = [item.name for item in items]
     repeated = {name for name in names if names.count(name) > 1}
     if repeated:
-        raise ConfigError(f'{what} con nombre repetido: {", ".join(sorted(repeated))}.')
+        raise ConfigError(f'{what} with a repeated name: {", ".join(sorted(repeated))}.')
     return tuple(items)
 
 
@@ -155,20 +155,20 @@ def check_folder(path, protected):
     """Reject folders wide enough to hand over credentials or the whole account."""
     home = Path(os.path.realpath(Path.home()))
     if path == home or path in home.parents:
-        raise ConfigError(f'{path} es demasiado amplia. Autoriza cada proyecto: "dch-runner scan" los lista.')
+        raise ConfigError(f'{path} is too wide. Allow each project: "dch-runner scan" lists them.')
     for item in protected:
         if path == item or path in item.parents or item in path.parents:
-            raise ConfigError(f'{path} contiene o comparte la carpeta privada {item}. Elige otra.')
+            raise ConfigError(f'{path} contains or shares the private folder {item}. Choose another one.')
 
 
 def load(path=None):
     path = Path(path).expanduser().absolute() if path else default_path()
     base = path.parent
     try:
-        data = tomllib.loads(private_text(path, 'La configuración'))
+        data = tomllib.loads(private_text(path, 'The configuration'))
     except tomllib.TOMLDecodeError as error:
-        raise ConfigError(f'{path} no es TOML válido: {error}.') from None
-    _table(data, 'Configuración', ('name', 'language', 'state_dir', 'office', 'limits', 'sandbox',
+        raise ConfigError(f'{path} is not valid TOML: {error}.') from None
+    _table(data, 'Configuration', ('name', 'language', 'state_dir', 'office', 'limits', 'sandbox',
                                     'programs', 'folders', 'accounts'))
 
     office = _table(data.get('office', {}), '[office]', ('url', 'token_file', 'poll_seconds', 'web_accounts'))
@@ -177,20 +177,20 @@ def load(path=None):
     limits = _table(data.get('limits', {}), '[limits]', ('timeout_minutes',))
     sandbox = _table(data.get('sandbox', {}), '[sandbox]', ('bwrap', 'read_only'))
     state_home = os.environ.get('XDG_STATE_HOME') or '~/.local/state'
-    state_dir = _path(_get(data, 'Configuración', 'state_dir', str, f'{state_home}/dch-runner'), base)
+    state_dir = _path(_get(data, 'Configuration', 'state_dir', str, f'{state_home}/dch-runner'), base)
 
     programs = _table(data.get('programs', {}), '[programs]', PROVIDERS)
     for provider in programs:
         _get(programs, '[programs]', provider, str)
 
     accounts = []
-    for number, row in enumerate(_get(data, 'Configuración', 'accounts', list, []), 1):
-        where = f'[[accounts]] n.º {number}'
+    for number, row in enumerate(_get(data, 'Configuration', 'accounts', list, []), 1):
+        where = f'[[accounts]] no. {number}'
         _table(row, where, ('name', 'provider', 'home', 'program', 'model'))
         name = _name(_get(row, where, 'name', str), where)
         provider = _get(row, where, 'provider', str)
         if provider not in PROVIDERS:
-            raise ConfigError(f'{where}: proveedor "{provider}" no disponible. Por ahora: {", ".join(PROVIDERS)}.')
+            raise ConfigError(f'{where}: provider "{provider}" is not available. For now: {", ".join(PROVIDERS)}.')
         accounts.append(Account(
             name=name, provider=provider,
             home=_path(_get(row, where, 'home', str, f'~/.config/{provider}-profiles/{name}'), base),
@@ -200,8 +200,8 @@ def load(path=None):
 
     protected = [Path(os.path.realpath(base)), state_dir, *(account.home for account in accounts)]
     folders = []
-    for number, row in enumerate(_get(data, 'Configuración', 'folders', list, []), 1):
-        where = f'[[folders]] n.º {number}'
+    for number, row in enumerate(_get(data, 'Configuration', 'folders', list, []), 1):
+        where = f'[[folders]] no. {number}'
         _table(row, where, ('name', 'path', 'depth'))
         folder = _path(_get(row, where, 'path', str), base)
         check_folder(folder, protected)
@@ -212,18 +212,18 @@ def load(path=None):
 
     read_only = _get(sandbox, '[sandbox]', 'read_only', list, [])
     if not all(isinstance(item, str) for item in read_only):
-        raise ConfigError('[sandbox]: "read_only" debe ser una lista de rutas.')
+        raise ConfigError('[sandbox]: "read_only" must be a list of paths.')
     extra = tuple(_path(item, base) for item in read_only)
     for item in extra:
         check_folder(item, protected)
 
     token_file = _path(_get(office, '[office]', 'token_file', str, 'token'), base)
     return Config(
-        path=path, name=_name(_get(data, 'Configuración', 'name', str), 'Configuración'),
-        office_url=url, token=private_text(token_file, 'El token'),
+        path=path, name=_name(_get(data, 'Configuration', 'name', str), 'Configuration'),
+        office_url=url, token=private_text(token_file, 'The token'),
         token_file=token_file,
-        folders=_unique(folders, 'Carpetas'), accounts=_unique(accounts, 'Cuentas'),
-        language=_get(data, 'Configuración', 'language', str, 'español'),
+        folders=_unique(folders, 'Folders'), accounts=_unique(accounts, 'Accounts'),
+        language=_get(data, 'Configuration', 'language', str, 'English'),
         timeout_minutes=_number(limits, '[limits]', 'timeout_minutes', 15, 1, 240),
         poll_seconds=_number(office, '[office]', 'poll_seconds', 5, 1, 60),
         bwrap=_get(sandbox, '[sandbox]', 'bwrap', str, 'bwrap'), read_only=extra, state_dir=state_dir,

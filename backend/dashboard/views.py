@@ -1,131 +1,97 @@
-"""Server-rendered destinations with scoped GET links and progressive Fetch."""
-from django.conf import settings
-from django.shortcuts import redirect, render
+"""The workspace screens. They read jobs and settings; every change lives in the runners application."""
+from django.contrib.admin.views.decorators import staff_member_required
+from django.core.paginator import Paginator
+from django.db.models import Count, Q
+from django.shortcuts import render
 
-from .catalogue import ATTENTION, DATA, PROJECTS, STORIES, navigation, planning_records, scoped, timeline_data
+from runners.models import Agent, Job
+from runners.office import REVIEW, activity as recent, attention, next_step, scoped, selected, tiles
+
+from .catalogue import PROJECTS, planning_records, timeline_data
+
+FILTERS = {
+    'open': ('In progress', Q(state__in=Job.OPEN)),
+    'review': ('To review', REVIEW),
+    'done': ('Done', Q(state=Job.State.DONE) & ~REVIEW),
+    'failed': ('Failed', Q(state=Job.State.FAILED)),
+}
 
 
-def _project(request):
-    return navigation(request)['selected_project']
-
-
+@staff_member_required
 def home(request):
-    """Bring all modules and the priority queue within a single tap."""
-    project = _project(request)
-    tasks = scoped('tasks', project)
-    threads = scoped('threads', project)
-    stories, sprints = planning_records(project)
-    attention = [task for task in tasks if task['status'] in ATTENTION]
+    """Bring all modules and what needs the owner within a single tap."""
+    project = selected(request)
     return render(request, 'dashboard/home.html', {
-        'tasks': tasks, 'attention_tasks': attention, 'attention_count': len(attention),
-        'threads': threads, 'events': scoped('events', project), 'view_label': 'Cockpit',
-        'stories': stories, 'sprints': sprints, 'agents': DATA['agents'],
-        'active_count': sum(s['state'] == 'Active' for s in sprints),
-        'done_count': sum(t['status'] == 'done' for t in tasks),
+        'counts': tiles(project), 'attention': attention(project), 'events': recent(project, 5), 'next_step': next_step(),
     })
 
 
+@staff_member_required
+def task_list(request):
+    """The same jobs as a feed or as a board, with the filters in the address."""
+    project, status = selected(request), request.GET.get('status', '')
+    query, agent = request.GET.get('q', '').strip()[:100], request.GET.get('agent', '')[:40]
+    everything = scoped(project).prefetch_related('events')
+    if agent:
+        everything = everything.filter(agent=agent)
+    if query:
+        everything = everything.filter(Q(prompt__icontains=query) | Q(project__key__icontains=query) | Q(agent__icontains=query))
+    counts = everything.aggregate(all=Count('pk'), **{key: Count('pk', filter=rule) for key, (_, rule) in FILTERS.items()})
+    status = status if status in FILTERS else ''
+    jobs = everything.filter(FILTERS[status][1]) if status else everything
+    context = {
+        'mode': 'board' if request.GET.get('mode') == 'board' else 'list', 'status': status, 'search': query, 'agent': agent,
+        'filters': [('', 'All', counts['all']), *((key, label, counts[key]) for key, (label, _) in FILTERS.items())],
+        'agents': Agent.objects.values_list('name', flat=True), 'filtered': bool(status or query or agent or project),
+        'opened': counts['open'],
+    }
+    if context['mode'] == 'board':
+        context['columns'] = [
+            ('Queued', everything.filter(state=Job.State.QUEUED)), ('Working', everything.filter(state=Job.State.RUNNING)),
+            ('To review', everything.filter(REVIEW)),
+            ('Finished', everything.exclude(REVIEW).exclude(state__in=Job.OPEN)[:12])]
+    else:
+        context |= {'page': Paginator(jobs, 15).get_page(request.GET.get('page')), 'events': recent(project, 4)}
+    return render(request, 'dashboard/tasks.html', context)
+
+
+@staff_member_required
+def conversations(request):
+    """What was asked and what was answered, one conversation per job."""
+    jobs = scoped(selected(request)).filter(kind=Job.Kind.ASK, state=Job.State.DONE)
+    return render(request, 'dashboard/conversations.html', {'page': Paginator(jobs, 20).get_page(request.GET.get('page'))})
+
+
+@staff_member_required
+def activity(request):
+    return render(request, 'dashboard/activity.html', {'events': recent(selected(request))})
+
+
+@staff_member_required
 def planning(request, section):
     """Stories may be in the backlog or assigned to one sprint in their project."""
-    project = '' if section == 'projects' else _project(request)
-    stories, sprints = planning_records(project)
-    story = request.GET.get('story', '')[:40]
-    if story and section == 'stories':
-        stories = [s for s in stories if s['id'] == story]
-    sprint = request.GET.get('sprint', '')[:40]
-    if sprint and section == 'stories':
-        stories = [s for s in stories if (s['sprint'] or 'backlog') == sprint]
-    if sprint and section == 'sprints':
-        sprints = [s for s in sprints if s['id'] == sprint]
-    label = {'projects': 'Projects', 'stories': 'User stories', 'sprints': 'Sprints'}[section]
+    project = request.GET.get('project', '')
+    stories, sprints = planning_records(project if project in PROJECTS else '')
+    story, sprint = request.GET.get('story', '')[:40], request.GET.get('sprint', '')[:40]
+    if section == 'stories':
+        stories = [s for s in stories if (not story or s['id'] == story) and (not sprint or (s['sprint'] or 'backlog') == sprint)]
+    else:
+        sprints = [s for s in sprints if not sprint or s['id'] == sprint]
     return render(request, 'dashboard/planning.html', {
-        'section': section, 'view_label': label, 'stories': stories, 'sprints': sprints,
-        'sprint_filter': sprint, 'story_filter': story, 'project_rows': [
-            {**p, 'count': len(scoped('stories', p['id']))} for p in DATA['projects']
-        ],
-    })
+        'section': section, 'stories': stories, 'sprints': sprints, 'chosen': sprint or story})
 
 
-def task_list(request):
-    """Preserve project/story filters while switching between list and board."""
-    status = request.GET.get('status', '')
-    if status not in dict(DATA['statuses']) and status != 'attention':
-        status = ''
-    query = request.GET.get('q', '').strip()[:100]
-    project = _project(request)
-    story = request.GET.get('story', '')[:40]
-    # Native form submission can keep a hidden story from the previous project.
-    if project and story in STORIES and STORIES[story]['project'] != project:
-        story = ''
-    candidates = scoped('tasks', project)
-    threads = {t['task']: t for t in scoped('threads', project) if t['messages']}
-    # Surface the most recent discussions first. Never read private API messages.
-    feed = sorted(candidates, key=lambda t: threads[t['id']]['messages'][-1]['time']
-                  if t['id'] in threads else '', reverse=True)
-    tasks = [
-        {**task, 'thread': threads.get(task['id']), 'project_name': PROJECTS[task['project']],
-         'initials': ''.join(word[0] for word in PROJECTS[task['project']].split())[:2]}
-        for task in feed
-        if (not status or task['status'] == status or
-            (status == 'attention' and task['status'] in ATTENTION))
-        and (not story or task['story'] == story)
-        and (not query or query.casefold() in ' '.join(
-            (task['id'], task['title'], task['repository'], task['agent'], task['story'])
-        ).casefold())
-    ]
-    mode = 'board' if request.GET.get('mode') == 'board' else 'list'
-    groups = (
-        ('Planned', {'draft', 'ready', 'preparing'}),
-        ('In progress', {'running', 'review', 'waiting_approval'}),
-        ('Blocked', {'blocked', 'failed', 'auth_required'}),
-        ('Closed', {'done', 'cancelled'}),
-    )
-    return render(request, 'dashboard/tasks.html', {
-        'quick_filters': [('', 'All'), ('attention', 'Attention'), ('ready', 'Ready'), ('done', 'Done')],
-        'status_text': dict(DATA['statuses']).get(status, ''),
-        'events': scoped('events', project),
-        'mode': mode, 'selected_story': story, 'story': STORIES.get(story),
-        'board_columns': [(name, [t for t in tasks if t['status'] in states])
-                          for name, states in groups],
-        'tasks': tasks, 'total_tasks': len(candidates),
-        'status_choices': [('attention', 'Needs attention'), *DATA['statuses']],
-        'selected_status': status, 'search': query,
-        'is_filtered': bool(status or query or project or story), 'view_label': 'Work items',
-    })
-
-
-def agent_gallery(request):
-    if not getattr(settings, 'DEMO_WORKSPACE', False):
-        return redirect('runners:agents')
-    return render(request, 'dashboard/agents.html', {
-        'agents': DATA['agents'], 'view_label': 'Agents',
-    })
-
-
-def conversations(request):
-    """Public examples only. Private API messages never enter this response."""
-    task_id = request.GET.get('task', '')[:40]
-    threads = [t for t in scoped('threads', _project(request)) if not task_id or t['task'] == task_id]
-    return render(request, 'dashboard/conversations.html', {
-        'threads': threads, 'selected_task': task_id, 'view_label': 'Threads',
-    })
-
-
-def activity(request):
-    return render(request, 'dashboard/activity.html', {
-        'events': scoped('events', _project(request)), 'view_label': 'Activity',
-    })
-
-
-def governance(request):
-    return render(request, 'dashboard/governance.html', {'view_label': 'Security & limits'})
-
-
-def api_guide(request):
-    return render(request, 'dashboard/api.html', {'view_label': 'Agent API'})
-
-
+@staff_member_required
 def timeline(request):
-    return render(request, 'dashboard/timeline.html', {
-        'schedule': timeline_data(_project(request)), 'view_label': 'Timeline',
-    })
+    project = request.GET.get('project', '')
+    return render(request, 'dashboard/timeline.html', {'schedule': timeline_data(project if project in PROJECTS else '')})
+
+
+@staff_member_required
+def governance(request):
+    return render(request, 'dashboard/governance.html')
+
+
+@staff_member_required
+def api_guide(request):
+    return render(request, 'dashboard/api.html')

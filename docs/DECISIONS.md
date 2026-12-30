@@ -33,6 +33,7 @@
 | D-020 | The owner manages servers, accounts, default models and agents in Office. Changes that widen access need a fresh TOTP code and are recorded | **Agreed 2026-12-30** | Office sends names and limits from a closed list, never commands or paths. The host checks them again |
 | D-021 | A new server pairs with a short code shown in its terminal and typed in Office. The route is open only while the owner allows it | **Agreed 2026-12-30** | The token is never shown or copied |
 | D-022 | Installing, updating, widening the zone and signing in to Claude stay in the host's terminal. Office will not include a terminal | **Agreed 2026-12-30** | They would turn a web intrusion into control of the user account. Remote access goes through SSH on a private network |
+| D-023 | The private site is called Dev Office, keeps the cockpit design and is written in English. It shows real work and its buttons respond without reloading | **Agreed 2026-12-30** | The owner tried a full redesign and preferred this one. Planning screens stay empty until they can hold real records |
 
 ## How to change a decision
 

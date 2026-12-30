@@ -1,20 +1,19 @@
-{% with here=request.resolver_match.url_name %}
-<a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:home' %}{% if selected_project %}?project={{ selected_project|urlencode }}{% endif %}"
- {% if here == 'home' %}aria-current="page"{% endif %}>Cockpit</a>
-{% if not demo_workspace %}<a class="dc-nav-link" lang="es" href="{% url 'runners:index' %}" {% if here == 'index' or here == 'project' or here == 'job' %}aria-current="page"{% endif %}>Proyectos</a>
-<a class="dc-nav-link" lang="es" href="{% url 'runners:agents' %}" {% if here == 'agents' or here == 'agent' or here == 'agent-new' %}aria-current="page"{% endif %}>Agentes</a>
-<a class="dc-nav-link" lang="es" href="{% url 'runners:settings' %}" {% if here == 'settings' %}aria-current="page"{% endif %}>Ajustes</a>{% endif %}
+{% with here=request.resolver_match.view_name %}{% with scope=selected_project.pk %}
+<a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:home' %}{% if scope %}?project={{ scope }}{% endif %}" {% if here == 'dashboard:home' %}aria-current="page"{% endif %}>Cockpit</a>
+{% if primary %}<a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:tasks' %}{% if scope %}?project={{ scope }}{% endif %}" {% if here == 'dashboard:tasks' or here == 'runners:job' %}aria-current="page"{% endif %}>Work items</a>
+<a class="dc-nav-link" data-dc-nav href="{% url 'runners:index' %}" {% if here == 'runners:index' or here == 'runners:project' %}aria-current="page"{% endif %}>Projects</a>
+<a class="dc-nav-link" data-dc-nav href="{% url 'runners:agents' %}" {% if here == 'runners:agents' or here == 'runners:agent' or here == 'runners:agent-new' %}aria-current="page"{% endif %}>Agents</a>{% endif %}
+<a class="dc-nav-link" data-dc-nav href="{% url 'runners:settings' %}" {% if here == 'runners:settings' %}aria-current="page"{% endif %}>Settings</a>
 {% if not primary %}
-  {% for group in module_groups %}
-    <span class="dc-nav-heading">{{ group.label }}</span>
-    {% for key, label, glyph in group.items %}{% include 'partials/_module.html' with tile=False %}{% endfor %}
+  {% for key, label, items in module_groups %}
+    <span class="dc-nav-heading">{{ label }}</span>
+    {% for key, label, glyph, address in items %}{% include 'partials/_module.html' with tile=False %}{% endfor %}
   {% endfor %}
-  <span class="dc-nav-heading">Workspace</span>
-  {% include 'partials/_module.html' with key='projects' label='Projects' glyph='layers' tile=False %}
+  <span class="dc-nav-heading">More</span>
+  <a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:activity' %}{% if scope %}?project={{ scope }}{% endif %}" {% if here == 'dashboard:activity' %}aria-current="page"{% endif %}><i data-glyph="activity"></i>Activity</a>
+  <a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:governance' %}" {% if here == 'dashboard:governance' %}aria-current="page"{% endif %}><i data-glyph="shield"></i>Security &amp; limits</a>
+  <a class="dc-nav-link" data-dc-nav href="{% url 'repositories:list' %}" {% if here == 'repositories:list' %}aria-current="page"{% endif %}><i data-glyph="layers"></i>GitHub inventory</a>
+  <a class="dc-nav-link" href="{% url 'admin:index' %}">Django Admin ↗</a>
+  <form method="post" action="{% url 'account_logout' %}">{% csrf_token %}<button class="dc-nav-link">Sign out</button></form>
 {% endif %}
-<a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:activity' %}{% if selected_project %}?project={{ selected_project|urlencode }}{% endif %}"
- {% if here == 'activity' %}aria-current="page"{% endif %}>Activity</a>
-<a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:governance' %}{% if selected_project %}?project={{ selected_project|urlencode }}{% endif %}"
- {% if here == 'governance' %}aria-current="page"{% endif %}>Security &amp; limits</a>
-{% if not primary %}<a class="dc-nav-link" href="{% url 'admin:index' %}">Django Admin ↗</a>{% endif %}
-{% endwith %}
+{% endwith %}{% endwith %}

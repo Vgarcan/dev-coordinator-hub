@@ -1,32 +1,34 @@
-{% extends 'runners/base.html' %}
-{% block title %}{{ project.key }} · {{ site_name }}{% endblock %}
-{% block page %}
-<header class="dc-page-head"><div><h1>{{ project.key }}</h1>
-  <p>{{ project.runner.name }} · {{ project.branch|default:"sin rama" }}{% if project.commit %} · <code>{{ project.commit|slice:":8" }}</code>{% endif %}{% if project.dirty %} · hay cambios sin commit, que el agente no verá{% endif %}</p></div>
-  <a class="dc-button" href="{% url 'runners:index' %}">← Proyectos</a></header>
-{% include 'runners/_messages.html' %}
+{% extends 'base.html' %}
+{% load office %}
+{% block title %}{{ project.title }} · {{ site_name }}{% endblock %}
+{% block crumb %} / <a href="{% url 'runners:index' %}">Projects</a>{% endblock %}
+{% block content %}
+<header class="dc-page-head"><div><h1>{{ project.title }}</h1>
+  <p>{% if project.folder %}{{ project.folder }} · {% endif %}{{ project.runner.name }} · {{ project.branch|default:"no branch" }}{% if project.commit %} · <code>{{ project.commit|slice:":8" }}</code>{% endif %}</p></div></header>
 <div class="dc-stack">
-  <section class="dc-panel"><header class="dc-panel-head"><h2>Pedir algo a un agente</h2><span class="dc-tag">Solo lectura</span></header>
+  <section class="dc-panel" id="request" {% if open_job %}data-live{% endif %}><header class="dc-panel-head"><h2>New request{% why 'request' %}</h2><span class="dc-tag">Read only</span></header>
     <div class="dc-panel-inner">
-    {% if open_job %}<a class="dc-button dc-button-primary" href="{% url 'runners:job' open_job.pk %}">Ver el trabajo en curso</a>
-    {% elif project.runner.outdated %}<p>El programa de {{ project.runner.name }} es antiguo. Actualízalo en su terminal con <code>runner/install.sh</code>.</p>
-    {% elif not project.available %}<p>El servidor ya no ofrece este proyecto.</p>
-    {% elif not project.enabled %}<p>Este proyecto está desactivado. <a href="{% url 'runners:settings' %}#proyectos">Actívalo en Ajustes</a>.</p>
-    {% elif not project.commit %}<p>El repositorio todavía no tiene commits.</p>
+    {% if open_job %}<div class="dc-filter-actions"><span>{{ open_job.agent }} {% if open_job.state == 'running' %}is working on it.{% else %}has it in the queue.{% endif %}</span><a class="dc-button dc-button-primary" href="{% url 'runners:job' open_job.pk %}">See current work</a></div>
+    {% elif project.runner.outdated %}<p>The program on {{ project.runner.name }} is out of date. Update it in its terminal with <code>runner/install.sh</code>.</p>
+    {% elif not project.available %}<p>The server no longer offers this project.</p>
+    {% elif not project.enabled %}<p>This project is disabled. <a href="{% url 'runners:settings' %}#projects">Enable it in Settings</a>.</p>
+    {% elif not project.commit %}<p>The repository has no commits yet. Agents read the last one.</p>
     {% elif agents %}
       <form class="rn-form" method="post" action="{% url 'runners:request' project.pk %}">{% csrf_token %}
-        <div class="rn-full"><label for="agent">Agente</label><select id="agent" name="agent">{% for agent in agents %}<option value="{{ agent.pk }}">{{ agent.name }} · {{ agent.account.get_provider_display }}{% if agent.effective_model %} {{ agent.effective_model }}{% endif %}</option>{% endfor %}</select></div>
-        <div class="rn-full"><label for="prompt">Encargo</label><textarea id="prompt" name="prompt" rows="3" maxlength="8000" placeholder="Ejemplo: explica cómo se calcula el total de un pedido"></textarea></div>
-        <button class="dc-button dc-button-primary" name="kind" value="ask">Enviar encargo</button>
-        <button class="dc-button" name="kind" value="card">{% if project.card %}Actualizar ficha{% else %}Pedir ficha{% endif %}</button>
+        <div class="rn-full"><label for="agent">Agent</label><select id="agent" name="agent">{% for agent in agents %}<option value="{{ agent.pk }}" {% if agent.name == chosen_agent %}selected{% endif %}>{{ agent.name }} · {{ agent.account.get_provider_display }}{% if agent.effective_model %} {{ agent.effective_model }}{% endif %}</option>{% endfor %}</select></div>
+        <div class="rn-full"><label for="prompt">Request</label>
+          <div class="dc-chips rn-ideas">{% for key, idea in ideas.items %}<button type="button" data-idea="{{ idea.1 }}" hidden>{{ idea.0 }}</button>{% endfor %}</div>
+          <textarea id="prompt" name="prompt" rows="4" maxlength="8000" data-draft="{{ project.pk }}" placeholder="Example: explain how the total of an order is calculated">{{ prompt }}</textarea></div>
+        <button class="dc-button dc-button-primary" name="kind" value="ask">Send request</button>
+        <button class="dc-button" name="kind" value="card">{% if project.card %}Update summary{% else %}Get summary{% endif %}</button>
+        <p class="rn-help rn-full">It reads the last {% why 'commit' 'commit' %} and answers here. It cannot change {% why 'read' 'anything.' %}{% if project.dirty %} You have uncommitted changes it will not see.{% endif %}</p>
       </form>
-    {% else %}<p>No hay ningún agente listo en este servidor. <a href="{% url 'runners:agents' %}">Crea uno</a> o <a href="{% url 'runners:settings' %}#cuentas">conecta su cuenta</a>.</p>{% endif %}
+    {% else %}<p>No agent is ready on this server. <a href="{% url 'runners:agents' %}">Create one</a> or <a href="{% url 'runners:settings' %}#accounts">connect its account</a>.</p>{% endif %}
     </div></section>
-  <section class="dc-panel"><header class="dc-panel-head"><h2>Ficha del proyecto</h2>
-    {% if project.card %}<span class="dc-tag">{% if project.card_commit == project.commit %}Al día{% else %}De un commit anterior{% endif %} · {{ project.card_at|date:"d/m/Y H:i" }}</span>{% endif %}</header>
-    {% if project.card %}{% include 'runners/_card.html' with card=project.card %}{% else %}<p class="dc-empty-state">Un agente puede leer el proyecto, sin modificarlo, y proponerte su ficha.</p>{% endif %}</section>
-  <section class="dc-panel"><header class="dc-panel-head"><h2>Trabajos</h2></header>
-    {% for job in jobs %}<a class="dc-event" href="{% url 'runners:job' job.pk %}"><span class="dc-record-copy"><strong>{% if job.kind == 'ask' %}{{ job.prompt|truncatechars:90 }}{% else %}Ficha{% endif %}</strong><small>{{ job.get_state_display }}{% if job.kind == 'card' %}{% if job.accepted %} · aceptada{% elif job.accepted is False %} · descartada{% elif job.state == 'done' %} · pendiente de ti{% endif %}{% endif %} · {{ job.agent|default:job.account }} · {{ job.created|date:"d/m/Y H:i" }}</small></span></a>
-    {% empty %}<p class="dc-empty-state">Sin trabajos todavía.</p>{% endfor %}</section>
+  <section class="dc-panel" id="work" data-live {% if open_job %}data-open{% endif %}><header class="dc-panel-head"><h2>Work items</h2>{% if jobs %}<a href="{% url 'dashboard:tasks' %}?project={{ project.pk }}">View all →</a>{% endif %}</header>
+    {% for job in jobs %}{% include 'dashboard/_job_row.html' %}{% empty %}<p class="dc-empty-state">No work yet.</p>{% endfor %}</section>
+  <section class="dc-panel"><header class="dc-panel-head"><h2>Project summary{% why 'summary' %}</h2>
+    {% if project.card %}<span class="dc-tag">{% if project.card_commit == project.commit %}Up to date{% else %}From an earlier commit{% endif %} · {{ project.card_at|date:"j M Y" }}</span>{% endif %}</header>
+    {% if project.card %}{% include 'runners/_card.html' with card=project.card %}{% else %}<p class="dc-empty-state">An agent can read the project, without changing it, and propose a summary.</p>{% endif %}</section>
 </div>
 {% endblock %}

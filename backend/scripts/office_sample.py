@@ -1,0 +1,166 @@
+"""Open Dev Office on loopback with invented data, to look at it or to test it in a browser.
+
+    python scripts/office_sample.py            # prints an address that is already signed in
+    python scripts/office_sample.py --empty    # the same, as a new installation
+
+It uses its own temporary database and drops the sign-in gate, so it only listens on 127.0.0.1.
+"""
+import argparse
+from contextlib import contextmanager
+from datetime import timedelta
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import time
+from urllib.error import HTTPError, URLError
+from urllib.request import urlopen
+
+BACKEND = Path(__file__).resolve().parents[1]
+SETTINGS = '''
+import dotenv
+dotenv.load_dotenv = lambda *args, **kwargs: False
+from pathlib import Path
+from config.settings import *
+DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': Path(__file__).with_name('sample.sqlite3'),
+    # Thrown away on exit, so it never waits for the disk.
+    'OPTIONS': {'timeout': 20, 'transaction_mode': 'IMMEDIATE', 'init_command': 'PRAGMA journal_mode=WAL; PRAGMA synchronous=OFF;'}}}
+MIDDLEWARE = [name for name in MIDDLEWARE if name != 'config.access.AdminGate']
+SECURE_SSL_REDIRECT = SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = False
+MFA_ENCRYPTION_KEY = 'A' * 43 + '='
+TURNSTILE_SITE_KEY = TURNSTILE_SECRET_KEY = 'sample'
+'''
+ANSWER = '''Access is decided in **one place**: `shop/permissions.py`.
+
+## How it works
+
+1. Every request goes through `check_session`.
+2. If the session has expired, it redirects to the sign-in page.
+3. Management pages also require the `manager` role.
+
+## What I would look at first
+
+- `shop/api.py` does not use that check on the orders route.
+- The session length is hard-coded in two files.
+
+```
+grep -n "check_session" -r shop/
+```'''
+CARD = {
+    'summary': 'A small shop built with Django. It sells online and prepares orders in an internal panel.',
+    'stack': ['Python 3.12', 'Django', 'PostgreSQL'],
+    'commands': [{'name': 'Start', 'command': 'python manage.py runserver', 'source': 'README.md'},
+                 {'name': 'Test', 'command': 'python manage.py test shop.orders shop.catalogue --keepdb', 'source': 'README.md'}],
+    'layout': [{'path': 'shop/', 'purpose': 'The site and the panel.'}, {'path': 'docs/', 'purpose': 'Deployment notes.'}],
+    'risks': ['The orders route does not check who is signed in.'],
+    'questions': ['Does anyone else use the panel?'], 'next_steps': ['Add a test for the orders route.']}
+
+
+def fill(empty):
+    """Runs inside the sample's own process and database."""
+    import django
+    django.setup()
+    from django.contrib.auth import SESSION_KEY, BACKEND_SESSION_KEY, HASH_SESSION_KEY
+    from django.contrib.auth.models import User
+    from django.contrib.sessions.backends.db import SessionStore
+    from django.utils import timezone
+    from runners.models import Account, Agent, Change, Job, JobEvent, Project, Runner
+    now = timezone.now()
+    owner = User.objects.create_superuser('sample')
+    session = SessionStore()
+    session[SESSION_KEY], session[HASH_SESSION_KEY] = str(owner.pk), owner.get_session_auth_hash()
+    session[BACKEND_SESSION_KEY] = 'django.contrib.auth.backends.ModelBackend'
+    session.save()
+    if not empty:
+        home = Runner.objects.create(
+            name='home', token_sha256='0' * 64, version='0.2.0', last_seen=now + timedelta(days=1), max_minutes=30,
+            timeout_minutes=15, checks=[{'name': 'git', 'problem': ''}],
+            providers=[{'name': 'claude', 'version': '2.1', 'models': ['opus', 'sonnet', 'haiku'], 'sign_in': False},
+                       {'name': 'codex', 'version': '0.180', 'models': ['gpt-6.3-astra', 'gpt-6-luna'], 'sign_in': True}])
+        Runner.objects.create(name='workshop', token_sha256='1' * 64, version='0.2.0', last_seen=now - timedelta(hours=5),
+                              providers=home.providers, checks=home.checks)
+        claude = Account.objects.create(runner=home, name='personal', provider='claude', ready=True, in_file=True, model='opus')
+        chat = Account.objects.create(runner=home, name='chat', provider='codex', ready=True)
+        second = Account.objects.create(runner=home, name='studio', provider='codex')
+        for name, account, text in (('Ana', claude, 'Explain things in simple words.'), ('Bruno', chat, 'Look for real bugs.'),
+                                    ('Vera', claude, 'Look at keys, permissions and unvalidated input.'), ('Leo', second, '')):
+            Agent.objects.create(name=name, account=account, instructions=text)
+        shop, blog, tools = (Project.objects.create(runner=home, key='code/' + key, branch='main', commit='a1b2c3d' + '0' * 33, enabled=True)
+                             for key in ('shop', 'cooking-blog', 'tools'))
+        Project.objects.create(runner=home, key='code/experiments-with-quite-a-long-name', branch='main', commit='c' * 40)
+        Project.objects.create(runner=home, key='code/photos', branch='main', commit='d' * 40)
+        Project.objects.filter(pk=blog.pk).update(card=CARD, card_commit=blog.commit, card_at=now)
+
+        def job(project, agent, account, state, age, **values):
+            item = Job.objects.create(project=project, agent=agent, account=account, state=state, requested_by='sample', **values)
+            Job.objects.filter(pk=item.pk).update(
+                created=now - age, started=now - age, finished=None if state in Job.OPEN else now - age + timedelta(seconds=94))
+            return item
+        job(tools, 'Bruno', 'chat', 'failed', timedelta(hours=4), kind='ask', error='limit', detail='usage limit reached',
+            prompt='Find likely bugs in the code.')
+        job(blog, 'Ana', 'personal', 'cancelled', timedelta(days=3), kind='ask', prompt='What does the “scripts” folder do?')
+        job(shop, 'Ana', 'personal', 'done', timedelta(hours=2), kind='ask', result={'answer': ANSWER}, model='opus',
+            prompt='Where is it decided who can sign in?\nI want to add a new role.')
+        job(blog, 'Ana', 'personal', 'done', timedelta(minutes=50), kind='card', result=CARD, commit=blog.commit)
+        running = job(shop, 'Vera', 'personal', 'running', timedelta(minutes=1), kind='ask', model='opus',
+                      prompt='Review the security: exposed keys, permissions and unvalidated input.')
+        for number, text in enumerate(('Copy ready (a1b2c3d)', 'Reads README.md', 'Reads shop/permissions.py')):
+            JobEvent.objects.create(job=running, seq=number, text=text)
+        Change.objects.create(user='sample', text='Project code/shop enabled.')
+    print('SESSION ' + session.session_key)
+
+
+@contextmanager
+def office(port=0, empty=False):
+    """Yield the address and the session cookie of a disposable Dev Office."""
+    if not port:
+        import socket
+        with socket.socket() as probe:
+            probe.bind(('127.0.0.1', 0))
+            port = probe.getsockname()[1]
+    with TemporaryDirectory() as folder:
+        Path(folder, 'sample_settings.py').write_text(SETTINGS)
+        env = {'PATH': os.environ['PATH'], 'PYTHONPATH': f'{folder}{os.pathsep}{BACKEND}', 'DJANGO_SETTINGS_MODULE': 'sample_settings',
+               'DJANGO_SECRET_KEY': secrets.token_urlsafe(48), 'DJANGO_DEBUG': '1', 'DJANGO_ALLOWED_HOSTS': '127.0.0.1'}
+
+        def run(*command):
+            return subprocess.run([sys.executable, *command], cwd=BACKEND, env=env, check=True, capture_output=True, text=True).stdout
+        run('manage.py', 'migrate', '--noinput')
+        session = run(__file__, '--fill', *(['--empty'] if empty else [])).split('SESSION ')[1].strip()
+        server = subprocess.Popen([sys.executable, 'manage.py', 'runserver', f'127.0.0.1:{port}', '--noreload'],
+                                  cwd=BACKEND, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        address = f'http://127.0.0.1:{port}'
+        try:
+            for _ in range(100):
+                try:
+                    urlopen(address + '/accounts/login/', timeout=2).close()
+                    break
+                except HTTPError:
+                    raise
+                except (URLError, OSError):
+                    if server.poll() is not None:
+                        raise RuntimeError('The sample server did not start')
+                    time.sleep(.1)
+            yield address, session
+        finally:
+            server.terminate()
+            server.wait(10)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--empty', action='store_true', help='as a new installation')
+    parser.add_argument('--port', type=int, default=8790)
+    parser.add_argument('--fill', action='store_true', help=argparse.SUPPRESS)
+    options = parser.parse_args()
+    if options.fill:
+        fill(options.empty)
+    else:
+        with office(options.port, options.empty) as (address, session):
+            print(f'{address}\nCookie: sessionid={session}\nCtrl+C to stop')
+            try:
+                time.sleep(86400)
+            except KeyboardInterrupt:
+                pass

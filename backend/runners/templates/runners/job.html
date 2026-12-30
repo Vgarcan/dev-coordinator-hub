@@ -1,23 +1,22 @@
-{% extends 'runners/base.html' %}
-{% block title %}{{ job.get_kind_display }} de {{ project.key }} · {{ site_name }}{% endblock %}
-{% block page %}
-<header class="dc-page-head"><div><h1>{{ job.get_kind_display }} {% if job.kind == 'ask' %}sobre{% else %}de{% endif %} {{ project.key }}</h1><p>{% if job.agent %}{{ job.agent }} · {% endif %}cuenta {{ job.account }}{% if job.model %} · {{ job.model }}{% endif %} · solo lectura</p></div>
-  <a class="dc-button" href="{% url 'runners:project' project.pk %}">← Proyecto</a></header>
-<div class="dc-stack" id="live" {% if job.is_open %}data-open{% endif %} aria-live="polite">
-  {% if job.kind == 'ask' %}<section class="dc-panel"><header class="dc-panel-head"><h2>Encargo</h2></header><div class="dc-panel-inner rn-answer">{{ job.prompt|linebreaks }}</div></section>{% endif %}
-  {% if job.result and job.kind == 'ask' %}<section class="dc-panel"><header class="dc-panel-head"><h2>Respuesta</h2></header><div class="dc-panel-inner rn-answer">{{ job.result.answer|linebreaks }}</div></section>{% endif %}
-  <section class="dc-panel"><header class="dc-panel-head"><h2>{{ job.get_state_display }}</h2>
-    {% if job.is_open %}<form method="post" action="{% url 'runners:cancel' job.pk %}">{% csrf_token %}<button class="dc-button" {% if job.cancel_requested %}disabled{% endif %}>{% if job.cancel_requested %}Parando…{% else %}Parar{% endif %}</button></form>{% endif %}</header>
-    {% if job.error %}<div class="dc-panel-inner"><p class="dc-error">{{ job.get_error_display }}{% if job.error == 'login' %} <a href="{% url 'runners:settings' %}#cuentas">Ver la cuenta {{ job.account }}</a>.{% endif %}</p>{% if job.detail %}<p class="rn-help">Mensaje del programa: {{ job.detail }}</p>{% endif %}</div>{% endif %}
-    {% if job.state == 'queued' %}{% if project.runner.paused %}<div class="dc-panel-inner"><p>{{ project.runner.name }} está en pausa. Quítala en Ajustes para empezar.</p></div>{% elif not project.runner.online %}<div class="dc-panel-inner"><p>{{ project.runner.name }} no está conectado. El trabajo empezará cuando vuelva.</p></div>{% endif %}{% endif %}
-    {% for event in events %}<div class="dc-event"><span class="dc-record-copy"><span>{{ event.text }}</span><small>{{ event.created|date:"H:i:s" }}</small></span></div>{% endfor %}
-  </section>
-  {% if job.result and job.kind == 'card' %}
-  <section class="dc-panel"><header class="dc-panel-head"><h2>Propuesta del agente</h2><span class="dc-tag">{% if job.accepted %}Aceptada{% elif job.accepted is False %}Descartada{% else %}Pendiente de ti{% endif %}</span></header>
-    {% include 'runners/_card.html' with card=job.result %}
-    {% if job.accepted is None %}<form class="dc-panel-inner dc-filter-actions" method="post" action="{% url 'runners:review' job.pk %}">{% csrf_token %}
-      <button class="dc-button dc-button-primary" name="decision" value="accept">Guardar como ficha</button>
-      <button class="dc-button" name="decision" value="discard">Descartar</button></form>{% endif %}
-  </section>{% endif %}
+{% extends 'base.html' %}
+{% load office %}
+{% block title %}{{ job.title|truncatechars:60 }} · {{ site_name }}{% endblock %}
+{% block crumb %} / <a href="{% url 'dashboard:tasks' %}">Work items</a> / <a href="{% url 'runners:project' project.pk %}">{{ project.title }}</a>{% endblock %}
+{% block content %}
+<span data-clear-draft="{{ project.pk }}" hidden></span>
+<header class="dc-page-head"><div><h1>{% if job.kind == 'ask' %}Request on{% else %}Summary of{% endif %} {{ project.title }}</h1><p>{% if job.agent %}{{ job.agent }} · {% endif %}{{ job.account }} account{% if job.model %} · {{ job.model }}{% endif %} · {{ job.created|ago }}{% if job.took %} · took {{ job.took }}{% endif %}</p></div></header>
+<div class="dc-stack" id="job" data-live {% if job.is_open %}data-open{% endif %} aria-live="polite">
+  {% if job.kind == 'ask' %}<section class="dc-panel"><header class="dc-panel-head"><h2>Request</h2></header><div class="dc-panel-inner rn-answer">{{ job.prompt|linebreaks }}</div></section>{% endif %}
+  {% if job.is_open %}<section class="dc-panel"><header class="dc-panel-head"><h2>{{ job.status }}</h2>{% include 'runners/_stop.html' %}</header>
+    {% if job.state == 'queued' %}<p class="dc-panel-inner">{% if project.runner.paused %}{{ project.runner.name }} is paused. This will start when you remove the pause in <a href="{% url 'runners:settings' %}#servers">Settings</a>.{% elif not project.runner.online %}{{ project.runner.name }} is not responding. This will start when it is back, no need to repeat it.{% else %}Starting in a few seconds. You can close this page.{% endif %}</p>{% endif %}
+    {% for event in events %}<div class="dc-event"><span class="dc-record-copy"><span>{{ event.text }}</span><small>{{ event.created|date:"H:i:s" }}</small></span></div>{% endfor %}</section>{% endif %}
+  {% if job.fix %}<section class="dc-panel"><header class="dc-panel-head"><h2>{{ job.status }}</h2></header><div class="dc-panel-inner dc-stack"><p><strong>{{ job.fix.0 }}</strong> {{ job.fix.1 }}</p>{% if job.detail %}<p class="rn-help">Message from the program: {{ job.detail }}</p>{% endif %}
+    <div class="dc-filter-actions">{% if fix_url %}<a class="dc-button dc-button-primary" href="{{ fix_url }}">{{ job.fix.3 }}</a>{% endif %}</div></div></section>{% endif %}
+  {% if job.state == 'cancelled' %}<p class="dc-notice">You stopped it. There is no answer and nothing was changed.</p>{% endif %}
+  {% if job.result and job.kind == 'ask' %}<section class="dc-panel"><header class="dc-panel-head"><h2>Answer</h2><button type="button" class="dc-button" data-copy="answer" hidden>Copy</button></header><div class="dc-panel-inner rn-answer" id="answer">{{ job.result.answer|rich }}</div></section>{% endif %}
+  {% if job.result and job.kind == 'card' %}<section class="dc-panel"><header class="dc-panel-head"><h2>{% if job.to_review %}Proposed summary{% else %}Summary{% endif %}{% why 'summary' %}</h2><span class="dc-tag dc-state-{{ job.tag }}">{% if job.accepted %}Saved{% elif job.accepted is False %}Discarded{% else %}To review{% endif %}</span></header>
+    {% include 'runners/_card.html' with card=job.result %}{% if job.to_review %}<div class="dc-panel-inner">{% include 'runners/_decide.html' %}</div>{% endif %}</section>{% endif %}
+  {% if not job.is_open and project.usable %}<div class="dc-filter-actions"><a class="dc-button {% if not job.to_review %}dc-button-primary{% endif %}" href="{% url 'runners:project' project.pk %}">New request</a>{% if job.kind == 'ask' %}<a class="dc-button" href="{% url 'runners:project' project.pk %}?repeat={{ job.pk }}">Repeat this one</a>{% endif %}</div>{% endif %}
+  {% if events and not job.is_open %}<details class="dc-panel rn-more" id="steps"><summary>What it did, step by step ({{ events|length }})</summary>{% for event in events %}<div class="dc-event"><span class="dc-record-copy"><span>{{ event.text }}</span><small>{{ event.created|date:"H:i:s" }}</small></span></div>{% endfor %}</details>{% endif %}
 </div>
 {% endblock %}

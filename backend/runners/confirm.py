@@ -22,9 +22,9 @@ def unlock(request):
     try:
         clear = check_rate_limit(request.user)
     except ValidationError:
-        return 'Demasiados intentos. Espera unos minutos.'
+        return 'Too many attempts. Wait a few minutes.'
     if not totp or not totp.wrap().validate_code(request.POST.get('code', '').strip()[:10]):
-        return 'Código incorrecto o ya usado. Espera al siguiente y vuelve a probar.'
+        return 'Wrong or already used code. Wait for the next one and try again.'
     clear()
     request.session[KEY] = time.time() + SECONDS
     return ''
@@ -34,7 +34,7 @@ def needs_code(view):
     @wraps(view)
     def wrapped(request, *args, **kwargs):
         if not unlocked(request):
-            messages.error(request, 'Escribe primero el código de tu móvil para hacer ese cambio.')
+            messages.error(request, 'Type the code from your phone first to make that change.')
             return redirect('runners:settings')
         return view(request, *args, **kwargs)
     return wrapped

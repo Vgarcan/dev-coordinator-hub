@@ -1,8 +1,14 @@
 {% extends 'base.html' %}
-{% block title %}Threads — Dev Coordination Hub{% endblock %}
+{% load office %}
+{% block title %}Threads · {{ site_name }}{% endblock %}
 {% block content %}
-<header class="dc-page-head"><div><h1>Threads</h1><p>See decisions, questions and handoffs alongside the work they refer to.</p></div>{% include 'dashboard/_project_scope.html' %}</header>
-{% if demo_workspace %}<div class="dc-notice"><strong>Read-only preview.</strong> These are fictional conversations, not messages sent by agents. Private integration messages are kept separate.</div>{% endif %}
-{% if selected_task %}<p class="dc-filter-count">Threads for {{ selected_task }} · <a href="{% url 'dashboard:conversations' %}?project={{ selected_project }}">All threads</a></p>{% endif %}
-<section class="dc-panel">{% for thread in threads %}{% include 'dashboard/_thread_card.html' %}{% empty %}<div class="dc-empty-state"><h2>No threads</h2><p>There are no messages in this scope.</p></div>{% endfor %}</section>
+<header class="dc-page-head"><div><h1>Threads</h1><p>What you asked and what was answered.</p></div>{% include 'dashboard/_project_scope.html' %}</header>
+<section class="dc-panel">{% for job in page %}
+  <details class="dc-record"><summary><i class="dc-record-icon" data-glyph="chat"></i><span class="dc-record-copy"><strong>{{ job.title|truncatechars:110 }}</strong><small>{{ job.project.title }}{% if job.agent %} · {{ job.agent }}{% endif %} · {{ job.created|ago }}</small></span><span class="dc-chevron" aria-hidden="true">›</span></summary>
+    <article class="dc-record-detail">
+      <div class="dc-message"><header><strong>You</strong><time>{{ job.created|date:"j M, H:i" }}</time></header>{{ job.prompt|linebreaks }}</div>
+      <div class="dc-message rn-answer"><header><strong>{{ job.agent|default:"Agent" }}</strong><time>{{ job.finished|date:"H:i" }}</time></header>{{ job.result.answer|rich }}</div>
+      <a class="dc-button" href="{% url 'runners:job' job.pk %}">Open work item</a></article></details>
+{% empty %}<div class="dc-empty-state"><h2>No threads yet</h2><p>When an agent answers a request it will appear here.</p></div>{% endfor %}</section>
+{% include 'partials/_pages.html' %}
 {% endblock %}

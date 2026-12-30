@@ -40,12 +40,12 @@ class Worker:
         try:
             config = load(self.file.path)
         except ConfigError as error:
-            say(f'Configuración sin aplicar: {error}')
+            say(f'Configuration not applied: {error}')
             return
         if config != self.file:
             self.use(config)
             self.next_review = 0
-            say('Configuración actualizada.')
+            say('Configuration updated.')
 
     def sync(self):
         self.reload()
@@ -86,7 +86,7 @@ class Worker:
             return
 
         def work():
-            say(f'Inicio de sesión de {name} pedido desde Office')
+            say(f'Sign-in of {name} requested from Office')
             signin.run(self.config, account, self.office)
             self.next_inventory = 0
 
@@ -129,7 +129,7 @@ class Worker:
             except (projects.ProjectError, OSError) as error:
                 raise AgentError('snapshot', str(error)) from None
             files, partial = projects.tree(work)
-            if beat([f'Copia preparada del commit {project.commit[:8]}: {len(files)} archivos.']):
+            if beat([f'Copy ready of commit {project.commit[:8]}: {len(files)} files.']):
                 raise Cancelled
             with open(folder / 'agent.log', 'w+', encoding='utf-8', errors='replace') as log:
                 try:
@@ -139,12 +139,12 @@ class Worker:
                 finally:
                     log.seek(0)
                     if detail := log.read(4000).strip():
-                        say(f'Salida de error del agente: {detail}')
+                        say(f'Error output of the agent: {detail}')
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 
     def work(self, job):
-        say(f'Trabajo {job["id"]}: {job["project"]} con {job["account"]}')
+        say(f'Job {job["id"]}: {job["project"]} with {job["account"]}')
         report = {'state': 'done', 'error': '', 'detail': '', 'commit': '', 'result': None}
         try:
             report['result'], report['commit'] = self.execute(agent.read_job(self.config, job))
@@ -152,7 +152,7 @@ class Worker:
             report['state'] = 'cancelled'
         except AgentError as error:
             report.update(state='failed', error=error.code, detail='' if error.detail == error.code else error.detail)
-            say(f'Fallo ({error.code}): {error}')
+            say(f'Failure ({error.code}): {error}')
             if error.code == 'login':
                 self.next_review = 0
         self.deliver(job, report)
@@ -163,7 +163,7 @@ class Worker:
         for attempt in range(8):
             try:
                 self.office.post(f'jobs/{job["id"]}/finish/', report)
-                say(f'Trabajo {job["id"]}: {report["state"]}')
+                say(f'Job {job["id"]}: {report["state"]}')
                 return
             except OfficeError as error:
                 say(str(error))
@@ -193,7 +193,7 @@ def run(config, once=False):
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            raise ConfigError('Ya hay un runner en marcha con esta configuración.') from None
+            raise ConfigError('A runner is already working with this configuration.') from None
         shutil.rmtree(config.state_dir / 'jobs', ignore_errors=True)
         worker = Worker(config)
         if once:
@@ -201,7 +201,7 @@ def run(config, once=False):
             return
         for name in (signal.SIGTERM, signal.SIGINT):
             signal.signal(name, worker.stop)
-        say(f'Runner {config.name} conectado a {config.office_url}')
+        say(f'Runner {config.name} connected to {config.office_url}')
         delay = config.poll_seconds
         while not worker.stopping:
             try:
@@ -213,4 +213,4 @@ def run(config, once=False):
             until = time.monotonic() + delay
             while not worker.stopping and time.monotonic() < until:
                 time.sleep(0.5)
-        say('Runner detenido.')
+        say('Runner stopped.')

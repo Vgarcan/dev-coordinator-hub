@@ -87,7 +87,7 @@ def rows(body, name, limit):
 def pair(request):
     """Take a new runner's token digest and answer with the code its owner must type here.
 
-    It needs no token, so it only answers while the owner has opened the window in Ajustes.
+    It needs no token, so it only answers while the owner has opened the window in Settings.
     """
     if request.method != 'POST':
         return JsonResponse({'error': 'Use POST'}, status=405)

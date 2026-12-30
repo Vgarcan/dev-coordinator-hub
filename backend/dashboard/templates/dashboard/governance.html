@@ -1,12 +1,11 @@
 {% extends 'base.html' %}
-{% block title %}Security &amp; limits — Dev Coordination Hub{% endblock %}
+{% block title %}Security &amp; limits · {{ site_name }}{% endblock %}
 {% block content %}
-<header class="dc-page-head"><div><h1>Security &amp; limits</h1><p>Trust boundaries and proposed execution safeguards.</p></div></header>
-<div class="dc-notice"><strong>Not operational.</strong> No private control channel or agent runner is connected to this workspace.</div>
+<header class="dc-page-head"><div><h1>Security &amp; limits</h1><p>What your agents can and cannot do.</p></div></header>
 <div class="dc-card-grid">
-    <section class="dc-panel"><header class="dc-panel-head"><h2>Private GitHub bridge</h2><span class="dc-tag">Planned</span></header><div class="dc-panel-inner"><p>Real instructions and execution evidence belong in a separate protected channel, never this public repository.</p></div></section>
-    <section class="dc-panel"><header class="dc-panel-head"><h2>Human approval</h2><span class="dc-tag">Required</span></header><div class="dc-panel-inner"><p>Approval must bind to the exact task version. No autonomous merge, deployment or destructive operations.</p></div></section>
-    <section class="dc-panel"><header class="dc-panel-head"><h2>Usage reserve</h2><span class="dc-tag">Unverified</span></header><div class="dc-panel-inner"><p>20% reserve is a preference, not measured telemetry. Actual quota is unknown.</p></div></section>
-    <section class="dc-panel"><header class="dc-panel-head"><h2>Worker isolation</h2><span class="dc-tag">Required</span></header><div class="dc-panel-inner"><p>Non-root execution, isolated workspaces, bounded retries and verified provider eligibility.</p></div></section>
+    <section class="dc-panel"><header class="dc-panel-head"><h2>Your code</h2><span class="dc-tag">Read only</span></header><div class="dc-panel-inner"><p>They read a copy of the last commit of the projects you enable. They cannot change, delete, publish or deploy anything.</p></div></section>
+    <section class="dc-panel"><header class="dc-panel-head"><h2>Your server</h2><span class="dc-tag">Isolated</span></header><div class="dc-panel-inner"><p>They work in an isolated copy. They cannot see other projects or the rest of the computer. The site cannot connect to it or send it commands.</p></div></section>
+    <section class="dc-panel"><header class="dc-panel-head"><h2>Your decisions</h2><span class="dc-tag">Always you</span></header><div class="dc-panel-inner"><p>A summary is not saved until you accept it. Anything that gives more access asks for your phone code.</p></div></section>
+    <section class="dc-panel"><header class="dc-panel-head"><h2>What does leave</h2><span class="dc-tag dc-state-blocked">Keep in mind</span></header><div class="dc-panel-inner"><p>Every request uses your AI account's allowance. The code agents read is sent to that provider, which would also see any key stored in Git.</p></div></section>
 </div>
 {% endblock %}

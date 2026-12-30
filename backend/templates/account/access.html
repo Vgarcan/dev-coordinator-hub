@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -20,7 +20,7 @@
     </header>
     <section aria-labelledby="title">
       <div class="progress" aria-hidden="true"><span></span><span></span></div>
-      <small>Paso {% block step %}{% endblock %} de 2</small>
+      <small>Step {% block step %}{% endblock %} of 2</small>
       <h1 id="title">{% block heading %}{% endblock %}</h1>
       {% if form.errors %}
         <p class="error" role="alert">{% block error %}{% endblock %}</p>

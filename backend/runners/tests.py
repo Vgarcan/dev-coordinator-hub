@@ -179,7 +179,7 @@ class ProtocolTests(Base):
 
     def test_progress_repeats_and_cancellation(self):
         job = self.job(state='running')
-        body = {'events': [{'seq': 0, 'text': 'Lee README.md'}]}
+        body = {'events': [{'seq': 0, 'text': 'Reads README.md'}]}
         self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': False, 'sign_in': None})
         Job.objects.update(cancel_requested=True)
         self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': True, 'sign_in': None})
@@ -267,13 +267,13 @@ class ScreenTests(Base):
         job = Job.objects.get()
         self.assertEqual((job.agent, job.account, job.model, job.effort, job.instructions, job.requested_by),
                          ('Ana', 'personal', 'opus', 'high', 'Eres Ana', 'owner'))
-        self.assertContains(self.client.get(self.page), 'Ver el trabajo en curso')
+        self.assertContains(self.client.get(self.page), 'See current work')
         self.assertContains(self.client.get(reverse('runners:job', args=[job.pk])), '¿Qué es &lt;b&gt;?')
 
     def test_no_work_for_disabled_projects_or_old_programs(self):
         Project.objects.update(enabled=False)
         self.client.post(self.request, self.card)
-        self.assertContains(self.client.get(self.page), 'Actívalo en Ajustes')
+        self.assertContains(self.client.get(self.page), 'Enable it in Settings')
         Project.objects.update(enabled=True)
         Runner.objects.update(version='0.1.0')
         self.client.post(self.request, self.card)
@@ -296,7 +296,7 @@ class ScreenTests(Base):
                     ('account-add', (), {'runner': self.runner.pk, 'name': 'nueva', 'provider': 'codex'}))
         for view, args, data in attempts:
             with self.subTest(view=view):
-                self.assertContains(self.post(view, *args, **data), 'Escribe primero el código')
+                self.assertContains(self.post(view, *args, **data), 'Type the code from your phone first')
         hidden.refresh_from_db()
         self.chat.refresh_from_db()
         self.assertEqual((hidden.enabled, self.chat.sign_in, cache.get(PAIRING), Account.objects.count(), Change.objects.count()),
@@ -307,29 +307,29 @@ class ScreenTests(Base):
         secret = generate_totp_secret()
         TOTP.activate(self.staff, secret)
         code = format_hotp_value(hotp_value(secret, int(time.time()) // 30))
-        self.assertContains(self.post('confirm', code='000000' if code != '000000' else '111111'), 'Código incorrecto')
-        self.assertNotContains(self.post('confirm', code=code), 'Código incorrecto')
+        self.assertContains(self.post('confirm', code='000000' if code != '000000' else '111111'), 'Wrong or already used')
+        self.assertNotContains(self.post('confirm', code=code), 'Wrong or already used')
         self.post('enable', self.project.pk)
-        self.assertEqual(Change.objects.get().text, 'Proyecto code/app activado.')
+        self.assertEqual(Change.objects.get().text, 'Project code/app enabled.')
         with patch('runners.confirm.time.time', return_value=time.time() + 700):
-            self.assertContains(self.post('enable', self.project.pk), 'Escribe primero el código')
-        self.assertContains(self.post('confirm', code=code), 'ya usado')
+            self.assertContains(self.post('enable', self.project.pk), 'Type the code from your phone first')
+        self.assertContains(self.post('confirm', code=code), 'already used')
 
     @override_settings(MFA_ENCRYPTION_KEY=Fernet.generate_key().decode())
     def test_phone_code_attempts_are_limited(self):
         TOTP.activate(self.staff, generate_totp_secret())
         pages = [self.post('confirm', code='abc') for _ in range(7)]
-        self.assertContains(pages[-1], 'Demasiados intentos')
+        self.assertContains(pages[-1], 'Too many attempts')
 
     def test_pairing_from_the_page_to_the_token(self):
         self.unlock()
         self.assertContains(self.post('pair'), 'runner/install.sh --office http://testserver')
         code = self.call('pair', {'name': 'nuevo'}, 'n' * 43).json()['code']
         self.assertEqual(self.call('hello', token='n' * 43).status_code, 401)
-        self.assertContains(self.post('pair-code', code='ZZZZ-ZZZZ'), 'no existe o ha caducado')
-        self.assertContains(self.post('pair-code', code=' ' + code.lower()), 'Servidor nuevo conectado')
+        self.assertContains(self.post('pair-code', code='ZZZZ-ZZZZ'), 'does not exist or has expired')
+        self.assertContains(self.post('pair-code', code=' ' + code.lower()), 'Server nuevo connected')
         self.assertEqual(self.call('hello', token='n' * 43).json()['runner'], 'nuevo')
-        self.assertContains(self.post('pair-code', code=code), 'no existe o ha caducado')
+        self.assertContains(self.post('pair-code', code=code), 'does not exist or has expired')
         self.assertEqual(self.call('pair', {'name': 'x'}, 'm' * 43).status_code, 403)
 
     def test_revoked_server_can_pair_again_but_a_live_one_is_never_replaced(self):
@@ -338,7 +338,7 @@ class ScreenTests(Base):
         self.post('revoke', self.runner.pk)
         code = self.call('pair', {'name': 'casa'}, 'n' * 43).json()['code']
         Runner.objects.update(token_sha256=digest(TOKEN))
-        self.assertContains(self.post('pair-code', code=code), 'Ya hay un servidor')
+        self.assertContains(self.post('pair-code', code=code), 'already exists')
         self.assertEqual(self.call('hello').status_code, 200)
         Runner.objects.update(token_sha256=None)
         self.post('pair-code', code=code)
@@ -347,7 +347,7 @@ class ScreenTests(Base):
 
     def test_server_limits(self):
         for data in ({'timeout_minutes': '99'}, {'timeout_minutes': '0'}, {'timeout_minutes': '-1'}, {'language': 'a\nb'}):
-            self.assertContains(self.post('runner', self.runner.pk, **data), 'Revisa el idioma')
+            self.assertContains(self.post('runner', self.runner.pk, **data), 'Check the language')
         self.post('runner', self.runner.pk, timeout_minutes='9', language='English', paused='on')
         self.runner.refresh_from_db()
         self.assertEqual((self.runner.timeout_minutes, self.runner.language, self.runner.paused), (9, 'English', True))
@@ -367,7 +367,7 @@ class ScreenTests(Base):
         self.post('account-add', runner=self.runner.pk, name='nueva', provider='codex')
         self.runner.refresh_from_db()
         self.assertTrue(self.runner.sync_wanted)
-        self.assertContains(self.post('account', self.chat.pk, model='--x'), 'no es válido')
+        self.assertContains(self.post('account', self.chat.pk, model='--x'), 'is not valid')
         self.post('account', self.chat.pk, model='gpt-test')
         self.chat.refresh_from_db()
         self.assertEqual(self.chat.model, 'gpt-test')
@@ -381,7 +381,7 @@ class ScreenTests(Base):
         self.post('sign-in', self.account.pk)
         self.account.refresh_from_db()
         self.assertEqual(self.account.sign_in, '')
-        self.assertContains(self.post('sign-in', self.chat.pk), 'Pidiendo el código')
+        self.assertContains(self.post('sign-in', self.chat.pk), 'for the code…')
         self.call('sign-in', {'account': 'chat', 'state': 'waiting', 'link': 'https://auth.openai.com/codex/device',
                               'code': 'ABCD-12345'})
         self.assertContains(self.client.get('/runners/settings/'), 'ABCD-12345')
@@ -398,7 +398,7 @@ class ScreenTests(Base):
                 self.assertTrue(self.client.post(reverse('runners:agent-new'), {**form, **change}).context['form'].errors)
         self.client.post(reverse('runners:agent-new'), form)
         agent = Agent.objects.get(name='Beto Dos')
-        self.assertContains(self.client.get('/runners/agents/'), 'Cuenta sin conectar')
+        self.assertContains(self.client.get('/runners/agents/'), 'Account not connected')
         self.client.post(reverse('runners:agent', args=[agent.pk]), {**form, 'model': 'gpt-test'})
         self.assertEqual(Agent.objects.get(pk=agent.pk).effective_model, 'gpt-test')
         self.post('agent-delete', agent.pk)
@@ -417,7 +417,7 @@ class ScreenTests(Base):
         job.refresh_from_db()
         self.assertTrue(job.accepted)
         self.assertEqual((self.project.card, self.project.card_commit), (CARD, 'b' * 40))
-        self.assertContains(self.client.get(self.page), 'De un commit anterior')
+        self.assertContains(self.client.get(self.page), 'From an earlier commit')
 
     def test_cancel(self):
         queued = self.job()
@@ -427,7 +427,7 @@ class ScreenTests(Base):
         queued.refresh_from_db()
         running.refresh_from_db()
         self.assertEqual((queued.state, running.state, running.cancel_requested), ('cancelled', 'running', True))
-        self.assertContains(self.client.get(reverse('runners:job', args=[running.pk])), 'Parando…')
+        self.assertContains(self.client.get(reverse('runners:job', args=[running.pk])), 'Stopping…')
 
 
 class SharedCacheTests(TestCase):
@@ -479,7 +479,7 @@ class EndToEndTests(LiveServerTestCase):
         job.refresh_from_db()
         self.assertEqual((job.state, job.error), ('done', ''))
         self.assertEqual(job.result['summary'], 'visible:; lista:si; Proyecto de prueba')
-        self.assertEqual([event.text.split(' ')[0] for event in job.events.all()], ['Copia', 'Lee'])
+        self.assertEqual([event.text.split(' ')[0] for event in job.events.all()], ['Copy', 'Reads'])
         self.client.post(reverse('runners:review', args=[job.pk]), {'decision': 'accept'})
         self.assertContains(self.client.get(reverse('runners:project', args=[job.project_id])), 'make test')
         self.assertFalse(list((self.install.root / 'state/jobs').glob('*')))
@@ -491,7 +491,7 @@ class EndToEndTests(LiveServerTestCase):
         self.round()
         job.refresh_from_db()
         self.assertEqual((job.state, job.error), ('failed', 'login'))
-        self.assertContains(self.client.get(reverse('runners:job', args=[job.pk])), 'Ver la cuenta personal')
+        self.assertContains(self.client.get(reverse('runners:job', args=[job.pk])), 'The AI account is signed out')
 
     def test_codex_from_adding_the_account_to_the_answer(self):
         """Everything the owner does here happens in the browser."""

@@ -90,30 +90,30 @@
   }
 
   const steps=[
-    ['home','.dc-banner','Elige un proyecto','En All projects puedes elegir tu proyecto. Vamos a practicar con Design System. Pulsa la zona resaltada o Siguiente para avanzar.'],
-    ['home','.dc-plan','De la historia al sprint','En User stories encontrarás qué se pide y cómo comprobarlo. Abre una historia y pulsa View sprint para ver su avance. Las que aún no tienen sprint están en Backlog.'],
-    ['home','.dc-deliver .dc-tile','Abre Work items','Aquí tienes las tareas del proyecto. En el móvil también puedes entrar con Work, en la barra inferior. Vamos a abrirlo.'],
-    ['work','.dc-find','Encuentra una tarea','Escribe un título, un agente o un código como DEMO-003 y pulsa la lupa. En Filters puedes cambiar el proyecto o elegir un estado.'],
-    ['work','.dc-chips','Mira qué necesita atención','Pulsa Attention para ver revisiones, bloqueos y pausas. All recupera todos los estados. Feed y Board conservan tus filtros.'],
-    ['work','[data-item="DEMO-003"] .dc-record > summary','Lee la tarea','Pulsa el título para consultar el repositorio y el siguiente paso. El enlace US-124 debajo de la tarea te lleva a su historia.'],
-    ['work','[data-item="DEMO-003"] .dc-discussion summary','Abre los mensajes','Debajo de la tarea ves el último comentario. Pulsa 3 messages para desplegar el hilo sin salir de Work.'],
-    ['work','[data-item="DEMO-003"] .dc-message','Sigue la conversación','Cada mensaje indica quién interviene, a qué hora y con qué rol. En Open in Threads puedes seguir el hilo y volver a la tarea. Son ejemplos ficticios.'],
-    ['work','[data-item="DEMO-003"] [data-practice]','Practica una respuesta','En Work, escribe en Practice a reply y pulsa Preview. Add screenshots permite adjuntar capturas a la vista previa. Solo verás una vista previa local. Nada se envía ni se guarda.'],
-    ['home','.dc-team','Vuelve cuando quieras','Threads reúne los hilos. Agents explica los roles y Agent API describe la conexión privada de Django. La demo no ejecuta agentes. Al terminar volverás a tu pantalla inicial.']
+    ['home','.dc-banner','Choose a project','Pick your project in All projects. We will practise with Design System. Press the highlighted area or Next to continue.'],
+    ['home','.dc-plan','From story to sprint','User stories says what is needed and how to check it. Open a story and press View sprint to see its progress. Stories without a sprint are in Backlog.'],
+    ['home','.dc-deliver .dc-tile','Open Work items','These are the project\'s tasks. On a phone you can also use Work, in the bottom bar. Let\'s open it.'],
+    ['work','.dc-find','Find a task','Type a title, an agent or a code such as DEMO-003 and press the magnifier. Use Filters to change the project or choose a status.'],
+    ['work','.dc-chips','See what needs attention','Press Attention to see reviews, blocks and pauses. All brings back every status. Feed and Board keep your filters.'],
+    ['work','[data-item="DEMO-003"] .dc-record > summary','Read the task','Press the title to see the repository and the next step. The US-124 link below the task takes you to its story.'],
+    ['work','[data-item="DEMO-003"] .dc-discussion summary','Open the messages','The latest comment is below the task. Press 3 messages to open the thread without leaving Work.'],
+    ['work','[data-item="DEMO-003"] .dc-message','Follow the conversation','Each message says who wrote it, when and in which role. Open in Threads lets you follow the thread and come back to the task. These are fictional examples.'],
+    ['work','[data-item="DEMO-003"] [data-practice]','Practise a reply','In Work, write in Practice a reply and press Preview. Add screenshots attaches images to the preview. You only see a local preview. Nothing is sent or saved.'],
+    ['home','.dc-team','Come back any time','Threads gathers the conversations. Agents explains the roles and Agent API describes the private Django connection. The demo runs no agents. When you finish you return to your first screen.']
   ];
   const tour=document.createElement('dialog');
   tour.className='dc-tour';
-  tour.lang='es';
+  tour.lang='en';
   tour.setAttribute('aria-labelledby','dc-tour-title');
   tour.setAttribute('aria-describedby','dc-tour-copy');
   tour.innerHTML=`<div class="dc-stage" inert><div class="dc-main"></div></div>
-    <button type="button" class="dc-spot" aria-label="Continuar con el elemento destacado" hidden></button>
-    <section class="dc-instructions"><header><b>Guía interactiva</b><span></span>
-    <button type="button" class="dc-exit" aria-label="Cerrar guía">×</button></header>
-    <progress value="1" aria-label="Progreso"></progress>
+    <button type="button" class="dc-spot" aria-label="Continue with the highlighted item" hidden></button>
+    <section class="dc-instructions"><header><b>Interactive guide</b><span></span>
+    <button type="button" class="dc-exit" aria-label="Close guide">×</button></header>
+    <progress value="1" aria-label="Progress"></progress>
     <div aria-live="polite"><h2 id="dc-tour-title" tabindex="-1"></h2><p id="dc-tour-copy"></p></div>
-    <footer><button class="dc-button dc-prev" type="button">Anterior</button>
-    <button class="dc-button dc-button-primary dc-next" type="button">Siguiente →</button></footer></section>`;
+    <footer><button class="dc-button dc-prev" type="button">Back</button>
+    <button class="dc-button dc-button-primary dc-next" type="button">Next →</button></footer></section>`;
   tour.querySelector('progress').max=steps.length;
   document.body.append(tour);
   const stage=tour.querySelector('.dc-stage'), scene=stage.firstElementChild;
@@ -148,15 +148,15 @@
     if(!target) { unavailable(); return; }
     if(index===8) {
       const field=target.querySelector('textarea');
-      field.value='He revisado los botones en móvil. ¿Podemos cerrar la tarea?';
+      field.value='I checked the buttons on mobile. Can we close the task?';
       field.dispatchEvent(new Event('input'));
     }
     title.textContent=heading;
     copy.textContent=text;
-    instructions.querySelector('header span').textContent=(index+1)+' de '+steps.length;
+    instructions.querySelector('header span').textContent=(index+1)+' of '+steps.length;
     instructions.querySelector('progress').value=index+1;
     prev.disabled=index===0;
-    next.textContent=index===steps.length-1?'Terminar':index===8?'Ver ejemplo':'Siguiente →';
+    next.textContent=index===steps.length-1?'Finish':index===8?'See example':'Next →';
     spot.hidden=false;
     instructions.querySelector('footer').hidden=false;
     instructions.scrollTop=0;
@@ -166,8 +166,8 @@
   function advance() {
     if(index===8 && target.querySelector('section').hidden) {
       target.querySelector('button').click();
-      copy.textContent='Así se vería tu respuesta. La etiqueta Unsent preview confirma que nadie la ha recibido.';
-      next.textContent='Siguiente →';
+      copy.textContent='This is how your reply would look. The Unsent preview label confirms that nobody received it.';
+      next.textContent='Next →';
       position();
     } else if(index===steps.length-1) tour.close();
     else show(index+1);
@@ -175,14 +175,14 @@
   function unavailable() {
     target=null;
     spot.hidden=true;
-    title.textContent='Guía no disponible';
-    copy.textContent='Cierra la guía y vuelve a intentarlo cuando cargue el cockpit.';
+    title.textContent='Guide unavailable';
+    copy.textContent='Close the guide and try again once the cockpit has loaded.';
     instructions.querySelector('footer').hidden=true;
   }
   document.addEventListener('click',async event=>{
     if(!event.target.closest('[data-start-guide]') || tour.open) return;
     controller?.abort();
-    title.textContent='Preparando la guía…';
+    title.textContent='Preparing the guide…';
     copy.textContent='';
     instructions.querySelector('header span').textContent='';
     instructions.querySelector('footer').hidden=true;

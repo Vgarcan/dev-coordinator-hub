@@ -84,8 +84,9 @@ class AgentApiTests(TestCase):
         self.assertEqual(rows[0]['text'], self.body['text'])
         self.assertEqual(self.get(self.url + '?after=' + str(rows[0]['id'])).json()['messages'], [])
         self.assertEqual(self.get(self.url + '?after=-1').status_code, 400)
-        for path in ('/', '/conversations/', self.base):
-            self.assertNotContains(self.get(path), self.body['text'])
+        for path in ('/', '/conversations/'):
+            self.assertEqual(self.get(path).status_code, 302)  # An agent key opens no screen.
+        self.assertNotContains(self.get(self.base), self.body['text'])
 
     def test_invalid_payloads(self):
         for changes in ({'text': ' '}, {'actor': 'owner'}, {'message_id': 'bad'}, {'text': 'x' * 2001}):

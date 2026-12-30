@@ -42,7 +42,7 @@ def env_list(name, default=()):
 
 # Everything that changes between installations. See docs/CONFIGURATION.md.
 # The public address supplies the defaults for hosts, CSRF and Turnstile.
-SITE_NAME = os.getenv('DCH_SITE_NAME', '').strip() or 'Dev Coordination Hub'
+SITE_NAME = os.getenv('DCH_SITE_NAME', '').strip() or 'Dev Office'
 PUBLIC_URL = os.getenv('DCH_PUBLIC_URL', '').strip().rstrip('/')
 PUBLIC_HOST = [urlsplit(PUBLIC_URL).hostname] if urlsplit(PUBLIC_URL).hostname else []
 DATA_DIR = Path(os.getenv('DCH_DATA_DIR', '').strip() or BASE_DIR).expanduser()
@@ -88,7 +88,7 @@ TEMPLATES = [
         'OPTIONS': {
             'context_processors': [
                 'django.template.context_processors.request',
-                'dashboard.catalogue.navigation',
+                'runners.office.navigation',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
             ],

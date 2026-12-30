@@ -92,7 +92,7 @@ def snapshot(project, destination):
     finally:
         process.stdout.close()
         if process.wait() != 0:
-            raise ProjectError('git archive no pudo copiar el proyecto.')
+            raise ProjectError('git archive could not copy the project.')
 
 
 def tree(root, limit=1500):

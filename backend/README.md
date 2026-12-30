@@ -1,6 +1,6 @@
 # Django foundation — Dev Coordination Hub
 
-[Acceso privado, Turnstile y alta del autenticador](ACCESS.md)
+[Private access, Turnstile and authenticator registration](ACCESS.md)
 
 **Status:** early implementation scaffold, **not** a deployed coordinator or secure production application.
 

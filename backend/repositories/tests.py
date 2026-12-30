@@ -76,7 +76,7 @@ class RepositoryListTests(TestCase):
         self.assertContains(response, 'Test repository')
         self.assertContains(response, 'https://github.com/example/sample')
         self.assertContains(response, 'Tracked')
-        self.assertContains(response, 'Inventory only')
+        self.assertContains(response, 'It gives agents no access')
 
     def test_staff_can_search_and_filter_by_tracking_status(self):
         """The read-only GET form supports name and status together."""
@@ -98,8 +98,7 @@ class RepositoryListTests(TestCase):
         self.assertContains(response, 'example/alpha')
         self.assertNotContains(response, 'example/beta')
         self.assertNotContains(response, 'other/alpha')
-        self.assertContains(response, 'Showing 1')
-        self.assertContains(response, 'Clear')
+        self.assertContains(response, 'Clear filters')
 
     def test_invalid_tracking_status_is_ignored(self):
         """Unknown values must not cause errors or create new status classes."""

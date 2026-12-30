@@ -35,7 +35,7 @@ cat > "$HOME/.local/bin/claude-profile" <<'LAUNCHER'
 set -eu
 umask 077
 if [[ ! ${1-} =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$ ]]; then
-    echo 'Uso: claude-profile CUENTA [argumentos de Claude]' >&2
+    echo 'Usage: claude-profile ACCOUNT [Claude arguments]' >&2
     exit 2
 fi
 export CLAUDE_CONFIG_DIR="$HOME/.config/claude-profiles/$1"

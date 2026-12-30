@@ -7,6 +7,8 @@ from django.db import models
 from django.db.models import Q
 from django.utils import timezone
 
+from .glossary import FIXES
+
 ONLINE = timedelta(seconds=90)
 CODE_LIFETIME = timedelta(minutes=15)  # A provider's device code stops working after this.
 OLDEST_RUNNER = (0, 2)
@@ -18,11 +20,11 @@ class Provider(models.TextChoices):
 
 
 class Effort(models.TextChoices):
-    LOW = 'low', 'Bajo'
-    MEDIUM = 'medium', 'Medio'
-    HIGH = 'high', 'Alto'
-    XHIGH = 'xhigh', 'Muy alto'
-    MAX = 'max', 'Máximo'
+    LOW = 'low', 'Low'
+    MEDIUM = 'medium', 'Medium'
+    HIGH = 'high', 'High'
+    XHIGH = 'xhigh', 'Very high'
+    MAX = 'max', 'Maximum'
 
 
 class Runner(models.Model):
@@ -59,6 +61,11 @@ class Runner(models.Model):
             all(part.isdigit() for part in parts[:2]) and tuple(map(int, parts[:2])) >= OLDEST_RUNNER)
 
     @property
+    def minutes(self):
+        """How long each job may last."""
+        return self.timeout_minutes or self.max_minutes
+
+    @property
     def problems(self):
         return [check for check in self.checks if check['problem']]
 
@@ -70,11 +77,11 @@ class Account(models.Model):
     """A provider account on one runner. Its session never leaves that machine."""
 
     class SignIn(models.TextChoices):
-        NONE = '', 'Sin pedir'
-        REQUESTED = 'requested', 'Pedido'
-        STARTED = 'started', 'Empezado'
-        WAITING = 'waiting', 'Esperando el código'
-        FAILED = 'failed', 'No se completó'
+        NONE = '', 'Not requested'
+        REQUESTED = 'requested', 'Requested'
+        STARTED = 'started', 'Started'
+        WAITING = 'waiting', 'Waiting for the code'
+        FAILED = 'failed', 'Not completed'
 
     runner = models.ForeignKey(Runner, related_name='accounts', on_delete=models.CASCADE)
     name = models.CharField(max_length=40)
@@ -153,7 +160,7 @@ class Project(models.Model):
     commit = models.CharField(max_length=64, blank=True)
     dirty = models.BooleanField(default=False)
     available = models.BooleanField(default=True)
-    enabled = models.BooleanField(default=False)  # Switched on by the owner in Ajustes.
+    enabled = models.BooleanField(default=False)  # Switched on by the owner in Settings.
     card = models.JSONField(null=True, blank=True)
     card_commit = models.CharField(max_length=64, blank=True)
     card_at = models.DateTimeField(null=True, blank=True)
@@ -166,33 +173,46 @@ class Project(models.Model):
         return self.key
 
     @property
+    def title(self):
+        return self.key.rpartition('/')[2]
+
+    @property
+    def initials(self):
+        words = [word for word in self.title.replace('_', '-').replace('.', '-').split('-') if word]
+        return ''.join(word[0] for word in words[:2]).upper() if len(words) > 1 else self.title[:2].upper()
+
+    @property
+    def folder(self):
+        return self.key.rpartition('/')[0]
+
+    @property
     def usable(self):
         return bool(self.available and self.enabled and self.commit and not self.runner.outdated)
 
 
 class Job(models.Model):
     class Kind(models.TextChoices):
-        CARD = 'card', 'Ficha'
-        ASK = 'ask', 'Encargo'
+        CARD = 'card', 'Summary'
+        ASK = 'ask', 'Request'
 
     class State(models.TextChoices):
-        QUEUED = 'queued', 'En cola'
-        RUNNING = 'running', 'Trabajando'
-        DONE = 'done', 'Terminado'
-        FAILED = 'failed', 'Fallido'
-        CANCELLED = 'cancelled', 'Cancelado'
+        QUEUED = 'queued', 'Queued'
+        RUNNING = 'running', 'Working'
+        DONE = 'done', 'Done'
+        FAILED = 'failed', 'Failed'
+        CANCELLED = 'cancelled', 'Cancelled'
 
     class Error(models.TextChoices):
-        LOGIN = 'login', 'La cuenta necesita iniciar sesión en el servidor.'
-        LIMIT = 'limit', 'La cuenta ha llegado a su límite de uso.'
-        TIMEOUT = 'timeout', 'Se agotó el tiempo máximo.'
-        INTERRUPTED = 'interrupted', 'El runner se detuvo a mitad del trabajo.'
-        NOT_ALLOWED = 'not_allowed', 'El runner no tiene autorizado ese proyecto o esa cuenta.'
-        SNAPSHOT = 'snapshot', 'No se pudo preparar la copia del proyecto.'
-        SANDBOX = 'sandbox', 'No se pudo abrir la jaula del agente.'
-        OUTPUT = 'output', 'La respuesta del agente no tenía el formato esperado.'
-        MODEL = 'model', 'El proveedor no acepta ese modelo.'
-        AGENT = 'agent', 'El agente terminó con un error.'
+        LOGIN = 'login', 'The account needs to sign in on the server.'
+        LIMIT = 'limit', 'The account has reached its usage limit.'
+        TIMEOUT = 'timeout', 'The time limit ran out.'
+        INTERRUPTED = 'interrupted', 'The runner stopped halfway through the job.'
+        NOT_ALLOWED = 'not_allowed', 'The runner does not allow that project or that account.'
+        SNAPSHOT = 'snapshot', 'The project copy could not be prepared.'
+        SANDBOX = 'sandbox', 'The agent\'s sandbox could not be opened.'
+        OUTPUT = 'output', 'The agent\'s answer did not have the expected format.'
+        MODEL = 'model', 'The provider does not accept that model.'
+        AGENT = 'agent', 'The agent ended with an error.'
 
     OPEN = (State.QUEUED, State.RUNNING)
 
@@ -228,6 +248,40 @@ class Job(models.Model):
     @property
     def is_open(self):
         return self.state in self.OPEN
+
+    @property
+    def to_review(self):
+        return self.kind == self.Kind.CARD and self.state == self.State.DONE and self.accepted is None
+
+    @property
+    def title(self):
+        """The first line of the question, or what the card is about."""
+        return self.prompt.strip().splitlines()[0] if self.prompt.strip() else f'Summary of {self.project.title}'
+
+    @property
+    def status(self):
+        """The state in the owner's words."""
+        return 'To review' if self.to_review else {
+            self.State.QUEUED: 'Queued', self.State.RUNNING: 'Working', self.State.DONE: 'Done',
+            self.State.FAILED: 'Failed', self.State.CANCELLED: 'Stopped'}[self.state]
+
+    @property
+    def tag(self):
+        """The style of its label in the workspace."""
+        return 'waiting_approval' if self.to_review else {
+            self.State.RUNNING: 'review', self.State.DONE: 'done', self.State.FAILED: 'failed'}.get(self.state, 'draft')
+
+    @property
+    def fix(self):
+        """Why it failed and what to do, in plain words."""
+        return FIXES.get(self.error)
+
+    @property
+    def took(self):
+        if not self.started or not self.finished:
+            return ''
+        minutes, seconds = divmod(max(0, round((self.finished - self.started).total_seconds())), 60)
+        return f'{minutes} min {seconds} s' if minutes else f'{seconds} s'
 
 
 class JobEvent(models.Model):

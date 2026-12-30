@@ -6,23 +6,23 @@ from . import jail, projects, providers
 
 def run(config):
     """Yield (name, problem). An empty problem means it is fine. Office shows the same list."""
-    yield 'git', '' if shutil.which('git') else 'no está instalado'
+    yield 'git', '' if shutil.which('git') else 'not installed'
     try:
         jail.check(config)
-        yield 'Jaula: oculta los archivos privados', ''
+        yield 'Sandbox: hides private files', ''
     except jail.JailError as error:
-        yield 'Jaula', str(error)
+        yield 'Sandbox', str(error)
     for account in config.accounts:
         try:
             jail.program_path(account.program)
         except jail.JailError as error:
-            yield f'Cuenta {account.name}', str(error)
+            yield f'Account {account.name}', str(error)
             continue
         ready = providers.signed_in(config, account)
-        yield f'Cuenta {account.name}', '' if ready else f'ejecuta dch-runner login {account.name}'
+        yield f'Account {account.name}', '' if ready else f'run dch-runner login {account.name}'
     for folder in config.folders:
         count = len(list(projects.repositories(folder.path, folder.depth)))
-        yield (f'Carpeta {folder.name}: {count} repositorios', '') if count else (
-            f'Carpeta {folder.name}', 'no contiene repositorios git')
+        yield (f'Folder {folder.name}: {count} repositories', '') if count else (
+            f'Folder {folder.name}', 'has no git repositories')
     if not config.folders:
-        yield 'Carpetas', 'autoriza alguna con dch-runner allow CARPETA'
+        yield 'Folders', 'allow one with dch-runner allow FOLDER'

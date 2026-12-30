@@ -1,27 +1,29 @@
 {% extends 'base.html' %}
-{% block title %}Project cockpit — Dev Coordination Hub{% endblock %}
+{% block title %}Cockpit · {{ site_name }}{% endblock %}
 {% block content %}
 <header class="dc-banner">
   <canvas aria-hidden="true"></canvas>
-  <div><h1>Project cockpit</h1>{% if demo_workspace %}<span class="dc-demo-label">Demo</span>{% endif %}
-    {% if not projects %}<p lang="es">Proyectos y agentes de tus servidores.</p><a class="dc-button dc-button-primary" lang="es" href="{% url 'runners:index' %}">Abrir proyectos</a>{% else %}<p>{{ active_count }} active sprint{{ active_count|pluralize }} <span>·</span> {{ attention_count }} item{{ attention_count|pluralize }} requiring attention</p>{% endif %}
+  <div><h1>Project cockpit</h1>
+    {% if next_step %}<p>{{ next_step.0 }}</p>{% else %}<p id="totals" data-live>{{ counts.opened }} in progress <span>·</span> {{ attention|length }} to look at</p>{% endif %}
   </div>
-  {% include 'dashboard/_project_scope.html' %}
+  <div class="dc-banner-actions">{% include 'dashboard/_project_scope.html' %}
+    {% if next_step %}<a class="dc-button dc-button-primary" href="{{ next_step.2 }}">{{ next_step.1 }}</a>
+    {% elif projects %}<a class="dc-button dc-button-primary" href="{% if selected_project %}{% url 'runners:project' selected_project.pk %}{% elif projects|length == 1 %}{% url 'runners:project' projects.0.pk %}{% else %}{% url 'runners:index' %}{% endif %}">New request</a>{% endif %}</div>
 </header>
-<nav class="dc-launcher" aria-label="Cockpit modules">
-  {% for group in module_groups %}
-  <section class="dc-{{ group.key }}"><h2>{{ group.label }}</h2>
-    <div class="dc-tiles">{% for key, label, glyph in group.items %}{% include 'partials/_module.html' with tile=True %}{% endfor %}</div>
+<nav class="dc-launcher" id="modules" data-live aria-label="Sections">
+  {% for group, label, items in module_groups %}
+  <section class="dc-{{ group }}"><h2>{{ label }}</h2>
+    <div class="dc-tiles">{% for key, label, glyph, address in items %}{% include 'partials/_module.html' with tile=True %}{% endfor %}</div>
   </section>
   {% endfor %}
 </nav>
 <div class="dc-dashboard-grid">
-  <section class="dc-panel"><header class="dc-panel-head"><h2>Needs attention <span class="dc-count">{{ attention_count }}</span></h2><a href="{% url 'dashboard:tasks' %}?status=attention&amp;project={{ selected_project }}">View all →</a></header>
-    {% for task in attention_tasks|slice:":3" %}{% include 'dashboard/_task_card.html' %}{% empty %}<p class="dc-empty-state">Nothing needs attention.</p>{% endfor %}
+  <section class="dc-panel" id="attention" data-live><header class="dc-panel-head"><h2>Needs attention <span class="dc-count">{{ attention|length }}</span></h2></header>
+    {% for item in attention %}<a class="dc-event dc-act" href="{{ item.url }}"><span class="dc-record-copy"><strong>{{ item.title }}</strong><small>{{ item.text }}</small></span><span class="dc-tag dc-state-{{ item.state }}">{{ item.action }}</span></a>
+    {% empty %}<p class="dc-empty-state">Nothing needs attention.</p>{% endfor %}
   </section>
-  <section class="dc-panel"><header class="dc-panel-head"><h2>Recent activity</h2><a href="{% url 'dashboard:activity' %}?project={{ selected_project }}">View all →</a></header>
-    {% for event in events|slice:":3" %}{% include 'dashboard/_event.html' %}{% empty %}<p class="dc-empty-state">No activity for this project.</p>{% endfor %}
+  <section class="dc-panel" id="recent" data-live {% if counts.opened %}data-open{% endif %}><header class="dc-panel-head"><h2>Recent activity</h2><a href="{% url 'dashboard:activity' %}{% if selected_project %}?project={{ selected_project.pk }}{% endif %}">View all →</a></header>
+    {% for event in events %}{% include 'dashboard/_event.html' %}{% empty %}<p class="dc-empty-state">Nothing has happened yet.</p>{% endfor %}
   </section>
 </div>
-{% if demo_workspace %}<p class="dc-footnote">Fictional workspace · Not connected to agents</p>{% endif %}
 {% endblock %}

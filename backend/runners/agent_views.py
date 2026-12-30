@@ -5,7 +5,7 @@ from django.contrib.admin.views.decorators import staff_member_required
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
-from .models import Account, Agent
+from .models import Account, Agent, Job
 from .settings_views import MODEL, model_choices, note
 
 
@@ -13,39 +13,39 @@ class AgentForm(forms.ModelForm):
     class Meta:
         model = Agent
         fields = ['name', 'account', 'model', 'effort', 'instructions']
-        labels = {'name': 'Nombre', 'account': 'Cuenta', 'model': 'Modelo', 'effort': 'Esfuerzo',
-                  'instructions': 'Instrucciones'}
+        labels = {'name': 'Name', 'account': 'Account', 'model': 'Model', 'effort': 'Effort',
+                  'instructions': 'Instructions'}
         widgets = {'instructions': forms.Textarea(attrs={
-            'rows': 6, 'placeholder': 'Ejemplo: eres quien revisa la seguridad. Busca claves, permisos y entradas sin validar.'}),
+            'rows': 6, 'placeholder': 'Example: you review security. Look for keys, permissions and unvalidated input.'}),
             'model': forms.TextInput(attrs={'list': 'models', 'autocomplete': 'off',
-                                            'placeholder': 'El de la cuenta'})}
-        error_messages = {'name': {'unique': 'Ya hay un agente con ese nombre.', 'required': 'Ponle un nombre.'},
-                          'account': {'required': 'Elige una cuenta.'}}
+                                            'placeholder': 'The account\'s'})}
+        error_messages = {'name': {'unique': 'An agent with that name already exists.', 'required': 'Give it a name.'},
+                          'account': {'required': 'Choose an account.'}}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['account'].queryset = Account.objects.select_related('runner')
-        self.fields['effort'].choices = [('', 'El del proveedor'), *self.fields['effort'].choices[1:]]
-        self.fields['account'].empty_label = 'Elige una cuenta'
+        self.fields['effort'].choices = [('', 'The provider\'s'), *self.fields['effort'].choices[1:]]
+        self.fields['account'].empty_label = 'Choose an account'
 
     def clean_name(self):
         name = ' '.join(self.cleaned_data['name'].split())
         if not name.isprintable():
-            raise forms.ValidationError('Usa solo texto en el nombre.')
+            raise forms.ValidationError('Use only text in the name.')
         return name
 
     def clean_model(self):
         model = self.cleaned_data['model'].strip()
         if model and not MODEL.fullmatch(model):
-            raise forms.ValidationError('Ese nombre de modelo no es válido.')
+            raise forms.ValidationError('That model name is not valid.')
         return model
 
 
 @staff_member_required
 def index(request):
     return render(request, 'runners/agents.html', {
-        'agents': Agent.objects.select_related('account__runner'), 'view_label': 'Agentes',
-        'accounts': Account.objects.exists(),
+        'agents': Agent.objects.select_related('account__runner'), 'accounts': Account.objects.exists(),
+        'working': set(Job.objects.filter(state=Job.State.RUNNING).values_list('agent', flat=True)),
     })
 
 
@@ -55,11 +55,10 @@ def edit(request, pk=None):
     form = AgentForm(request.POST or None, instance=agent, label_suffix='')
     if request.method == 'POST' and form.is_valid():
         saved = form.save()
-        note(request, f'Agente {saved.name} {"cambiado" if pk else "creado"}.')
+        note(request, f'Agent {saved.name} {"updated" if pk else "created"}.')
         return redirect('runners:agents')
     return render(request, 'runners/agent_form.html', {
         'form': form, 'agent': agent, 'models': model_choices(),
-        'view_label': agent.name if agent else 'Nuevo agente',
     })
 
 
@@ -68,5 +67,5 @@ def edit(request, pk=None):
 def delete(request, pk):
     agent = get_object_or_404(Agent, pk=pk)
     agent.delete()
-    note(request, f'Agente {agent.name} borrado. Sus trabajos se conservan.')
+    note(request, f'Agent {agent.name} deleted. Its work is kept.')
     return redirect('runners:agents')

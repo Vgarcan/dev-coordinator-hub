@@ -15,12 +15,12 @@ def scan(path, options):
     root = Path(options.folder).expanduser().resolve()
     for repository in projects.repositories(root, options.depth):
         inside = any(item == repository or item in repository.parents for item in allowed)
-        print(('autorizado   ' if inside else 'sin permiso  ') + str(repository))
+        print(('allowed      ' if inside else 'not allowed  ') + str(repository))
 
 
 def allow(path, options):
     found = setup.add_folder(path, options.folder, options.name)
-    print(f'Autorizada. Repositorios: {", ".join(found) or "ninguno"}. Actívalos en Office, en Ajustes.')
+    print(f'Allowed. Repositories: {", ".join(found) or "none"}. Enable them in Office, in Settings.')
 
 
 def pair(path, options):
@@ -36,10 +36,10 @@ def login(path, options):
         account = next((item for item in config.with_web_accounts(rows).accounts
                         if item.name == options.account), None)
     if not account:
-        raise ConfigError(f'No hay ninguna cuenta "{options.account}". Añádela en Office, en Ajustes.')
+        raise ConfigError(f'There is no "{options.account}" account. Add it in Office, in Settings.')
     code = providers.login(account)
-    print('Sesión lista. Office lo mostrará en un minuto.' if providers.signed_in(config, account)
-          else 'La cuenta sigue sin sesión.')
+    print('Signed in. Office will show it within a minute.' if providers.signed_in(config, account)
+          else 'The account is still signed out.')
     return code
 
 
@@ -54,12 +54,12 @@ def doctor(path, options):
     try:
         config = load(path)
     except ConfigError as error:
-        report('Configuración', str(error))
+        report('Configuration', str(error))
         return 1
-    report(f'Configuración ({path})')
+    report(f'Configuration ({path})')
     try:
         reply = Office(config.office_url, config.token).post('hello/', {})
-        report(f'Office ({config.office_url}) reconoce a {reply.get("runner")}')
+        report(f'Office ({config.office_url}) recognises {reply.get("runner")}')
         config = config.with_web_accounts(reply.get('accounts'))
     except OfficeError as error:
         report('Office', str(error))
@@ -67,7 +67,7 @@ def doctor(path, options):
         report(name, problem)
     try:
         running = subprocess.run(['systemctl', '--user', 'is-active', setup.UNIT], capture_output=True, text=True)
-        print('  Servicio: ' + ('en marcha' if running.returncode == 0 else 'parado. Ejecuta dch-runner service'))
+        print('  Service: ' + ('running' if running.returncode == 0 else 'stopped. Run dch-runner service'))
     except OSError:
         pass
     return 0 if healthy else 1
@@ -90,25 +90,25 @@ def install(path, options):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog='dch-runner', description=__doc__)
     parser.add_argument('--version', action='version', version=__version__)
-    parser.add_argument('--config', help='archivo de configuración (por defecto ~/.config/dch-runner/config.toml)')
+    parser.add_argument('--config', help='configuration file (default ~/.config/dch-runner/config.toml)')
     commands = parser.add_subparsers(dest='command', required=True)
-    item = commands.add_parser('setup', help='instala este servidor con unas pocas preguntas')
-    item.add_argument('--office', help='https://… de tu Office')
-    item.add_argument('--name', help='cómo se llamará este servidor en Office')
-    commands.add_parser('pair', help='vuelve a conectar este servidor si se revocó en Office')
-    item = commands.add_parser('scan', help='busca repositorios git')
+    item = commands.add_parser('setup', help='sets up this server with a few questions')
+    item.add_argument('--office', help='https://… of your Office')
+    item.add_argument('--name', help='the name of this server in Office')
+    commands.add_parser('pair', help='connects this server again if it was revoked in Office')
+    item = commands.add_parser('scan', help='finds git repositories')
     item.add_argument('folder', nargs='?', default='~')
     item.add_argument('--depth', type=int, default=2)
-    item = commands.add_parser('allow', help='amplía la zona que Office puede ver')
+    item = commands.add_parser('allow', help='adds a folder Office may see')
     item.add_argument('folder')
     item.add_argument('--name')
-    item = commands.add_parser('login', help='inicia sesión en una cuenta, en esta terminal')
+    item = commands.add_parser('login', help='signs in to an account, in this terminal')
     item.add_argument('account')
-    commands.add_parser('doctor', help='comprueba este servidor')
-    item = commands.add_parser('run', help='trabaja en esta terminal hasta que se detenga')
-    item.add_argument('--once', action='store_true', help='una sola ronda')
-    item = commands.add_parser('service', help='lo deja en marcha como servicio de este usuario')
-    item.add_argument('--show', action='store_true', help='muestra la unidad sin instalarla')
+    commands.add_parser('doctor', help='checks this server')
+    item = commands.add_parser('run', help='works in this terminal until stopped')
+    item.add_argument('--once', action='store_true', help='a single round')
+    item = commands.add_parser('service', help='keeps it running as a service of this user')
+    item.add_argument('--show', action='store_true', help='shows the unit without installing it')
     options = parser.parse_args(argv)
     path = Path(options.config).expanduser().absolute() if options.config else default_path()
     try:

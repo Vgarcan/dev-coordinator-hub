@@ -15,7 +15,7 @@ def source(path):
 
 class WorkspaceSourceTests(unittest.TestCase):
     def test_views_share_shell_and_have_heading(self):
-        for name in ("home", "tasks", "agents", "conversations", "activity", "governance", "planning", "api"):
+        for name in ("home", "tasks", "conversations", "activity", "governance", "planning", "timeline", "api"):
             with self.subTest(name=name):
                 markup = source(TEMPLATES / (name + ".html"))
                 self.assertIn("{% extends 'base.html' %}", markup)
@@ -36,18 +36,19 @@ class WorkspaceSourceTests(unittest.TestCase):
         self.assertIn("repeat(4,minmax(0,1fr))", css)
         self.assertIn("prefers-reduced-motion", css)
         self.assertIn("'partials/_nav_links.html'", source(SHARED / "partials/_site_header.html"))
-        self.assertIn("'partials/_nav_links.html'", source(SHARED / "partials/_topbar.html"))
         self.assertIn("<dialog", source(SHARED / "partials/_detail_dialog.html"))
-        for name in ("_task_card", "_thread_card", "_agent_card"):
-            self.assertIn('<details class="dc-record">', source(TEMPLATES / (name + ".html")))
 
-    def test_no_demo_mutations_and_auth_help_remains_read_only(self):
-        for name in ("tasks", "agents", "conversations", "activity", "governance", "_auth_required_help"):
-            self.assertNotIn('method="post"', source(TEMPLATES / (name + ".html")))
-        self.assertIn('method="get"', source(TEMPLATES / "tasks.html"))
-        self.assertIn("task.status == 'auth_required'", source(TEMPLATES / "_task_detail.html"))
-        self.assertIn("same non-root Linux account", source(TEMPLATES / "_auth_required_help.html"))
-        self.assertIn("@staff_member_required", source(BACKEND / "repositories/views.py"))
+    def test_every_form_is_protected_and_pages_carry_no_scripts(self):
+        pages = [path for folder in ("templates", "dashboard/templates", "runners/templates", "repositories/templates")
+                 for path in (BACKEND / folder).rglob("*.html")]
+        self.assertGreater(len(pages), 25)
+        for path in pages:
+            with self.subTest(path=path.name):
+                markup = source(path)
+                self.assertEqual(markup.count('method="post"'), markup.count("{% csrf_token %}"))
+                if "account/" not in str(path):  # The sign-in pages load Turnstile.
+                    self.assertNotIn("<script>", markup)
+                self.assertNotRegex(markup, r"\son[a-z]+=")
 
     def test_fixture_relationships_and_provider_labels(self):
         fixture = json.loads(source(STATIC / "data/workspace.json"))
@@ -75,14 +76,12 @@ class WorkspaceSourceTests(unittest.TestCase):
             {"codex", "claude"},
         )
 
-    def test_ajax_uses_allowlisted_same_origin_get_and_full_redirect(self):
+    def test_navigation_only_inserts_pages_of_this_site(self):
         js = source(STATIC / "js/navigation.js")
-        for token in ("url.origin === location.origin", "allowed.has(url.pathname)",
-                      "credentials:'same-origin'", "response.redirected",
-                      "location.assign(response.url)", "AbortController", "popstate",
-                      "history.pushState", 'form[data-dc-filter]'):
+        for token in ("url.origin !== location.origin", "credentials: 'same-origin'", "hasAttribute('data-dc-django')",
+                      "script,iframe,object,embed", "location.assign(", "AbortController", "popstate", "history.pushState"):
             self.assertIn(token, js)
-        self.assertNotIn("method:'POST'", js)
+        self.assertNotIn("innerHTML", js)
 
     def test_pages_uses_same_shared_assets_and_fictional_fixture(self):
         html = source(BACKEND.parent / "docs/demo.html")

@@ -1,6 +1,6 @@
 # Security boundaries and operating rules
 
-**Public repository.** This file describes mandatory design constraints. The runner is implemented for read-only work. [Configuration](CONFIGURATION.md#qué-ve-el-agente) states what an agent can and cannot see today.
+**Public repository.** This file describes mandatory design constraints. The runner is implemented for read-only work. [Configuration](CONFIGURATION.md#what-the-agent-sees) states what an agent can and cannot see today.
 
 ## Table of contents
 

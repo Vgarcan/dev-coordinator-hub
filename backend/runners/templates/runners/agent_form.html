@@ -1,17 +1,18 @@
-{% extends 'runners/base.html' %}
-{% block title %}{% if agent %}{{ agent.name }}{% else %}Nuevo agente{% endif %} · {{ site_name }}{% endblock %}
-{% block page %}
-<header class="dc-page-head"><div><h1>{% if agent %}{{ agent.name }}{% else %}Nuevo agente{% endif %}</h1><p>Por ahora los agentes solo leen: responden encargos y proponen fichas.</p></div>
-  <a class="dc-button" href="{% url 'runners:agents' %}">← Agentes</a></header>
+{% extends 'base.html' %}
+{% load office %}
+{% block title %}{% if agent %}{{ agent.name }}{% else %}New agent{% endif %} · {{ site_name }}{% endblock %}
+{% block crumb %} / <a href="{% url 'runners:agents' %}">Agents</a>{% endblock %}
+{% block content %}
+<header class="dc-page-head"><div><h1>{% if agent %}{{ agent.name }}{% else %}New agent{% endif %}</h1><p>For now agents only read: they answer requests and propose summaries.</p></div></header>
 <div class="dc-stack">
 <section class="dc-panel"><form class="dc-panel-inner rn-form" method="post">{% csrf_token %}
-  {% for field in form %}<div class="{% if field.name == 'instructions' %}rn-full{% else %}rn-grow{% endif %}">{{ field.label_tag }}{{ field }}
+  {% for field in form %}<div class="{% if field.name == 'instructions' %}rn-full{% else %}rn-grow{% endif %}"><span>{{ field.label_tag }}{% if field.name == 'account' %}{% why 'account' %}{% elif field.name == 'model' %}{% why 'model' %}{% elif field.name == 'effort' %}{% why 'effort' %}{% elif field.name == 'instructions' %}{% why 'instructions' %}{% endif %}</span>{{ field }}
     {% for error in field.errors %}<p class="dc-error">{{ error }}</p>{% endfor %}</div>{% endfor %}
   <datalist id="models">{% for provider, names in models.items %}{% for name in names %}<option value="{{ name }}">{{ provider }}</option>{% endfor %}{% endfor %}</datalist>
-  <p class="rn-help rn-full">Deja el modelo vacío para usar el de la cuenta. Los nombres dependen del proveedor.</p>
-  <button class="dc-button dc-button-primary">{% if agent %}Guardar{% else %}Crear agente{% endif %}</button>
+  <p class="rn-help rn-full">Leave the model empty to use the account's. Names depend on the provider.</p>
+  <button class="dc-button dc-button-primary">{% if agent %}Save{% else %}Create agent{% endif %}</button>
 </form></section>
-{% if agent %}<section class="dc-panel"><div class="rn-row"><span class="rn-copy"><strong>Borrar este agente</strong><small>Sus trabajos anteriores se conservan.</small></span>
-  <form method="post" action="{% url 'runners:agent-delete' agent.pk %}">{% csrf_token %}<button class="dc-button">Borrar</button></form></div></section>{% endif %}
+{% if agent %}<section class="dc-panel"><div class="rn-row"><span class="rn-copy"><strong>Delete this agent</strong><small>Its earlier work is kept.</small></span>
+  <form method="post" action="{% url 'runners:agent-delete' agent.pk %}">{% csrf_token %}<button class="dc-button" data-title="Delete {{ agent.name }}?" data-confirm="Its name, instructions and model are lost. This cannot be undone. Its work is kept.">Delete</button></form></div></section>{% endif %}
 </div>
 {% endblock %}

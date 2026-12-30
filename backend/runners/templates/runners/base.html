@@ -1,5 +1,0 @@
-{% extends 'base.html' %}
-{% load static %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'runners/runners.css' %}?v=8d534ecfe4a6">{% endblock %}
-{% block content %}<div lang="es">{% block page %}{% endblock %}</div>{% endblock %}
-{% block extra_js %}{% if live %}<script src="{% static 'runners/live.js' %}?v=d05f55db941e" defer></script><noscript><meta http-equiv="refresh" content="5"></noscript>{% endif %}{% endblock %}

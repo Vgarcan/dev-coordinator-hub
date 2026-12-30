@@ -1,0 +1,122 @@
+"""What the workspace shows about the real work: projects, jobs, answers, activity and what needs the owner."""
+from datetime import timedelta
+
+from django.conf import settings
+from django.db.models import Q
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.functional import SimpleLazyObject
+
+from .glossary import FIXES, rows
+from .models import Account, Agent, Change, Job, Project, Runner
+
+# Key, words, icon and address of each module. The key also picks its count in the cockpit.
+MODULES = (
+    ('deliver', 'Delivery', (('tasks', 'Work items', 'list', 'dashboard:tasks'), ('board', 'Board', 'kanban', 'dashboard:tasks'),
+                            ('projects', 'Projects', 'folder-git', 'runners:index'))),
+    ('team', 'Coordination', (('conversations', 'Threads', 'chat', 'dashboard:conversations'),
+                              ('agents', 'Agents', 'users', 'runners:agents'), ('api', 'Agent API', 'code-2', 'dashboard:api'))),
+    ('plan', 'Planning', (('stories', 'User stories', 'book', 'dashboard:stories'), ('sprints', 'Sprints', 'cycle', 'dashboard:sprints'),
+                               ('timeline', 'Timeline', 'calendar', 'dashboard:timeline'))),
+)
+REVIEW = Q(kind=Job.Kind.CARD, state=Job.State.DONE, accepted=None)
+
+
+def active_projects():
+    return Project.objects.filter(enabled=True, available=True, runner__token_sha256__isnull=False).select_related('runner')
+
+
+def selected(request):
+    """The project chosen in the cockpit. It travels in the address, so links and the back button keep it."""
+    value = request.GET.get('project', '')
+    return active_projects().filter(pk=value).first() if value.isascii() and value.isdigit() and len(value) < 10 else None
+
+
+def navigation(request):
+    """Context for every page. Nothing is read from the database until a template uses it."""
+    project = SimpleLazyObject(lambda: selected(request) or '')
+    return {'site_name': settings.SITE_NAME, 'module_groups': MODULES, 'terms': SimpleLazyObject(rows),
+            'projects': SimpleLazyObject(lambda: list(active_projects())), 'selected_project': project}
+
+
+def scoped(project):
+    """Jobs of one project, or of all of them, with what the cards need."""
+    found = Job.objects.select_related('project__runner')
+    return found.filter(project=project) if project else found
+
+
+def attention(project=None):
+    """Things only the owner can solve, most important first."""
+    found = []
+
+    def add(state, title, text, action, url):
+        found.append({'state': state, 'title': title, 'text': text, 'action': action, 'url': url})
+
+    settings_page = reverse('runners:settings')
+    for runner in Runner.objects.exclude(token_sha256=None):
+        if runner.last_seen and not runner.online:
+            add('failed', f'{runner.name} is not responding', 'It may be off or without internet. Requests will wait.', 'See server', settings_page + '#servers')
+        elif runner.outdated:
+            add('blocked', f'{runner.name} needs an update', 'Until then it cannot receive requests.', 'How to do it', settings_page + '#servers')
+        elif runner.paused:
+            add('blocked', f'{runner.name} is paused', 'It will start nothing new until you remove the pause.', 'See server', settings_page + '#servers')
+        elif runner.online:
+            # Accounts have their own notice below.
+            for check in [item for item in runner.problems if not item['name'].startswith('Account ')][:1]:
+                add('blocked', f'Check {runner.name}', check['name'], 'See server', settings_page + '#servers')
+    for job in scoped(project).filter(REVIEW)[:5]:
+        add('review', f'Summary of {job.project.title} ready', 'Read it and decide whether to save it.', 'Review', reverse('runners:job', args=[job.pk]))
+    for account in Account.objects.filter(ready=False, runner__token_sha256__isnull=False).prefetch_related('agents'):
+        names = [agent.name for agent in account.agents.all()]
+        if names and not account.signing_in:
+            add('auth_required', f'Connect the {account.name} account', f'Used by {" and ".join(names[:2])}.',
+                'Connect', settings_page + '#accounts')
+    latest = {}
+    for job in scoped(project).filter(created__gte=timezone.now() - timedelta(days=2)).order_by('created'):
+        latest[job.project_id] = job
+    for job in latest.values():
+        if job.state == Job.State.FAILED:
+            add('failed', f'The request on {job.project.title} failed', FIXES[job.error][0], 'What to do', reverse('runners:job', args=[job.pk]))
+    return found
+
+
+def activity(project=None, limit=60):
+    """Jobs and settings in one list, newest first. Settings belong to no project."""
+    found = []
+    for job in scoped(project)[:limit]:
+        found.append({'time': job.finished or job.started or job.created, 'title': f'{job.agent or job.account}: {job.status.lower()}',
+                      'detail': job.title, 'where': job.project.title, 'url': reverse('runners:job', args=[job.pk])})
+    if not project:
+        found += [{'time': change.created, 'title': 'Settings changed', 'detail': change.text, 'where': change.user, 'url': ''}
+                  for change in Change.objects.all()[:limit]]
+    return sorted(found, key=lambda event: event['time'], reverse=True)[:limit]
+
+
+def tiles(project=None):
+    """The short line under each module."""
+    jobs, agents = scoped(project), Agent.objects.count()
+    opened, review = jobs.filter(state__in=Job.OPEN).count(), jobs.filter(REVIEW).count()
+    active = active_projects().count()
+    return {
+        'opened': opened,
+        'tasks': f'{opened} in progress' if opened else f'{jobs.count()} in total',
+        'board': f'{review} to review' if review else 'Everything by status',
+        'projects': f'{active} enabled',
+        'conversations': f'{jobs.filter(state=Job.State.DONE, kind=Job.Kind.ASK).count()} to read',
+        'agents': f'{agents} in your team', 'api': 'For other programs',
+        'stories': 'No stories yet', 'sprints': 'No sprints yet', 'timeline': 'No dates yet',
+    }
+
+
+def next_step():
+    """The first thing missing before the first request, or nothing."""
+    settings_page = reverse('runners:settings')
+    if not Runner.objects.exclude(token_sha256=None).exists():
+        return 'Connect the server that holds your code.', 'Connect server', settings_page + '#servers'
+    if not Account.objects.filter(ready=True).exists():
+        return 'Connect your Claude or ChatGPT account.', 'Connect account', settings_page + '#accounts'
+    if not active_projects().exists():
+        return 'Enable the first project your agents may read.', 'Enable project', settings_page + '#projects'
+    if not Agent.objects.exists():
+        return 'Create your first agent.', 'Create agent', reverse('runners:agent-new')
+    return None

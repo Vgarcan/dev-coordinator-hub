@@ -1,26 +1,17 @@
 {% extends 'base.html' %}
-{% block title %}Timeline — Dev Coordination Hub{% endblock %}
+{% block title %}Timeline · {{ site_name }}{% endblock %}
 {% block content %}
-<header class="dc-page-head"><h1>Timeline</h1>{% include 'dashboard/_project_scope.html' %}</header>
+<header class="dc-page-head"><h1>Timeline</h1></header>
 {% if schedule.sprints %}
 <div class="dc-axis"><b>{{ schedule.start }}</b><b>{{ schedule.end }}</b></div>
 <section class="dc-panel">
   {% for row in schedule.sprints %}
-  <article class="dc-schedule-row"><a class="dc-period" href="{% url 'dashboard:stories' %}?project={{ row.project }}&amp;sprint={{ row.id }}">
+  <article class="dc-schedule-row"><a class="dc-period" href="{% url 'dashboard:stories' %}?sprint={{ row.id }}">
     <strong>{{ row.project_name }} · {{ row.name }}</strong><span>{{ row.goal }}</span>
     <small>{{ row.start }} → {{ row.end }} · {{ row.completed }}/{{ row.stories }} stories complete</small>
     <span class="dc-track" aria-hidden="true" style="--days:{{ schedule.days }}"><i style="grid-column:{{ row.column }} / span {{ row.duration }}"></i></span>
-    <small>{{ row.status }}{% if row.attention %} · {{ row.attention }} work item{{ row.attention|pluralize }} to check{% endif %}</small>
-    <small>View sprint stories →</small>
-  </a>
-  {% if row.issues %}<details class="dc-trace"><summary>Inspect {{ row.attention }} flagged work item{{ row.attention|pluralize }}</summary>
-    {% for task in row.issues %}<div class="dc-trace-item">
-      <a href="{% url 'dashboard:tasks' %}?project={{ task.project }}&amp;q={{ task.id }}">{{ task.id }} · {{ task.title }}</a>
-      <span class="dc-tag dc-state-{{ task.status }}">{{ task.status_label }}</span><p>{{ task.next_step }}</p>
-    </div>{% endfor %}
-  </details>{% endif %}</article>
+  </a></article>
   {% endfor %}
 </section>
-{% else %}<p>No scheduled sprints.</p>{% endif %}
-<p class="dc-footnote"><a href="{% url 'dashboard:stories' %}?project={{ selected_project }}&amp;sprint=backlog">Backlog · {{ schedule.backlog }} unscheduled stories</a></p>
+{% else %}<div class="dc-panel">{% include 'dashboard/_no_planning.html' with what="dates" %}</div>{% endif %}
 {% endblock %}

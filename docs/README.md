@@ -34,7 +34,7 @@
 
 See [GitHub workflow](GITHUB_WORKFLOW.md) for message ownership and approval rules.
 
-[Configuration](CONFIGURATION.md) explains how to install Office and a runner on another system (Spanish).
+[Configuration](CONFIGURATION.md) explains how to install Office and a runner on another system.
 
 [Claude Code account setup](CLAUDE_PROFILES.md) covers installation, sign-in and switching between profiles.
 
