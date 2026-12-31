@@ -59,18 +59,26 @@ def offer(job):
     if job.kind in (Job.Kind.MANAGE, Job.Kind.LEAD):
         lead = job.kind == Job.Kind.LEAD
         data['office'] = {
-            'department': job.agent if lead else '', 'questions': questions_left(relay), 'hires': hires_left(relay) if lead else 0,
+            'department': job.agent if lead else '', 'informed': lead or informed(relay), 'questions': questions_left(relay), 'hires': hires_left(relay) if lead else 0,
             'departments': [] if lead else [{'name': head.name, 'purpose': head.purpose} for head in heads(job.project)],
             'people': [{'name': name, 'purpose': role.purpose} for name, role in SPECIALISTS.items()] if lead else []}
     return data
 
 
+def informed(relay):
+    """Whether the manager has anything to answer from. On a project nobody has looked at yet it could only guess."""
+    project = relay.project
+    return bool(project.card or project.file_notes.exists() or project.goals.exists() or notebook.decisions(project).exists()
+                or notebook.recent(project, relay) or notebook.comments(relay))
+
+
 def clean(job, data):
     """Accept only a choice that was on offer. Anything else is a badly formed answer."""
-    actions = {'answer'} | ({'ask'} if questions_left(job.relay) else set())
+    asks = {'ask'} if questions_left(job.relay) else set()
+    actions = {'answer'} | asks
     if job.kind == Job.Kind.MANAGE:
         names = set(heads(job.project).values_list('name', flat=True))
-        kept = clean_choice(data, actions | ({'assign'} if names else set()))
+        kept = clean_choice(data, (actions if not names or informed(job.relay) else asks) | ({'assign'} if names else set()))
         if kept['action'] == 'assign' and kept['department'] not in names:
             raise ValueError('Unknown department')
         return kept

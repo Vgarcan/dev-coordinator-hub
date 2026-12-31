@@ -280,6 +280,11 @@ class JobTests(unittest.TestCase):
         def actions(item):
             return agent.schema(item)['properties']['action']['enum']
         self.assertEqual(actions(self.office('manage')), ['answer', 'assign', 'ask'])
+        # Nothing is known yet: it can only pass it on. Without departments there is nobody to pass it to.
+        self.assertEqual(actions(self.office('manage', informed=False)), ['assign', 'ask'])
+        self.assertNotIn('- answer:', agent.write_prompt(self.office('manage', informed=False), [], False))
+        self.assertIn('- answer:', agent.write_prompt(self.office('manage'), [], False))
+        self.assertEqual(actions(self.office('manage', informed=False, departments=[])), ['answer', 'ask'])
         self.assertEqual(actions(self.office('manage', departments=[], questions=0)), ['answer'])
         self.assertEqual(actions(self.office()), ['answer', 'hire', 'ask'])
         self.assertEqual(actions(self.office(hires=0, questions=0)), ['answer'])

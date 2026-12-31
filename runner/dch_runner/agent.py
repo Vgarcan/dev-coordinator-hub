@@ -52,7 +52,9 @@ def schema(job):
     question = {'question': _TEXT, 'options': _LIST, 'suggestion': _TEXT}
     if job.kind == 'manage':
         assign = ['assign'] if job.office['departments'] else []
-        return _object({'action': one_of('answer', *assign, *ask), 'answer': _TEXT,
+        # With nothing known yet, an answer could only be a guess.
+        answer = ['answer'] if job.office['informed'] or not assign else []
+        return _object({'action': one_of(*answer, *assign, *ask), 'answer': _TEXT,
                         'department': one_of(*(row['name'] for row in job.office['departments']), ''), **question})
     people = [row['name'] for row in job.office['people']]
     hire = ['hire'] if job.office['hires'] and people else []
@@ -82,11 +84,10 @@ If something is not in the project, say so or leave the list empty. Do not guess
 ''',
     'manage': '''You are the project manager. The person responsible talks only to you. You have no access to the code:
 work from what is written below. Choose one action:
-- answer: what is written below settles it, or it needs no work. Write the reply in "answer" and name the files it relies on.
-  A question about something already answered or already known below belongs here, even if it is asked in another way.
-- assign: a department has to look into it. Put its name in "department". It receives the request as it is.
+{answer}- assign: a department has to look into it. Put its name in "department". It receives the request as it is.
 {ask}
-Assign when the answer would need a guess. Do not assign only to have something confirmed.
+Assign when the answer would need a guess, or when a department would have to look. Saying that in an answer passes nothing on.
+Do not assign only to have something confirmed.
 Write in {language}, in short and plain sentences. Leave the fields you do not use empty.
 
 Departments:
@@ -129,6 +130,9 @@ LEARNED = '''- learned: for each file you opened, its path and what it holds, in
   again while it does not change. Facts only. Leave out files you did not open.'''
 PLAN = '''If you propose changes, open every file you would change and its tests first, even if they are described below. Name only
 what is really missing, and do not present a choice of yours as something already decided.'''
+ANSWER = '''- answer: what is written below settles it, or it needs no work. Write the reply in "answer" and name the files it relies on.
+  A question about something already answered or already known below belongs here, even if it is asked in another way.
+'''
 ASK = '''- ask: only the person responsible can decide it, and it changes what has to be done. Write one short "question", up to four
   short "options" and, in "suggestion", what you would choose and why. Do not ask what is already decided below.
 '''
@@ -234,7 +238,7 @@ def read_office(data, kind):
     if not isinstance(data, dict) or any(type(data.get(name)) is not int or not 0 <= data[name] <= 9 for name in ('hires', 'questions')):
         raise AgentError('not_allowed', 'Invalid value: office')
     return {'departments': rows('departments'), 'people': rows('people'), 'hires': data['hires'], 'questions': data['questions'],
-            'department': str(data.get('department') or '')[:40]}
+            'department': str(data.get('department') or '')[:40], 'informed': data.get('informed') is not False}
 
 
 def read_known(rows):
@@ -283,10 +287,10 @@ def task(job):
     """What this kind of job has to do, with only the choices it has left."""
     def listed(rows):
         return '\n'.join(f'- {row["name"]}: {row["purpose"]}' for row in rows)
-    office = job.office or {'departments': [], 'people': [], 'hires': 0, 'questions': 0, 'department': ''}
+    office = job.office or {'departments': [], 'people': [], 'hires': 0, 'questions': 0, 'department': '', 'informed': True}
     return TASKS[job.kind].format(
         language=job.language, prompt=job.prompt.strip(), learned=LEARNED, plan=PLAN, department=office['department'],
-        departments=listed(office['departments']), ask=ASK if office['questions'] else '',
+        departments=listed(office['departments']), answer=ANSWER if office['informed'] or not office['departments'] else '', ask=ASK if office['questions'] else '',
         hire=HIRE.format(hires=office['hires'], people=listed(office['people'])) if office['hires'] and office['people'] else '')
 
 

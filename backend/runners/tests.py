@@ -1168,7 +1168,17 @@ class OfficeTests(Base):
         self.talk('Plan it')
         self.assertEqual(self.call('claim').json()['job']['decided'], '- Prices have taxes')
 
+    def test_the_manager_cannot_answer_when_nothing_is_known(self):
+        self.talk()
+        job = self.work('answer', answer='Development has to look at it.', status=400)
+        self.assertFalse(job['office']['informed'])
+        self.assertEqual(Job.objects.get().state, 'running')
+        Job.objects.update(state='queued')
+        Goal.objects.create(project=self.project, title='Sell more')
+        self.assertTrue(self.work('answer', answer='One goal is open.')['office']['informed'])
+
     def test_the_manager_answers_what_is_known(self):
+        self.project.file_notes.create(path='a.py', blob='b', about='Orders')
         self.talk()
         self.work('answer', answer='No, not yet.')
         self.assertEqual((Relay.objects.get().state, Job.objects.count()), ('done', 1))

@@ -14,6 +14,10 @@ HTTPS. Office never connects to the runner.
 None of those files goes into Git. The allowed folders are defined only on the server. Office
 chooses among them and cannot add more. It does not send commands or paths either.
 
+A "server" in Office is one user of one computer, not the whole computer. The runner works with that
+user's permissions, never as root. Another user of the same computer is another server, with its own
+folders and accounts.
+
 ## Office
 
 1. Copy `backend/.env.example` to `backend/.env` with permissions 600.
@@ -55,6 +59,40 @@ not copied, so you have to sign in again.
 On SQLite, copy the database with `sqlite3 db.sqlite3 ".backup copy.sqlite3"`. Copying only the
 file may miss the latest changes, which are in `db.sqlite3-wal`.
 
+### Daily copy
+
+```bash
+python manage.py backup --daily
+```
+
+It copies the database now and every day at 04:30, checks that each copy can be read and keeps the newest
+14 in `~/office-backups` (`DCH_BACKUP_DIR`). Settings shows when the last one was made, and the cockpit says
+so if it is more than two days old. The copies hold password hashes and encrypted secrets, so only their
+user can read them. They are on the same computer: copy the folder somewhere else too, and keep `backend/.env`
+apart, because the keys in it are needed to sign in after restoring.
+
+To restore, stop the site and load the copy into an empty database:
+
+```bash
+pg_restore --no-owner --dbname NEW_DATABASE office-YYYYMMDD-HHMMSS.dump   # PostgreSQL
+cp office-YYYYMMDD-HHMMSS.sqlite3 db.sqlite3                              # SQLite
+```
+
+Point `backend/.env` to it, run `python manage.py migrate` and start the site.
+
+### Notifications
+
+In Settings, **Turn on in this browser** makes that phone or computer receive a notice when a project needs
+an answer or a permission, finishes or fails, also with the site closed. On an iPhone or iPad the site has to
+be added to the Home Screen and opened from there first; Apple only allows it that way.
+
+A notice travels through the browser maker's own service (Google, Mozilla, Apple or Microsoft). Office
+encrypts it for that browser, and it only says the project and what it needs. The signing key comes from
+`DJANGO_SECRET_KEY`: if you change that key, turn notifications on again in each device. Those services ask
+for a contact; set yours with `DCH_PUSH_CONTACT` if you want them to reach you.
+
+Each project has its own sound, played by the page while it is open. With it closed, the device uses its own.
+
 ## Runner
 
 It needs Linux with systemd, Python 3.11 or later, git and
@@ -69,8 +107,8 @@ projects, never as root.
    ```
 
 3. Type in Office the code shown in the terminal. The token is never shown or copied.
-4. Answer the questions in the terminal: which projects Office may see and whether you want to
-   connect a Claude account.
+4. Answer the questions in the terminal: which projects Office may see, in which folder it may start
+   new ones, and whether you want to connect a Claude account.
 
 The installer leaves the runner working as a service of that user, so it starts with the server. It
 needs no administrator. To update the runner, update the copy of the repository and repeat
@@ -81,6 +119,7 @@ Everything else is done in Office. These commands remain for specific cases:
 | Command | When |
 | --- | --- |
 | `dch-runner allow FOLDER` | Add an allowed folder |
+| `dch-runner projects FOLDER` | Choose the folder where Office may start projects. `--existing FOLDER` also lets it link the ones that folder already has |
 | `dch-runner login ACCOUNT` | Sign in to Claude |
 | `dch-runner pair` | Connect a revoked server again |
 | `dch-runner doctor` | Check everything from the terminal |
@@ -130,9 +169,33 @@ ones it finds and their versions.
 | `[[folders]] name` | name of the folder | How it appears in Office |
 | `[[folders]] depth` | `2` | Levels searched for repositories |
 
+| `[projects] folder` | none | Name of the allowed folder where Office may start projects |
+| `[projects] existing` | `[]` | Folders whose repositories Office may link. Two levels are searched |
+
 Paths accept `~`, environment variables and paths relative to the file. A misspelled name is an
 error. Changes apply by themselves within a minute. If the file becomes invalid, the last valid
 version stays active. Use `--config` or `DCH_RUNNER_CONFIG` for another location.
+
+### Projects folder
+
+One command on the server, once, lets you add projects from Office afterwards:
+
+```bash
+dch-runner projects ~/projects                  # new projects
+dch-runner projects ~/projects --existing ~     # and links to the ones you already have
+```
+
+**New project**, in Projects, then offers two ways. Both need the code from your phone, and the project
+starts enabled.
+
+- **From scratch:** the server makes a folder with Git, a README that holds your words and a first commit.
+- **Already on the server:** you choose one from the list the server offers. It makes a link in the projects
+  folder and leaves the project where it is. Agents read a copy of its last commit, so files that Git ignores
+  never reach them.
+
+Office sends a name, never a path. The server refuses names that already exist, and links to private folders
+such as the ones that hold your sessions. A repository copied into the projects folder by hand also appears,
+disabled, within a minute.
 
 ### Accounts and agents
 

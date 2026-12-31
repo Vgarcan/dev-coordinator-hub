@@ -13,8 +13,8 @@
 | G3. Go back safely (D-030) | An accepted change can be undone from the phone. Nothing is deleted from the history, uncommitted work is saved first, and undoing can itself be undone | Not started |
 | G4. Agents make changes (D-012, D-016) | An agent works on its own branch. The owner sees the difference and the test results before accepting. Nothing reaches the main branch without that | Not started |
 | G5. Goals inside each project (D-032) | A project holds goals, acceptance criteria and decisions. A request can belong to a goal, agents receive only that goal, and the owner marks each criterion as met | In use since 2026-12-31. The owner still has to mark a criterion from the phone |
-| G6. Add projects from Office (D-031) | An empty project and one from GitHub can be added from the phone, only inside allowed folders | Not started |
-| G7. Recovery | The database is copied every day and one copy has been restored as a test | Copies are made by hand before each deployment |
+| G6. Add projects from Office (D-031) | A new project and one that already exists on the server can be added from any browser, only inside the projects folder | Built, not deployed. GitHub is left for later |
+| G7. Recovery | The database is copied every day and one copy has been restored as a test | Restored once as a test on 2026-12-31, into a separate database: every table had the same rows. The daily copy is built, not deployed |
 | G8. Several accounts (D-034) | One Claude and one ChatGPT account work in the same project, each with its own maximum. The owner sees who uses each one and moves agents between them from the phone | In use since 2026-12-31 for Claude. ChatGPT needs a real sign-in |
 
 Order: G1, G5, G8, G7, G3, G4, G6. G7 has to be ready before G4.
@@ -36,8 +36,30 @@ First round, 2026-12-31, with Haiku for everyone. New tokens, without what came 
 | Can a customer see the order of someone else | Manager | 3,083 | Right, from the notebook, without opening a file |
 | Plan how old orders keep their price | Manager, Development | 6,465 | Complete. It planned without opening the code, so it proposed one change that already exists, and it saved a decision nobody had taken |
 
-In total 31,745 tokens of the 100,000 approved. To improve: a plan should open the files it changes, and
-only the owner's answers should become decisions.
+In total 31,745 tokens of the 100,000 approved. Both faults were corrected: a plan opens the files it
+changes, and only the owner's answers become decisions.
+
+Second round, the same day: the same requests to three ways of working, each with its own copy of the shop.
+New tokens, with Haiku for everyone. Every answer was right:
+
+| Request | One agent, no notebook | One agent, with notebook | Manager, Development and notebook |
+| --- | --- | --- | --- |
+| How it stops selling more units than there are | 13,590 | 12,469 | 12,271 |
+| Which README rules the code breaks | 17,020 | 10,297 | 10,560 |
+| What happens to the stock when an order is cancelled | 9,806 | 3,413 | 2,500, manager alone |
+| Can a customer see the order of someone else | 7,894 | 5,043 | 6,578, manager alone |
+| **Total** | **48,310** | **31,222** | **31,909** |
+| Tokens from the cache | 65,309 | 60,899 | 66,146 |
+
+- The notebook saves tokens: 35% here. The manager and the department do not save more by themselves. They
+  give one person to talk to, shorter answers and less waiting (53 seconds in total, against 74 and 70).
+- The first time, the manager answered "Development needs to check this" and passed nothing on. When nothing
+  is known yet it can no longer answer, only pass the work on or ask. The table has the corrected run.
+- Asked for the plan again, Development opened the four files it changes, added the migration and the tests,
+  and saved no decision (11,299 tokens).
+- It is one run of each, so small differences mean nothing. The last request was not made to all three, and
+  the one about two people buying the last unit was not made, to stay under the 150,000 approved.
+- Used in total: 124,475 measured, and about 10,000 of a request that was cut before it reported.
 
 ## First real tests
 
@@ -65,4 +87,4 @@ What they changed: the manager now answers what is already known instead of pass
 
 ## After the MVP
 
-Page previews, photos for agents, alerts, more departments, skills and plugins, automatic deployment.
+Page previews, photos for agents, files of a project (D-037), secrets that agents can use (D-038), projects from GitHub, more departments, skills and plugins, automatic deployment.
