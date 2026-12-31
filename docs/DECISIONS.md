@@ -58,6 +58,7 @@
 | D-045 | Keep the original look and change the arrangement: tabs in long pages, and a computer that uses its width instead of showing the phone's column | **Requested 2026-12-31, pending review** | Asked by the owner. Tabs are part of the address and come from the server, so they work without JavaScript and can be saved |
 | D-046 | Follow what each subscription gives: tokens taken out, their worth at public prices, the price paid and its trend by week | **Requested 2026-12-31, pending review** | Asked by the owner. The price is typed by them. A change is only claimed when it is larger than the margins of both months |
 | D-047 | Long lists go by pages of 10 to 40 with search, never whole and without endless scrolling | **Requested 2026-12-31, pending review** | Asked by the owner, thinking of a thousand messages. A page has an address to come back to. An endless list loses the place, most of all on a phone |
+| D-048 | Office keeps its own copy of each official program, apart from the one used in the terminal. It says when there is a new one, updates it only when the owner asks, checks it before using it and can go back to the one before | **Proposed 2026-12-31** | Asked by the owner. Today agents use the same program as the terminal, so an update there reaches them without a check |
 
 ## How to change a decision
 
