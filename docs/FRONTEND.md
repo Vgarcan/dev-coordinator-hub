@@ -20,7 +20,7 @@ The cockpit opens nine destinations from a shared project selector. The two pane
 | --- | --- | --- |
 | Planning | User stories, Sprints, Timeline | Choose a project, read acceptance criteria and inspect sprint progress or the unassigned backlog |
 | Delivery | Work items, Board, Repositories (Projects in Dev Office) | Search and filter work, switch between list and board, inspect repository context |
-| Coordination | Threads, Agents, Agent API | Follow task discussions, explore proposed roles and read the integration guide |
+| Coordination | Threads, Agents, Decisions | Follow task discussions, explore proposed roles and read what was agreed |
 
 A story has one project and at most one sprint within that project. A sprint counts a story as complete when it has at least one work item and all its work items are done. The board counts individual items. The attention panel groups reviews, blocked work, authentication, approval waits and failures.
 
@@ -40,7 +40,9 @@ The project selector scopes Timeline to one project. Each bar spans the inclusiv
 | Agents in turns | One page per shared request: who takes part, each note, the tokens used, the answer and the buttons to continue or end. Lists show it as a single entry |
 | Threads | What was asked and what was answered |
 | Agents, Settings | See [configuration](CONFIGURATION.md) |
-| User stories, Sprints, Timeline | Empty for now. The site cannot create planning records yet |
+| Goals | What is happening in each project, its goals, how many criteria are met and the work done for each one |
+| Questions, Decisions | What waits for the owner, what was answered and what every agent has to respect. Both can be filtered by project |
+| Timeline | The history of a project. With several projects it asks which one |
 
 Data for these screens comes from `runners/office.py`. The words behind the "?" buttons, what to do about each failure and the request ideas are in `runners/glossary.py`.
 
@@ -65,11 +67,11 @@ Search by title, work ID, story ID, repository or agent. Quick filters change th
 
 Press **Guide** in the desktop header or mobile bottom bar for the ten-step walkthrough. Tap the highlighted area or Next to advance. Back goes back. Escape, the close button and Finish return to the previous workspace. The native dialog uses isolated, inert copies of the real Design System examples and leaves the underlying page in place. The guide needs JavaScript.
 
-**Practice a reply** offers a local, unsent preview inside an expanded Work discussion or a Threads dialog. The field is outside all forms. The preview uses plain text, has no network or browser storage path and disappears when its view is replaced. Use only fictional text. The guide uses a prewritten sample. Neither feature accesses the private message API.
+**Practice a reply** offers a local, unsent preview inside an expanded Work discussion or a Threads dialog. The field is outside all forms. The preview uses plain text, has no network or browser storage path and disappears when its view is replaced. Use only fictional text. The guide uses a prewritten sample.
 
 ## Rendering and navigation
 
-- The shared catalogue in `backend/dashboard/static/dashboard/data/workspace.json` supplies the demo's examples. Django only reads it in tests, through `dashboard/catalogue.py`. Keep every story, sprint, task and thread identifier unique in its collection.
+- The shared catalogue in `backend/dashboard/static/dashboard/data/workspace.json` supplies the demo's examples. Django does not read it. Keep every story, sprint, task and thread identifier unique in its collection.
 - Django uses `backend/templates/base.html`, shared partials and app templates. The server renders GET routes, filters, details and links even with JavaScript disabled. Bootstrap and the upstream Glassmorphism Pro stylesheet load before the local styles. No upstream theme files are copied.
 - Pages uses `index.html` and `demo.js` with relative local assets. A single GET loads the JSON catalogue. Hash routes preserve project scope and filters under the GitHub Pages repository prefix, including on refresh. Serve over HTTP for local preview.
 - Both use `app.css`, the SVGs in `icons.js`, the Work styles in `feed.css` and the shared `workspace.js` behaviour for dialogs, keyboard control, search, the decorative contour drawing and local theme preference. Dev Office adds `runners/runners.css`. The demo adds `guide.js`, `evidence.js` and `content.js`.
@@ -82,7 +84,7 @@ The default light theme uses a navy header, white surfaces and cobalt actions on
 
 ## Trust boundaries
 
-All public records are fictional. Every private screen checks staff permission on the server, behind the site-wide [access gate](../backend/ACCESS.md). Text written by agents is escaped before it is formatted. No screen sends a command or a path to a server. [Agent API v1](AGENT_API.md) is a separate opt-in Django interface for test clients. A message cannot approve or trigger work.
+All public records are fictional. Every private screen checks staff permission on the server, behind the site-wide [access gate](../backend/ACCESS.md). Text written by agents is escaped before it is formatted. No screen sends a command or a path to a server. Only paired runners can connect from outside, each with its own token (D-021).
 
 Related work includes #6, #12, #13, NFR-UX-01 and NFR-UX-02. The UI and messaging prototype explore part of FR-11 and D-010. A live private forum, authenticated audit viewer and worker remain future work.
 
@@ -106,4 +108,4 @@ The Workspace checks workflow runs these commands on pull requests and main. Bro
 
 Local JS, CSS and catalogue references include content digests to avoid mixing releases in browser caches. Run `python backend/scripts/version_assets.py --write` after asset changes. CI checks that references match the committed content. An unknown module from a newer catalogue displays reload guidance.
 
-In the demo, Timeline derives warning counts from work statuses. Inspect flagged work items opens the affected tasks and shows their next steps. Story and thread details display image galleries. Add screenshots offers a bounded local preview with removal controls. Authenticated Django installations persist private evidence through the API and staff story gallery described in [Agent API](AGENT_API.md). The browser checks cover the demo's half.
+In the demo, Timeline derives warning counts from work statuses. Inspect flagged work items opens the affected tasks and shows their next steps. Story and thread details display image galleries. Add screenshots offers a bounded local preview with removal controls. Nothing is uploaded.

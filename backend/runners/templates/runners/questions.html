@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% load office %}
+{% block title %}Questions · {{ site_name }}{% endblock %}
+{% block content %}
+<header class="dc-page-head"><div><h1>Questions</h1><p>What needs your answer and what you already answered.</p></div>{% include 'dashboard/_project_scope.html' %}</header>
+<div class="dc-stack">
+  <section class="dc-panel" id="waiting" data-live><header class="dc-panel-head"><h2>Waiting for you{% why 'question' %}</h2></header>
+    {% for question in waiting %}<div class="dc-panel-inner"><p class="rn-help">{{ question.project.title }}{% if question.relay_id %} · <a href="{% url 'runners:relay' question.relay_id %}">See the request</a>{% else %} · nothing is stopped by it{% endif %}</p>{% include 'runners/_question.html' %}</div>{% empty %}<p class="dc-empty-state">Nothing to answer.</p>{% endfor %}</section>
+  <section class="dc-panel"><header class="dc-panel-head"><h2>Answered</h2></header>
+    {% for entry in answered %}<div class="rn-row"><span class="rn-copy"><strong>{{ entry.text|truncatechars:200 }}</strong><small>You: {{ entry.answer|truncatechars:200 }} · {{ entry.project.title }} · {{ entry.answered|ago }}</small></span></div>{% empty %}<p class="dc-empty-state">Your answers will stay here, so nobody asks twice.</p>{% endfor %}</section>
+</div>
+{% endblock %}

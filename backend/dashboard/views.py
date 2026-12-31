@@ -7,8 +7,6 @@ from django.shortcuts import render
 from runners.models import Account, Agent, Job
 from runners.office import REVIEW, activity as recent, attention, next_step, requests, selected, tiles
 
-from .catalogue import PROJECTS, planning_records, timeline_data
-
 FILTERS = {
     'open': ('In progress', Q(state__in=Job.OPEN)),
     'review': ('To review', REVIEW),
@@ -69,30 +67,5 @@ def activity(request):
 
 
 @staff_member_required
-def planning(request, section):
-    """Stories may be in the backlog or assigned to one sprint in their project."""
-    project = request.GET.get('project', '')
-    stories, sprints = planning_records(project if project in PROJECTS else '')
-    story, sprint = request.GET.get('story', '')[:40], request.GET.get('sprint', '')[:40]
-    if section == 'stories':
-        stories = [s for s in stories if (not story or s['id'] == story) and (not sprint or (s['sprint'] or 'backlog') == sprint)]
-    else:
-        sprints = [s for s in sprints if not sprint or s['id'] == sprint]
-    return render(request, 'dashboard/planning.html', {
-        'section': section, 'stories': stories, 'sprints': sprints, 'chosen': sprint or story})
-
-
-@staff_member_required
-def timeline(request):
-    project = request.GET.get('project', '')
-    return render(request, 'dashboard/timeline.html', {'schedule': timeline_data(project if project in PROJECTS else '')})
-
-
-@staff_member_required
 def governance(request):
     return render(request, 'dashboard/governance.html')
-
-
-@staff_member_required
-def api_guide(request):
-    return render(request, 'dashboard/api.html')

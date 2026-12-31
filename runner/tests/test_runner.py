@@ -307,9 +307,9 @@ class JobTests(unittest.TestCase):
         self.assertEqual(args[args.index('--tools') + 1], 'Read,Glob,Grep')
 
     def test_what_is_known_and_decided_travels_apart(self):
-        text = agent.write_prompt(job(kind='note', prompt='Why?', task='Read {a}', decided='Use A', comments='Hurry'), ['a.py'], False,
+        text = agent.write_prompt(job(kind='note', prompt='Why?', task='Read {a}', decided='Use A', comments='Hurry', goal='Be fast', goals='- Be fast: 1 of 2'), ['a.py'], False,
                                   [('a.py', 'the {start}')])
-        for words in ('This is your whole job:\nRead {a}', 'do not ask again:\nUse A', 'Hurry', 'a.py: the {start}', 'do not open them again'):
+        for words in ('This is your whole job:\nRead {a}', 'do not ask again:\nUse A', 'Hurry', 'a.py: the {start}', 'do not open them again', 'part of a goal', 'Be fast', '1 of 2'):
             self.assertIn(words, text)
         for bad in ('x', [1], [{'path': 'a'}], [{'path': 'a', 'blob': 'b', 'about': 'x' * 401}], [{'path': 'a', 'blob': 'b', 'about': ''}] * 401):
             with self.subTest(bad=str(bad)[:40]), self.assertRaises(agent.AgentError):

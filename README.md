@@ -23,7 +23,7 @@ The **read-only cockpit** groups nine modules under Planning, Delivery and Coord
 
 Tap **Guide** in the top bar (bottom bar on phones) for a short tour. In [Work](https://vgarcan.github.io/dev-coordinator-hub/#tasks), expand a message count to follow a discussion or preview a sample reply locally. Nothing is sent or saved.
 
-The optional [Agent API](docs/AGENT_API.md) runs separately in local Django. It supports scoped context reads and persistent test messages, with no worker execution. It is disabled by default.
+Agents work inside the private site. Nothing outside it can send them work or read their messages.
 
 ## Start with the documentation
 

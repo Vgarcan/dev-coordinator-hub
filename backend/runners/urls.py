@@ -1,12 +1,24 @@
 from django.urls import path
 
-from . import agent_views, desk_views, settings_views, views
+from . import agent_views, desk_views, goal_views, settings_views, views
 
 app_name = 'runners'
 
 urlpatterns = [
     path('', views.index, name='index'),
     path('projects/<int:pk>/', views.project, name='project'),
+    path('goals/', goal_views.board, name='goals'),
+    path('goals/<int:pk>/', goal_views.goal, name='goal'),
+    path('goals/<int:pk>/save/', goal_views.save, name='goal-save'),
+    path('goals/<int:pk>/move/', goal_views.move, name='goal-move'),
+    path('goals/<int:pk>/remove/', goal_views.remove, name='goal-remove'),
+    path('goals/<int:pk>/criteria/', goal_views.criteria, name='criteria'),
+    path('criteria/<int:pk>/', goal_views.mark, name='criterion'),
+    path('projects/<int:pk>/goals/', goal_views.add, name='goal-add'),
+    path('projects/<int:pk>/decide/', goal_views.decide, name='decide'),
+    path('questions/', goal_views.questions, name='questions'),
+    path('decisions/', goal_views.decisions, name='decisions'),
+    path('timeline/', goal_views.timeline, name='timeline'),
     path('projects/<int:pk>/history/', views.history, name='history'),
     path('projects/<int:pk>/team/', agent_views.add_team, name='team'),
     path('projects/<int:pk>/request/', views.request_job, name='request'),

@@ -155,8 +155,6 @@ body:has(.dc-dialog[open]) { overflow:hidden; }
 .dc-filter-actions { align-items:center; }
 .dc-shell .dc-tag,.dc-jump a { overflow-wrap:anywhere; }
 .dc-filter-field input,.dc-filter-field select { min-width:0; width:100%; }
-.dc-api { display:grid; gap:12px; overflow-wrap:anywhere; }
-.dc-api code { color:var(--dc-accent); background:var(--dc-raised); border-radius:8px; padding:14px; white-space:pre-wrap; }
 .dc-state-review,.dc-state-done,.dc-state-ready,.dc-state-auth_required,.dc-state-blocked,.dc-state-waiting_approval {
   border-color:transparent; background:color-mix(in srgb,currentColor 9%,var(--dc-surface));
 }

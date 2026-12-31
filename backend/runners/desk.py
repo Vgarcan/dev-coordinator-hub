@@ -7,9 +7,9 @@ every choice, keeps the limits and moves the work with ordinary code.
 from django.db import transaction
 from django.utils import timezone
 
-from . import notebook
+from . import goals, notebook
 from .cards import clean_choice
-from .models import HIRES, QUESTIONS, Agent, Entry, Job, Relay
+from .models import HIRES, QUESTIONS, Agent, Entry, Goal, Job, Relay
 from .relays import proceed, snapshot, start
 from .roles import ROLES, model_for
 
@@ -24,12 +24,14 @@ def heads(project):
     return project.agents.select_related('account__runner').filter(post=Agent.Post.HEAD)
 
 
-def open_request(project, prompt, user):
+def open_request(project, prompt, user, goal=None):
     """What the owner writes always reaches the manager first."""
     with transaction.atomic():
-        relay = Relay.objects.create(project=project, prompt=prompt, requested_by=user, managed=True, review=project.ask_first,
+        relay = Relay.objects.create(project=project, goal=goal, prompt=prompt, requested_by=user, managed=True, review=project.ask_first,
                                      max_tokens=project.budget, steps=[{**snapshot(manager_of(project)), 'part': 'manager'}])
         start(relay, 1)
+        if goal:
+            Goal.objects.filter(pk=goal.pk, state=Goal.State.PLANNED).update(state=Goal.State.ACTIVE)
     return relay
 
 
@@ -51,9 +53,9 @@ def offer(job):
     if not managed:
         return data
     relay.entries.filter(kind=Entry.Kind.COMMENT, read=None).update(read=timezone.now())
-    data |= {'comments': notebook.comments(relay), 'task': relay.steps[job.step - 1].get('task', '')}
+    data |= {'comments': notebook.comments(relay), 'task': relay.steps[job.step - 1].get('task', ''), 'goal': goals.described(relay.goal)}
     if job.kind == Job.Kind.MANAGE:
-        data |= {'recent': notebook.recent(job.project, relay)}
+        data |= {'recent': notebook.recent(job.project, relay), 'goals': goals.overview(job.project)}
     if job.kind in (Job.Kind.MANAGE, Job.Kind.LEAD):
         lead = job.kind == Job.Kind.LEAD
         data['office'] = {
@@ -134,10 +136,11 @@ def answer(key, text):
     """The owner answers a question. The answer also stays in the notebook."""
     with transaction.atomic():
         entry = Entry.objects.select_related('relay').get(pk=key)
-        relay = Relay.objects.select_for_update().get(pk=entry.relay_id)
-        if relay.hold != Relay.Hold.QUESTION or not Entry.objects.filter(pk=key, answer='').update(answer=text, answered=timezone.now()):
+        relay = Relay.objects.select_for_update().get(pk=entry.relay_id) if entry.relay_id else None
+        if relay and relay.hold != Relay.Hold.QUESTION or not Entry.objects.filter(pk=key, answer='').update(answer=text, answered=timezone.now()):
             return 'That question was already answered.'
-        go_on(relay)
+        if relay:
+            go_on(relay)
     return ''
 
 

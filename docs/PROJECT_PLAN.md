@@ -21,7 +21,7 @@ This table is the reference for what works today. Older documents describe the f
 | 1 — Read-only proof | **Done**, through Office instead of GitHub: requests go from the phone to the server and answers come back. Agents read a copy of the last commit inside a sandbox |
 | 2 — Controlled MVP | **Not started.** No agent can change a project. Approval of changes is still to be designed |
 | 3 — Pilot | Started: requests record their tokens, Claude accounts have usage limits (D-025), several agents can take turns on a request (D-026), and a project manager with departments has answered its first real requests ([results](ROADMAP.md#first-real-tests), D-027, D-028). No comparison with manual work yet |
-| 4 — Product evolution | Office is in use for projects, agents, limits and answers. User stories, sprints and timeline cannot hold real records yet |
+| 4 — Product evolution | Office is in use for projects, agents, limits and answers. Goals, criteria, questions and decisions replace the empty planning screens (D-032) |
 
 ## Phases and exit gates
 

@@ -1,6 +1,6 @@
 [project]
 name = "dch-runner"
-version = "0.6.0"
+version = "0.7.0"
 description = "Runs coding agents on this machine for a private Dev Coordination Hub"
 requires-python = ">=3.11"
 dependencies = []

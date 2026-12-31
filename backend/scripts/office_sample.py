@@ -93,7 +93,7 @@ def fill(empty):
     from django.contrib.auth.models import User
     from django.contrib.sessions.backends.db import SessionStore
     from django.utils import timezone
-    from runners.models import Account, Agent, Change, Entry, FileNote, History, Job, JobEvent, Project, Relay, Runner
+    from runners.models import Account, Agent, Change, Criterion, Entry, FileNote, Goal, History, Job, JobEvent, Project, Relay, Runner
     from runners.relays import snapshot
     from runners.roles import DEPARTMENTS, MANAGER, ROLES, model_for
     now = timezone.now()
@@ -104,7 +104,7 @@ def fill(empty):
     session.save()
     if not empty:
         home = Runner.objects.create(
-            name='home', token_sha256='0' * 64, version='0.6.0', last_seen=now + timedelta(days=1), max_minutes=30,
+            name='home', token_sha256='0' * 64, version='0.7.0', last_seen=now + timedelta(days=1), max_minutes=30,
             timeout_minutes=15, checks=[{'name': 'git', 'problem': ''}],
             providers=[{'name': 'claude', 'version': '2.1', 'models': ['opus', 'sonnet', 'haiku'], 'sign_in': False},
                        {'name': 'codex', 'version': '0.180', 'models': ['gpt-6.3-astra', 'gpt-6-luna'], 'sign_in': True}])
@@ -207,6 +207,17 @@ def fill(empty):
                         change(0xa7, [0xa3, 0xa5], 7, 'Join the search index'), change(0xa6, [0xa3], 26, 'Collect the recipes of the week'),
                         change(0xa5, [0xa2], 28, 'Add an index to the search', ['Claude Sonnet']), change(0xa4, [0xa2], 30, 'Ask for all recipes at once'),
                         change(0xa3, [0xa2], 50, 'Correct a date on the home page'), change(0xa2, [0xa1], 75, 'Show the author of each recipe'), change(0xa1, [], 99, 'Start the blog')]})
+        for number, (project, title, state, why, criteria) in enumerate((
+                (blog, 'Readers come back every week', 'active', 'Most of them visit once and forget the blog.',
+                 (('An email goes out every Friday', True), ('They can stop it with one tap', False), ('It never sends the same recipe twice', False))),
+                (blog, 'The home page opens in under a second', 'planned', '', (('One query for all the recipes', False), ('Measured on a phone', False))),
+                (blog, 'Search finds recipes by ingredient', 'done', '', (('It has an index', True),)),
+                (shop, 'Customers can cancel an order', 'active', '', (('Only before paying', False), ('The stock comes back', False)))), 1):
+            goal = Goal.objects.create(project=project, title=title, state=state, why=why, position=number, finished=now if state == 'done' else None)
+            Criterion.objects.bulk_create(Criterion(goal=goal, text=text, met=now if met else None) for text, met in criteria)
+        Relay.objects.filter(project=blog, prompt__startswith='Send a weekly').update(goal=Goal.objects.first())
+        Entry.objects.create(project=blog, kind='question', author='sample', text='In which languages will the blog be?', options=['Only in English', 'English and Spanish'],
+                             suggestion='Only in English until readers ask for more.')
         running = job(shop, 'Security', 'personal', 'running', timedelta(minutes=1), kind='ask', model='opus', effort='high',
                       prompt='Review the security: exposed keys, permissions and unvalidated input.')
         for number, text in enumerate(('Copy ready (a1b2c3d)', 'Reads README.md', 'Reads shop/permissions.py')):

@@ -287,6 +287,58 @@ class History(models.Model):
     seen = models.DateTimeField()
 
 
+class Goal(models.Model):
+    """Something the owner wants from a project, and how they will know that it is done."""
+
+    class State(models.TextChoices):
+        ACTIVE = 'active', 'In progress'
+        PLANNED = 'planned', 'Planned'
+        DONE = 'done', 'Done'
+        DROPPED = 'dropped', 'Set aside'
+
+    project = models.ForeignKey(Project, related_name='goals', on_delete=models.CASCADE)
+    title = models.CharField(max_length=160)
+    why = models.TextField(blank=True)
+    state = models.CharField(max_length=8, choices=State.choices, default=State.PLANNED)
+    position = models.PositiveIntegerField(default=0)
+    created = models.DateTimeField(auto_now_add=True)
+    finished = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['position', 'pk']
+
+    def __str__(self):
+        return self.title
+
+    @property
+    def total(self):
+        return len(self.criteria.all())
+
+    @property
+    def met(self):
+        return sum(bool(item.met) for item in self.criteria.all())
+
+    @property
+    def percent(self):
+        return 100 * self.met // self.total if self.total else 0
+
+    @property
+    def tag(self):
+        return {self.State.ACTIVE: 'review', self.State.PLANNED: 'draft', self.State.DONE: 'done', self.State.DROPPED: 'draft'}[self.state]
+
+
+class Criterion(models.Model):
+    """One thing that has to be true. Only the owner says that it is."""
+
+    goal = models.ForeignKey(Goal, related_name='criteria', on_delete=models.CASCADE)
+    text = models.CharField(max_length=400)
+    met = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['pk']
+        verbose_name_plural = 'criteria'
+
+
 class Relay(models.Model):
     """One request that several agents work on in turns. ``steps`` keeps what the owner approved.
 
@@ -303,6 +355,7 @@ class Relay(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
     project = models.ForeignKey(Project, related_name='relays', on_delete=models.CASCADE)
+    goal = models.ForeignKey(Goal, null=True, blank=True, related_name='relays', on_delete=models.SET_NULL)
     prompt = models.TextField()
     steps = models.JSONField()
     max_tokens = models.PositiveIntegerField()

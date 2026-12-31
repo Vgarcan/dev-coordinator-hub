@@ -55,7 +55,7 @@ def decisions(project):
 
 
 def decided(project, but=None):
-    lines = [f'- {item.text} -> {item.answer}' if item.answer else f'- {item.text}' for item in decisions(project).exclude(relay=but)[:60]]
+    lines = [f'- {item.text} -> {item.answer}' if item.answer else f'- {item.text}' for item in (decisions(project).exclude(relay=but) if but else decisions(project))[:60]]
     return '\n'.join(fit([' '.join(line.split())[:700] for line in lines], 4000))
 
 

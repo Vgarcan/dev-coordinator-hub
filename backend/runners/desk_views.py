@@ -57,7 +57,9 @@ def talk(request, pk):
                f'The {manager.account.name} account is not connected.' if not manager.account.ready else '')
     if not problem:
         try:
-            return redirect('runners:relay', key=desk.open_request(project, text, request.user.get_username()).pk)
+            number = request.POST.get('goal', '')
+            goal = project.goals.filter(pk=number).first() if number.isascii() and number.isdigit() and len(number) < 10 else None
+            return redirect('runners:relay', key=desk.open_request(project, text, request.user.get_username(), goal).pk)
         except IntegrityError:
             problem = 'This project already has work in progress. Add your comment to it, or wait until it ends.'
     return show(request, problem, 'runners:project', pk)
@@ -69,7 +71,8 @@ def answer(request, pk):
     """The owner picks an option or answers in their own words."""
     entry = get_object_or_404(Entry, pk=pk, kind=Entry.Kind.QUESTION)
     text = written(request, 'option', 600) or written(request, 'answer')
-    return show(request, desk.answer(pk, text) if text else 'Choose an option or write your answer.', 'runners:relay', entry.relay_id)
+    problem = desk.answer(pk, text) if text else 'Choose an option or write your answer.'
+    return show(request, problem, 'runners:relay', entry.relay_id) if entry.relay_id else show(request, problem, 'runners:questions')
 
 
 @staff_member_required

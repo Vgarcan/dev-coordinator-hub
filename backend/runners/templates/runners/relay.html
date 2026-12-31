@@ -3,7 +3,7 @@
 {% block title %}{{ job.title|truncatechars:60 }} · {{ site_name }}{% endblock %}
 {% block crumb %} / <a href="{% url 'dashboard:tasks' %}">Work items</a> / <a href="{% url 'runners:project' project.pk %}">{{ project.title }}</a>{% endblock %}
 {% block content %}
-<header class="dc-page-head"><div><h1>Request on {{ project.title }}</h1><p>{{ relay.names }} · {{ relay.created|ago }}</p></div></header>
+<header class="dc-page-head"><div><h1>Request on {{ project.title }}</h1><p>{{ relay.names }} · {{ relay.created|ago }}</p>{% if relay.goal %}<p>For the goal <a href="{% url 'runners:goal' relay.goal_id %}">{{ relay.goal.title }}</a></p>{% endif %}</div></header>
 <div class="dc-stack" id="relay" data-live {% if job.is_open %}data-open{% endif %} aria-live="polite">
   <section class="dc-panel"><header class="dc-panel-head"><h2>Request</h2></header><div class="dc-panel-inner rn-answer">{{ relay.prompt|linebreaks }}</div></section>
   {% if relay.state == 'done' %}<section class="dc-panel"><header class="dc-panel-head"><h2>{% if relay.managed %}{{ job.agent }} answers{% else %}Answer{% endif %}</h2><button type="button" class="dc-button" data-copy="answer" hidden>Copy</button></header><div class="dc-panel-inner rn-answer" id="answer">{{ job.result.answer|rich }}</div></section>

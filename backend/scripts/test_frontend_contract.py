@@ -15,7 +15,7 @@ def source(path):
 
 class WorkspaceSourceTests(unittest.TestCase):
     def test_views_share_shell_and_have_heading(self):
-        for name in ("home", "tasks", "conversations", "activity", "governance", "planning", "timeline", "api"):
+        for name in ("home", "tasks", "conversations", "activity", "governance"):
             with self.subTest(name=name):
                 markup = source(TEMPLATES / (name + ".html"))
                 self.assertIn("{% extends 'base.html' %}", markup)

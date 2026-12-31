@@ -22,8 +22,8 @@ from django.utils import timezone
 from . import api_urls
 from .api import PAIRING, PAIRING_MAX, digest
 from .cards import clean_answer, clean_card, clean_note
-from . import git_history
-from .models import Account, Agent, Change, Entry, Job, JobEvent, Project, Relay, Runner
+from . import git_history, goals
+from .models import Account, Agent, Change, Entry, Goal, Job, JobEvent, Project, Relay, Runner
 from .templatetags.office import plain, rich
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'runner'))
@@ -71,7 +71,7 @@ class ProtocolTests(Base):
         self.assertEqual(self.client.post('/runner/v1/hello/', secure=True).status_code, 401)
 
     def test_token_opens_nothing_else(self):
-        for path in ('/', '/runners/', '/runners/settings/', '/runners/agents/', '/admin/', '/api/v1/projects/ui/'):
+        for path in ('/', '/runners/', '/runners/settings/', '/runners/agents/', '/admin/', '/runners/goals/'):
             page = self.client.get(path, secure=True, headers={'Authorization': 'Bearer ' + TOKEN})
             self.assertEqual(page.url, '/accounts/login/')
 
@@ -758,6 +758,97 @@ class RelayTests(Base):
         for bad in (None, {}, {**self.NOTE, 'files': 'x'}, {**self.NOTE, 'open': [1]}, {**self.NOTE, 'summary': ' '}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 clean_note(bad)
+
+
+@isolated_views
+class GoalTests(Base):
+    """The owner writes goals, says when each criterion is met, and agents receive them."""
+
+    def setUp(self):
+        super().setUp()
+        Runner.objects.update(version='0.7.0', last_seen=timezone.now(), providers=[{'name': 'claude', 'version': '2', 'models': ['sonnet', 'haiku'], 'sign_in': False}])
+        self.client.force_login(self.staff)
+        self.post('set-up', self.project.pk, account=self.account.pk)
+
+    def post(self, view, /, *args, **data):
+        return self.client.post(reverse('runners:' + view, args=args), data, follow=True)
+
+    def goal(self, title='Cancel orders', criteria='A button\n\nStock comes back\nA button', **data):
+        self.post('goal-add', self.project.pk, title=title, criteria=criteria, **data)
+        return Goal.objects.get(title=title)
+
+    def test_from_the_first_word_to_done(self):
+        goal = self.goal(why='They write to us')
+        self.assertEqual([item.text for item in goal.criteria.all()], ['A button', 'Stock comes back'])
+        self.assertContains(self.post('goal-move', goal.pk, state='done'), 'Some criteria are not met')
+        for item in goal.criteria.all():
+            self.post('criterion', item.pk)
+        self.assertContains(self.client.get(reverse('runners:goals')), '2 of 2 criteria met')
+        self.post('goal-move', goal.pk, state='done')
+        goal = Goal.objects.get()
+        self.assertEqual((goal.state, bool(goal.finished), goal.percent), ('done', True, 100))
+        # Something is missing again, so it is open again.
+        self.post('criterion', goal.criteria.first().pk)
+        goal = Goal.objects.get()
+        self.assertEqual((goal.state, goal.finished, goal.met), ('active', None, 1))
+        self.post('criterion', goal.criteria.first().pk, action='remove')
+        self.post('criteria', goal.pk, text='\n'.join(map(str, range(20))))
+        self.assertEqual(goal.criteria.count(), 12)
+        self.post('goal-save', goal.pk, title='Other', why='')
+        self.assertContains(self.post('goal-save', goal.pk, title=' '), 'Give the goal a title')
+        self.assertEqual(Goal.objects.get().title, 'Other')
+        self.assertContains(self.post('goal-remove', goal.pk), 'Goal removed: Other')
+        self.assertFalse(Goal.objects.exists())
+
+    def test_order(self):
+        first, second, third = (self.goal(title) for title in ('One', 'Two', 'Three'))
+        self.post('goal-move', third.pk, state='earlier')
+        self.assertEqual([goal.title for goal in goals.of(self.project)], ['One', 'Three', 'Two'])
+        self.post('goal-move', second.pk, state='active')
+        self.post('goal-move', first.pk, state='earlier')  # It is already the first one planned.
+        self.assertEqual([goal.title for goal in goals.of(self.project)], ['Two', 'One', 'Three'])
+
+    def test_agents_receive_the_goal_and_the_manager_all_of_them(self):
+        goal, other = self.goal(why='They write to us'), self.goal('Faster home')
+        self.post('criterion', goal.criteria.first().pk)
+        page = self.post('talk', self.project.pk, prompt='What is missing?', goal=goal.pk)
+        self.assertContains(page, 'For the goal')
+        self.assertEqual(Goal.objects.get(pk=goal.pk).state, 'active')
+        self.assertContains(self.client.get(reverse('runners:goals')), 'is about to start')
+        job = self.call('claim').json()['job']
+        self.assertEqual(job['goal'], 'Cancel orders\nWhy: They write to us\nAccepted when:\n- (met) A button\n- Stock comes back')
+        self.assertEqual(job['goals'], '- Cancel orders: in progress, 1 of 2 criteria met. Missing: Stock comes back\n- Faster home: planned, 0 of 2 criteria met')
+        self.call('finish', {'state': 'done', 'tokens': {'input': 1, 'cached': 0, 'output': 1}, 'result': {
+            'action': 'answer', 'answer': 'x', 'question': '', 'options': [], 'suggestion': '', 'learned': []}}, key=job['id'])
+        self.assertContains(self.client.get(reverse('runners:goal', args=[goal.pk])), 'What is missing?')
+        self.assertContains(self.client.get(reverse('runners:project', args=[self.project.pk])), 'Faster home')
+        self.post('goal-remove', goal.pk)
+        self.assertIsNone(Relay.objects.get().goal)  # The work stays.
+        # A goal of another project is not accepted.
+        far = Goal.objects.create(project=Project.objects.create(runner=self.runner, key='code/far'), title='Far')
+        self.post('talk', self.project.pk, prompt='x', goal=far.pk)
+        self.assertIsNone(Relay.objects.first().goal)
+
+    def test_open_questions_and_written_decisions(self):
+        question = Entry.objects.create(project=self.project, kind='question', author='Roadmap', text='Is Codex included?', options=['Yes', 'No'], suggestion='No')
+        self.assertContains(self.client.get('/'), 'needs a decision from you')
+        self.assertContains(self.client.get(reverse('runners:questions')), 'nothing is stopped by it')
+        self.assertContains(self.post('answer', question.pk, option='No'), 'You: No')
+        self.assertContains(self.post('answer', question.pk, option='Yes'), 'already answered')
+        self.assertContains(self.post('decide', self.project.pk), 'Write the decision first')
+        self.assertContains(self.post('decide', self.project.pk, text='Prices include taxes'), 'Prices include taxes')
+        self.job(kind='ask', prompt='x')
+        self.assertEqual(self.call('claim').json()['job']['decided'], '- Prices include taxes\n- Is Codex included? -> No')
+
+    def test_the_timeline_goes_straight_to_the_only_project(self):
+        page = reverse('runners:timeline')
+        self.assertRedirects(self.client.get(page), reverse('runners:history', args=[self.project.pk]))
+        Project.objects.create(runner=self.runner, key='code/far', enabled=True)
+        self.assertContains(self.client.get(page), 'Choose a project')
+
+    def test_the_old_agent_api_is_gone(self):
+        for path in ('/agent-api/', '/api/v1/projects/ui/', '/stories/', '/sprints/', '/private/projects/ui/stories/x/evidence/'):
+            self.assertEqual(self.client.get(path).status_code, 404, path)
 
 
 @isolated_views

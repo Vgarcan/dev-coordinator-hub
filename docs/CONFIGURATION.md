@@ -227,6 +227,21 @@ includes, what the main branch has and what is not on GitHub yet. **See branches
 
 It needs runner 0.6.0 or later.
 
+### Goals
+
+Each project holds what you want from it. A goal has a title, a reason and up to 12 criteria that say
+when it is done. **Goals**, in the cockpit, shows them all with what is happening right now.
+
+- Mark a criterion when you have checked it. A goal can only be closed when all of them are met.
+- In "What do you need?" you can say which goal a request is for. The agents then receive that goal
+  and its criteria. Only the manager receives a line about each of the others.
+- Agents cannot change goals or mark criteria.
+- Removing a goal keeps its work and what was decided.
+- **Questions** gathers what waits for you in every project. **Decisions** lists what every agent has
+  to respect. You can write one yourself or remove it.
+
+It needs runner 0.7.0 or later. With an earlier one, goals work but agents do not receive them.
+
 ### Agents in turns
 
 "Use several agents in turns", in the request form, sends one request to two, three or four agents.

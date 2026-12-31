@@ -99,7 +99,7 @@
     ['work','[data-item="DEMO-003"] .dc-discussion summary','Open the messages','The latest comment is below the task. Press 3 messages to open the thread without leaving Work.'],
     ['work','[data-item="DEMO-003"] .dc-message','Follow the conversation','Each message says who wrote it, when and in which role. Open in Threads lets you follow the thread and come back to the task. These are fictional examples.'],
     ['work','[data-item="DEMO-003"] [data-practice]','Practise a reply','In Work, write in Practice a reply and press Preview. Add screenshots attaches images to the preview. You only see a local preview. Nothing is sent or saved.'],
-    ['home','.dc-team','Come back any time','Threads gathers the conversations. Agents explains the roles and Agent API describes the private Django connection. The demo runs no agents. When you finish you return to your first screen.']
+    ['home','.dc-team','Come back any time','Threads gathers the conversations. Agents explains the roles and Decisions keeps what was agreed. The demo runs no agents. When you finish you return to your first screen.']
   ];
   const tour=document.createElement('dialog');
   tour.className='dc-tour';

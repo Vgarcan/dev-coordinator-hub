@@ -13,6 +13,7 @@
       <div class="rn-full"><label for="talk-prompt">What do you need?</label>
         <div class="dc-chips rn-ideas">{% for key, idea in ideas.items %}<button type="button" data-idea="{{ idea.2 }}" hidden>{{ idea.1 }}</button>{% endfor %}</div>
         <textarea id="talk-prompt" name="prompt" rows="4" maxlength="8000" data-draft="{{ project.pk }}" placeholder="Example: customers cannot cancel an order. What would it take?">{{ prompt }}</textarea></div>
+      {% if goals %}<div class="rn-full"><label for="talk-goal">Goal (optional)</label><select id="talk-goal" name="goal"><option value="">None in particular</option>{% for goal in goals %}<option value="{{ goal.pk }}">{{ goal.title }}</option>{% endfor %}</select></div>{% endif %}
       <button class="dc-button dc-button-primary">Send</button>
       <p class="rn-help rn-full">It answers what is already known and passes the rest to a department. They read the last {% why 'commit' 'commit' %} and cannot change {% why 'read' 'anything.' %}{% if project.dirty %} You have uncommitted changes they will not see.{% endif %}</p>
     </form>{% endif %}

@@ -3,7 +3,7 @@ from datetime import timedelta
 import re
 from uuid import uuid4
 
-from config.view_tests import demo_workspace, isolated_views
+from config.view_tests import isolated_views
 from django.test import Client, SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -14,8 +14,9 @@ from runners.urls import urlpatterns
 from runners.tests import CARD, Base as RunnerBase
 from runners.templatetags.office import plain, rich
 
-SCREENS = ('/', '/tasks/', '/tasks/?mode=board', '/conversations/', '/activity/', '/stories/', '/sprints/', '/timeline/',
-           '/governance/', '/agent-api/', '/repositories/', '/runners/', '/runners/agents/', '/runners/agents/new/', '/runners/settings/')
+SCREENS = ('/', '/tasks/', '/tasks/?mode=board', '/conversations/', '/activity/', '/runners/goals/', '/runners/questions/',
+           '/runners/decisions/', '/runners/timeline/',
+           '/governance/', '/repositories/', '/runners/', '/runners/agents/', '/runners/agents/new/', '/runners/settings/')
 
 
 @isolated_views
@@ -31,7 +32,7 @@ class WorkspaceTests(RunnerBase):
         for path in SCREENS:
             with self.subTest(path=path):
                 self.assertEqual(Client().get(path).status_code, 302)
-                self.assertEqual(self.client.get(path).status_code, 200)
+                self.assertEqual(self.client.get(path, follow=True).status_code, 200)  # The timeline goes to the only project.
 
     def test_every_button_needs_staff(self):
         for route in urlpatterns:
@@ -183,27 +184,6 @@ class WorkspaceTests(RunnerBase):
     def test_old_addresses(self):
         self.assertRedirects(self.client.get('/projects/'), '/runners/')
         self.assertRedirects(self.client.get('/agents/'), '/runners/agents/')
-
-
-@demo_workspace
-@isolated_views
-class PlanningTests(TestCase):
-    """The planning screens keep working with records, although the site cannot create them yet."""
-
-    def setUp(self):
-        from django.contrib.auth.models import User
-        self.client.force_login(User.objects.create_superuser('owner'))
-
-    def test_story_sprint_and_calendar(self):
-        page = self.client.get('/stories/', {'story': 'US-124'})
-        self.assertEqual([story['id'] for story in page.context['stories']], ['US-124'])
-        self.assertContains(page, 'Acceptance criteria')
-        self.assertContains(page, 'sprint=SP-12')
-        self.assertContains(self.client.get('/sprints/', {'sprint': 'SP-12'}), '1/2 stories complete')
-        backlog = self.client.get('/stories/', {'project': 'ui', 'sprint': 'backlog'})
-        self.assertEqual([story['id'] for story in backlog.context['stories']], ['US-127'])
-        self.assertContains(self.client.get('/stories/', {'project': 'ui', 'sprint': 'SP-07'}), 'No user stories yet')
-        self.assertContains(self.client.get('/timeline/'), 'class="dc-period"')
 
 
 class FormattingTests(SimpleTestCase):

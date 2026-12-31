@@ -151,13 +151,10 @@ proposed review-only integration and its required security decisions.
 | URL | Source | Status |
 | --- | --- | --- |
 | `/` | `dashboard.urls` → `dashboard.views.home` | Project cockpit with scope and nine modules |
-| `/stories/`, `/sprints/`, `/timeline/` | `dashboard.views` | Planning screens, empty until they can hold real records |
 | `/conversations/`, `/activity/`, `/governance/` | `dashboard.views` | Answers, latest events and working rules |
-| `/agent-api/` | `dashboard.views.api_guide` | Public integration guide |
-| `/api/v1/projects/…` | `dashboard.agent_api` | [Private test client API](../docs/AGENT_API.md), disabled by default |
 | `/admin/` | `django.contrib.admin` | Standard Django admin with default authentication |
 | `/tasks/` | `dashboard.views.task_list` | Every request sent to an agent, as a list or a board |
-| `/runners/…` | `runners.urls` | Projects, requests, agents and settings |
+| `/runners/…` | `runners.urls` | Projects, goals, questions, decisions, requests, agents and settings |
 | `/runner/v1/…` | `runners.api_urls` | What each server's runner calls, with its own token |
 | `/repositories/` | `repositories.urls` → `repositories.views.repository_list` | Staff-only local inventory; no GitHub requests |
 
@@ -225,4 +222,4 @@ See [frontend architecture](../docs/FRONTEND.md) for layout blocks, static asset
 
 ## Updating an existing installation
 
-Install the updated `requirements.txt`, apply `python manage.py migrate`, and then restart the application process. The evidence feature requires dashboard migrations through `0003_evidenceusage`. The quota migration accounts for existing screenshots. Review [Agent API](../docs/AGENT_API.md) for the separate evidence grants and staff permissions.
+Install the updated `requirements.txt`, apply `python manage.py migrate`, and then restart the application process. Migration `dashboard/0004` deletes the three tables of the agent API that was removed (D-033). Copy them first if you used it.

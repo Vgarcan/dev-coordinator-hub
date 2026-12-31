@@ -15,6 +15,8 @@
   {% if not manager %}
   {% include 'runners/_request.html' %}
   {% endif %}
+  {% if goals %}<section class="dc-panel" id="goals"><header class="dc-panel-head"><h2>Goals{% why 'goal' %}</h2><a href="{% url 'runners:goals' %}?project={{ project.pk }}">View all →</a></header>{% for goal in goals %}{% include 'runners/_goal.html' %}{% endfor %}</section>
+  {% else %}<p class="rn-help"><a href="{% url 'runners:goals' %}?project={{ project.pk }}">Write what you want to reach in this project →</a></p>{% endif %}
   <section class="dc-panel" id="work" data-live {% if open_job %}data-open{% endif %}><header class="dc-panel-head"><h2>Work items</h2>{% if jobs %}<a href="{% url 'dashboard:tasks' %}?project={{ project.pk }}">View all →</a>{% endif %}</header>
     {% for job in jobs %}{% include 'dashboard/_job_row.html' %}{% empty %}<p class="dc-empty-state">No work yet.</p>{% endfor %}</section>
   {% if manager %}

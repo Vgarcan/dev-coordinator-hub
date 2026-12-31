@@ -202,7 +202,7 @@ def check(page, url):
             page.screenshot(path=str(EVIDENCE / f'pages-cockpit-{width}.png'), full_page=True)
     # Visit every public module on a narrow viewport before the linked journey.
     for name in ('Timeline', 'User stories', 'Sprints', 'Work items', 'Board',
-                 'Threads', 'Agents', 'Agent API'):
+                 'Threads', 'Agents', 'Decisions'):
         tiles.filter(has_text=name).click()
         expect(page.locator('main h1')).to_have_text('Work items' if name == 'Board' else name)
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), name
@@ -276,7 +276,8 @@ def check(page, url):
     print('Browser checks passed for Pages')
 
 
-SCREENS = ('/', '/tasks/', '/tasks/?mode=board', '/conversations/', '/activity/', '/stories/', '/timeline/', '/governance/', '/agent-api/',
+SCREENS = ('/', '/tasks/', '/tasks/?mode=board', '/conversations/', '/activity/', '/runners/goals/', '/runners/goals/1/', '/runners/questions/',
+           '/runners/decisions/', '/runners/timeline/', '/governance/',
            '/runners/', '/runners/projects/3/', '/runners/agents/', '/runners/agents/1/', '/runners/projects/2/', '/runners/projects/2/history/', '/runners/settings/', '/repositories/')
 
 
@@ -326,8 +327,8 @@ def check_office(browser, address, session):
 
     # Every module is one tap away and the way back is always in the same place.
     for name, title in (('Work items', 'Work items'), ('Board', 'Work items'), ('Projects', 'Projects'), ('Threads', 'Threads'),
-                        ('Agents', 'Agents'), ('Agent API', 'Agent API'), ('User stories', 'User stories'),
-                        ('Sprints', 'Sprints'), ('Timeline', 'Timeline')):
+                        ('Agents', 'Agents'), ('Questions', 'Questions'), ('Goals', 'Goals'),
+                        ('Decisions', 'Decisions'), ('Timeline', 'Timeline')):
         tiles.filter(has=page.get_by_text(name, exact=True)).click()
         expect(main.locator('h1')).to_have_text(title)
         bottom.locator('a').first.click()
@@ -343,7 +344,7 @@ def check_office(browser, address, session):
     expect(page.locator('#project-scope option:checked')).to_have_text('shop')
     page.locator('#project-scope').select_option(index=0)
     expect(work).to_have_attribute('href', '/tasks/')
-    expect(main.locator('#totals')).to_contain_text('6 to look at')
+    expect(main.locator('#totals')).to_contain_text('7 to look at')
 
     # Filters, search and the answer in place.
     bottom.get_by_text('Work').click()
@@ -577,6 +578,26 @@ def check_desk(browser, address, session):
     main.get_by_role('button', name='Send').wait_for()
     page.go_back()
     expect(main.locator('[id^=plan-]')).to_have_count(0)
+
+    # The board: what is going on, the goals and their criteria, marked with one tap.
+    page.goto(address + '/runners/goals/')
+    page.evaluate('window.sameDocument = true')
+    expect(main.locator('#board')).to_contain_text('is about to start')
+    photo('goals')
+    main.get_by_role('link', name='Readers come back every week').click()
+    criterion = main.get_by_role('button', name='They can stop it with one tap', exact=True)
+    expect(criterion).to_have_attribute('aria-pressed', 'false')
+    criterion.click()
+    expect(criterion).to_have_attribute('aria-pressed', 'true')
+    expect(main.locator('#criteria')).to_contain_text('2 of 3')
+    photo('goal')
+    page.locator('.dc-bottom-nav').get_by_text('Cockpit').click()
+    page.locator('.dc-tile').filter(has=page.get_by_text('Questions', exact=True)).click()
+    main.get_by_role('button', name='Only in English').click()
+    expect(main.get_by_text('You: Only in English')).to_be_visible()
+    photo('questions')
+    page.goto(address + '/runners/projects/2/')
+    page.evaluate('window.sameDocument = true')
 
     # An answer with a table and code never widens the page, and its table scrolls inside.
     main.locator('#work').get_by_text('Which pages of the blog').click()

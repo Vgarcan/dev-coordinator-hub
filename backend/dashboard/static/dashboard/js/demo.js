@@ -135,7 +135,7 @@
       board:tasks.filter(t=>t.status==='done').length+' of '+tasks.length+' complete',
       repositories:state.project?'1 project source':data.projects.length+' project sources',
       conversations:threads+' discussion'+(threads===1?'':'s'),
-      agents:data.agents.length+' worker profiles', api:'Integration guide'
+      agents:data.agents.length+' worker profiles', decisions:'What was agreed'
     };
     const groups=data.modules.map(group=>'<section class="dc-'+e(group.key)+'"><h2>'+e(group.label)+'</h2>'+
       '<div class="dc-tiles">'+group.items.map(([key,label,glyph])=>
@@ -302,18 +302,17 @@
       '<div class="dc-stack">'+panel('Coordination','<div class="dc-panel-inner"><h3>ChatGPT</h3><p>Plans work and reviews evidence with the owner.</p></div>')+
       panel('Potential workers',data.agents.map(agentCard).join(''))+'</div>';
   }
-  function apiView(){
-    return head('Agent API')+notice('Private Django integration · GitHub Pages cannot connect to your agents.')+
-      '<section class="dc-panel dc-panel-inner dc-api"><h2>Read project context</h2><code>GET /api/v1/projects/'+
-      e(state.project||'ui')+'/</code><p>Use context:read to discover sample stories, sprints, work items and thread IDs.</p>'+
-      '<h2>Exchange messages and screenshots</h2><code>GET / POST /api/v1/projects/{project}/threads/{thread}/messages/</code>'+
-      '<p>Attach PNG or JPEG evidence to a story or your own reply using evidence:write. Read images using evidence:read.</p>'+
-      '<p>Read and write grants are separate. Each message has a unique ID. Messages cannot trigger agent execution.</p>'+
-      link('https://github.com/Vgarcan/dev-coordinator-hub/blob/main/docs/AGENT_API.md','Integration guide ↗')+'</section>';
+  function decisionsView(){
+    const rows = [['Prices are shown with taxes included','Agents receive this with every request.'],
+      ['Do not add a payment provider yet','Asked by the project manager and answered by the owner.'],
+      ['Images are stored without location data','Taken by Development while reviewing the uploads.']];
+    return head('Decisions')+notice('Example decisions · Each project keeps its own.')+
+      '<section class="dc-panel">'+rows.map(([title,why])=>'<div class="dc-event"><span class="dc-record-copy"><strong>'+
+      e(title)+'</strong><small>'+e(why)+'</small></span></div>').join('')+'</section>';
   }
   function governanceView(){
     return head('Security & limits',false)+notice('Demo only · No private bridge, agent runtime or credentials on this site.')+
-      '<div class="dc-card-grid">'+[['Private communication','Only scoped clients can use the optional Django API.'],
+      '<div class="dc-card-grid">'+[['Private communication','Agents work inside the private site. Only its own servers can connect to it.'],
         ['Human approval','The owner approves a specific version of the work before execution.'],
         ['Usage reserve','The 20% reserve is a preference. Actual quota is unknown.'],
         ['Worker isolation','Workers require non-root execution and isolated workspaces.']].map(([title,desc])=>
@@ -322,7 +321,7 @@
   const renderers={overview,tasks:tasksView,board:tasksView,conversations:conversationsView,
     activity:()=>head('Activity')+'<section class="dc-panel">'+list(scoped(data.events),eventCard,'No activity in this scope.')+'</section>',
     agents:agentsView,projects:projectsView,repositories:()=>projectsView(true),governance:governanceView,
-    timeline:timelineView,stories:storiesView,sprints:sprintsView,api:apiView};
+    timeline:timelineView,stories:storiesView,sprints:sprintsView,decisions:decisionsView};
   function render() {
     state=readState();
     nav();
@@ -363,7 +362,7 @@
   async function load() {
     loading.hidden=false;
     try {
-      const response=await fetch('backend/dashboard/static/dashboard/data/workspace.json?v=8eaf627c9683',{cache:'no-store'});
+      const response=await fetch('backend/dashboard/static/dashboard/data/workspace.json?v=8bc321efc510',{cache:'no-store'});
       if(!response.ok) throw new Error('Could not fetch examples');
       data=await response.json();
       for (const group of data.modules) {

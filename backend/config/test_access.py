@@ -71,9 +71,9 @@ class AccessTests(TestCase):
         self.assertIn('no-store', page['Cache-Control'])
         self.assertEqual(self.client.post('/accounts/login/', self.credentials, secure=True).status_code, 200)
 
-    def test_transport_and_api(self):
+    def test_transport_and_screens(self):
         self.assertEqual(self.client.get('/').status_code, 301)
-        self.assertEqual(self.client.get('/api/v1/projects/ui/', secure=True).status_code, 302)
+        self.assertEqual(self.client.get('/runners/goals/', secure=True).status_code, 302)
         self.assertEqual(self.client.get('/accounts/login/', secure=True, HTTP_HOST='other.example').status_code, 400)
 
     @patch('dashboard.management.commands.enroll_totp.sys')

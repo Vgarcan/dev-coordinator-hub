@@ -7,17 +7,18 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.functional import SimpleLazyObject
 
+from . import goals
 from .glossary import FIXES, rows
-from .models import Account, Agent, Change, Job, Project, Relay, Runner
+from .models import Account, Agent, Change, Goal, Job, Project, Relay, Runner
 
 # Key, words, icon and address of each module. The key also picks its count in the cockpit.
 MODULES = (
     ('deliver', 'Delivery', (('tasks', 'Work items', 'list', 'dashboard:tasks'), ('board', 'Board', 'kanban', 'dashboard:tasks'),
                             ('projects', 'Projects', 'folder-git', 'runners:index'))),
     ('team', 'Coordination', (('conversations', 'Threads', 'chat', 'dashboard:conversations'),
-                              ('agents', 'Agents', 'users', 'runners:agents'), ('api', 'Agent API', 'code-2', 'dashboard:api'))),
-    ('plan', 'Planning', (('stories', 'User stories', 'book', 'dashboard:stories'), ('sprints', 'Sprints', 'cycle', 'dashboard:sprints'),
-                               ('timeline', 'Timeline', 'calendar', 'dashboard:timeline'))),
+                              ('agents', 'Agents', 'users', 'runners:agents'), ('questions', 'Questions', 'question', 'runners:questions'))),
+    ('plan', 'Planning', (('goals', 'Goals', 'target', 'runners:goals'), ('decisions', 'Decisions', 'check-circle', 'runners:decisions'),
+                          ('timeline', 'Timeline', 'calendar', 'runners:timeline'))),
 )
 SUMMARIES = Q(kind=Job.Kind.CARD, state=Job.State.DONE, accepted=None)
 # What waits for the owner's decision: a proposed summary, or agents that paused after a note.
@@ -109,6 +110,8 @@ def attention(project=None):
             (f'{relay.last.agent} on {relay.project.title} wants to hire {" and ".join(step["agent"] for step in relay.plan)}', 'It needs your permission.', 'Decide')
             if relay.plan else (f'Agents on {relay.project.title} are waiting for you', relay.get_hold_display(), 'Read and decide'))
         add('waiting_approval', title, text, action, reverse('runners:relay', args=[relay.pk]) + '#decide')
+    for question in goals.questions(project).filter(relay=None)[:3]:
+        add('waiting_approval', f'{question.project.title} needs a decision from you', question.text, 'Answer', reverse('runners:questions') + f'#question-{question.pk}')
     for account in Account.objects.filter(ready=False, runner__token_sha256__isnull=False).prefetch_related('agents'):
         names = [agent.name for agent in account.agents.all()]
         if names and not account.signing_in:
@@ -143,15 +146,18 @@ def tiles(project=None):
     """The short line under each module."""
     jobs, agents = requests(project), Agent.objects.count()
     opened, review = jobs.filter(state__in=Job.OPEN).count(), jobs.filter(REVIEW).count()
-    active = active_projects().count()
+    active, waiting = active_projects().count(), goals.questions(project).count()
+    active_goals = Goal.objects.filter(state=Goal.State.ACTIVE, **({'project': project} if project else {'project__enabled': True})).count()
     return {
         'opened': opened,
         'tasks': f'{opened} in progress' if opened else f'{jobs.count()} in total',
         'board': f'{review} to review' if review else 'Everything by status',
         'projects': f'{active} enabled',
         'conversations': f'{jobs.filter(Q(kind=Job.Kind.ASK) | Q(result__action='answer'), state=Job.State.DONE).count()} to read',
-        'agents': f'{agents} in your team', 'api': 'For other programs',
-        'stories': 'No stories yet', 'sprints': 'No sprints yet', 'timeline': 'No dates yet',
+        'agents': f'{agents} in your team',
+        'questions': f'{waiting} for you' if waiting else 'Nothing to answer',
+        'goals': f'{active_goals} in progress' if active_goals else 'What you want to reach',
+        'decisions': 'What was agreed', 'timeline': 'Branches and changes',
     }
 
 
