@@ -105,10 +105,11 @@ class Worker:
             self.providers = providers.describe(self.config)
             self.checks = [{'name': agent.plain(name, 120), 'problem': agent.plain(problem)}
                            for name, problem in checks.run(self.file)]
-            for item in self.config.accounts:
-                if self.ready[item.name]:
-                    self.measure(item)
             self.next_review = time.monotonic() + REVIEW_SECONDS
+        for item in self.config.accounts:
+            # An account that has just signed in shows its figures at once.
+            if self.ready[item.name] and (review or item.name not in self.usage):
+                self.measure(item)
         found = projects.discover(self.config.folders)
         in_file = {item.name for item in self.file.accounts}
         reply = self.office.post('sync/', {

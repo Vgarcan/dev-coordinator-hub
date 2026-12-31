@@ -40,11 +40,12 @@ The existing static UI is a **demo**, not the read-only proof or a connected web
 
 The goals and their acceptance criteria are in the [roadmap to the MVP](ROADMAP.md).
 
-1. Return to an earlier state from Office, without deleting anything (D-030).
-2. Add projects from Office (D-031).
-3. Make user stories hold real records, so that a request can belong to one.
-4. Prove Codex with a real account.
-5. Design how the owner approves a change before any agent may write, and how to return to an earlier state (Phase 2, D-012, D-016 and D-030).
+1. Measure the project manager on the practice project, with light models.
+2. Prove Codex with a real account (D-034).
+3. Copy the database every day and restore one copy.
+4. Return to an earlier state from Office, without deleting anything (D-030).
+5. Design how the owner approves a change before any agent may write (Phase 2, D-012 and D-016).
+6. Add projects from Office (D-031).
 
 ## Definition of done
 

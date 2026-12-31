@@ -761,6 +761,65 @@ class RelayTests(Base):
 
 
 @isolated_views
+class AccountTests(Base):
+    """Several accounts, also from different providers, and who uses each one."""
+
+    def setUp(self):
+        super().setUp()
+        Runner.objects.update(version='0.8.0', last_seen=timezone.now(), providers=[
+            {'name': 'claude', 'version': '2', 'models': ['opus', 'sonnet', 'haiku'], 'sign_in': False},
+            {'name': 'codex', 'version': '1', 'sign_in': True,
+             'models': ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6-astra', 'gpt-6-luna', 'gpt-5.6-luna']}])
+        self.runner.refresh_from_db()
+        self.client.force_login(self.staff)
+        self.chat = Account.objects.create(runner=self.runner, name='openai', provider='codex', ready=True)
+
+    def move(self, source, **data):
+        return self.client.post(reverse('runners:account-move', args=[source.pk]), data, follow=True)
+
+    def test_templates_choose_the_same_level_on_each_provider(self):
+        self.client.post(reverse('runners:set-up', args=[self.project.pk]), {'account': self.chat.pk})
+        self.assertEqual(dict(self.project.agents.values_list('post', 'model')), {'manager': 'gpt-6-luna', 'head': 'gpt-6.2-sol'})
+
+    def test_agents_move_with_a_model_of_the_same_level(self):
+        for name, model, project in (('Light', 'haiku', self.project), ('Strong', 'opus', self.project), ('Own', 'claude-x', self.project),
+                                     ('Shared', 'sonnet', None), ('Plain', '', None)):
+            Agent.objects.create(name=name, model=model, project=project, account=self.account, effort='high')
+        page = self.client.get(reverse('runners:settings'))
+        self.assertContains(page, 'Move agents to another account')
+        self.assertContains(page, 'Create an agent with this account')
+        self.assertContains(self.move(self.account, to=self.chat.pk, project=self.project.pk), 'Now on the openai account: ')
+        self.assertEqual(dict(self.chat.agents.values_list('name', 'model')), {'Light': 'gpt-6-luna', 'Strong': 'gpt-6.3-astra', 'Own': ''})
+        self.assertEqual(set(self.account.agents.values_list('name', flat=True)) & {'Shared', 'Plain'}, {'Shared', 'Plain'})
+        self.move(self.account, to=self.chat.pk, project='shared')
+        self.assertEqual(Agent.objects.get(name='Shared').model, 'gpt-6.2-sol')
+        self.move(self.chat, to=self.account.pk)
+        self.assertFalse(self.chat.agents.exists())
+        self.assertEqual((Agent.objects.get(name='Strong').model, Agent.objects.get(name='Strong').effort), ('opus', 'high'))
+
+    def test_the_same_provider_keeps_the_model(self):
+        second = Account.objects.create(runner=self.runner, name='second', provider='claude', ready=True)
+        Agent.objects.create(name='Own', model='claude-x', project=self.project, account=self.account)
+        self.move(self.account, to=second.pk)
+        self.assertEqual(second.agents.get(name='Own').model, 'claude-x')
+
+    def test_nothing_moves_to_another_server_or_to_itself(self):
+        Agent.objects.create(name='One', project=self.project, account=self.account)
+        far = Account.objects.create(runner=Runner.objects.create(name='far'), name='far', provider='claude')
+        for data in ({'to': far.pk}, {'to': self.account.pk}, {'to': ''}, {'to': 'x'}, {}, {'to': self.chat.pk, 'project': 999}):
+            self.assertContains(self.move(self.account, **data), 'Choose another account')
+        self.assertEqual(Agent.objects.get(name='One').account, self.account)
+        self.client.logout()
+        self.move(self.account, to=self.chat.pk)
+        self.assertEqual(Agent.objects.get(name='One').account, self.account)
+
+    def test_a_new_account_starts_with_the_usual_maximum(self):
+        with patch('runners.confirm.unlocked', return_value=True):
+            self.client.post(reverse('runners:account-add'), {'runner': self.runner.pk, 'name': 'work', 'provider': 'codex'})
+        self.assertEqual(Account.objects.get(name='work').max_used, {'session': 80, 'week': 80})
+
+
+@isolated_views
 class GoalTests(Base):
     """The owner writes goals, says when each criterion is met, and agents receive them."""
 
@@ -1251,6 +1310,13 @@ class EndToEndTests(LiveServerTestCase):
             self.client.post(reverse('runners:enable', args=[project.pk]))
             self.client.post(reverse('runners:request', args=[project.pk]), {
                 'kind': 'ask', 'agent': Agent.objects.get(name='Beto').pk, 'prompt': '¿Qué es?'})
+            runner.step()
+            # It starts with a maximum, so it waits until the program says how much is used.
+            self.assertEqual(Job.objects.get().state, 'queued')
+            (home / '.config/codex-profiles/chat/used').write_text('3 10\n')
+            runner.next_review = runner.next_inventory = 0
+            runner.step()
+            self.assertEqual([row['used'] for row in Account.objects.get(name='chat').usage], [3, 10])
             runner.step()
         job = Job.objects.get()
         self.assertEqual((job.state, job.error, job.detail), ('done', '', ''))

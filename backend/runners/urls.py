@@ -48,6 +48,7 @@ urlpatterns = [
     path('settings/projects/<int:pk>/disable/', settings_views.disable_project, name='disable'),
     path('settings/accounts/', settings_views.add_account, name='account-add'),
     path('settings/accounts/<int:pk>/', settings_views.update_account, name='account'),
+    path('settings/accounts/<int:pk>/move/', agent_views.move, name='account-move'),
     path('settings/accounts/<int:pk>/delete/', settings_views.delete_account, name='account-delete'),
     path('settings/accounts/<int:pk>/sign-in/', settings_views.sign_in, name='sign-in'),
 ]

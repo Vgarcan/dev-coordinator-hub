@@ -2,6 +2,7 @@
 from django import forms
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
+from django.db import transaction
 from django.db.models import F, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -9,8 +10,8 @@ from django.views.decorators.http import require_POST
 
 from .models import Account, Agent, Job, Project
 from .office import active_projects, week_total, with_usage
-from .roles import ROLES, model_for
-from .settings_views import MODEL, model_choices, note
+from .roles import ROLES, model_for, same_kind
+from .settings_views import MODEL, back, model_choices, note
 
 
 def name_taken(name, project, but=None):
@@ -107,10 +108,35 @@ def add_team(request, pk):
 
 
 @staff_member_required
+@require_POST
+def move(request, pk):
+    """Give the agents of one account to another on the same server: all of them or one project's."""
+    source = get_object_or_404(Account.objects.select_related('runner'), pk=pk)
+    number, where = request.POST.get('to', ''), request.POST.get('project', '')
+    target = source.runner.accounts.exclude(pk=pk).filter(pk=number).first() if number.isascii() and number.isdigit() else None
+    agents = source.agents.select_related('project')
+    if where:
+        agents = agents.filter(project=int(where) if where.isascii() and where.isdigit() else None)
+    agents = list(agents)
+    if not target or not agents:
+        messages.error(request, 'Choose another account and at least one agent.')
+        return back('accounts')
+    with transaction.atomic():
+        for agent in agents:
+            agent.model = same_kind(agent.model, source, target)
+            agent.account = target
+            agent.save(update_fields=['account', 'model'])
+    note(request, f'Now on the {target.name} account: ' + ', '.join(
+        f'{agent.name} ({agent.project.title if agent.project else "every project"})' for agent in agents) + '.')
+    return back('accounts')
+
+
+@staff_member_required
 def edit(request, pk=None):
     agent = get_object_or_404(Agent, pk=pk) if pk else None
     form = AgentForm(request.POST or None, instance=agent, label_suffix='',
-                     initial={} if agent else {'project': request.GET.get('project', '')[:10], 'post': request.GET.get('post', '')[:10]})
+                     initial={} if agent else {'project': request.GET.get('project', '')[:10], 'post': request.GET.get('post', '')[:10],
+                                                'account': request.GET.get('account', '')[:10]})
     if request.method == 'POST' and form.is_valid():
         saved = form.save()
         note(request, f'Agent {saved.name} {"updated" if pk else "created"}.')

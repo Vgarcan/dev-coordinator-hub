@@ -9,14 +9,22 @@
 | Goal | Accepted when | State |
 | --- | --- | --- |
 | G1. The project manager works with a real account | Three real requests end well: one answered by the manager, one by Development, one with a hire. A second request on the same files uses fewer tokens. All tests together stay under 100,000 tokens | Almost done. See [the first real tests](#first-real-tests) |
-| G2. See Git (D-030) | Each project shows its branches, who made each change, what is merged and what is not on GitHub. It uses no tokens and changes nothing | Built and tested, not deployed |
+| G2. See Git (D-030) | Each project shows its branches, who made each change, what is merged and what is not on GitHub. It uses no tokens and changes nothing | In use since 2026-12-31 |
 | G3. Go back safely (D-030) | An accepted change can be undone from the phone. Nothing is deleted from the history, uncommitted work is saved first, and undoing can itself be undone | Not started |
 | G4. Agents make changes (D-012, D-016) | An agent works on its own branch. The owner sees the difference and the test results before accepting. Nothing reaches the main branch without that | Not started |
-| G5. Goals inside each project (D-032) | A project holds goals, acceptance criteria and decisions. A request can belong to a goal, agents receive only that goal, and the owner marks each criterion as met | Not started |
+| G5. Goals inside each project (D-032) | A project holds goals, acceptance criteria and decisions. A request can belong to a goal, agents receive only that goal, and the owner marks each criterion as met | Built and tested, not deployed |
 | G6. Add projects from Office (D-031) | An empty project and one from GitHub can be added from the phone, only inside allowed folders | Not started |
 | G7. Recovery | The database is copied every day and one copy has been restored as a test | Copies are made by hand before each deployment |
+| G8. Several accounts (D-034) | One Claude and one ChatGPT account work in the same project, each with its own maximum. The owner sees who uses each one and moves agents between them from the phone | Built and tested without a ChatGPT session. Needs a real sign-in |
 
-Order: G1, G2, G3, G4, G5, G6. G7 has to be ready before G4.
+Order: G1, G5, G8, G7, G3, G4, G6. G7 has to be ready before G4.
+
+## Practice project
+
+Results are measured on a small online shop for an invented sports rehabilitation clinic. It exists only
+to compare agents, models and accounts, and will not be published. It breaks five of the rules its own
+README sets. An exam that agents never see gives the points: four requests that only read, and one that
+corrects the code once agents can write (G4). Every round starts from the same commit.
 
 ## First real tests
 

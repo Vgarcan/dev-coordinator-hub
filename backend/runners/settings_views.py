@@ -16,6 +16,7 @@ from .models import Account, Change, Job, Project, Provider, Runner
 
 NAME = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}')
 MODEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:\[\]/-]{0,79}')
+USUAL_MAXIMUM = 80  # A new account keeps a fifth of its plan for its owner. See D-009.
 LANGUAGE = re.compile(r'[^\W\d_][\w ()-]{0,39}')
 
 
@@ -42,10 +43,15 @@ def model_choices():
 
 @staff_member_required
 def index(request):
-    runners = list(Runner.objects.prefetch_related('projects', 'accounts__agents'))
+    runners = list(Runner.objects.prefetch_related('projects', 'accounts__agents__project'))
     accounts = [account for runner in runners for account in runner.accounts.all()]
     for account in accounts:
         account.suggestions = account.program.get('models', [])
+        account.others = [other for other in accounts if other.runner_id == account.runner_id and other != account]
+        used = {}
+        for agent in account.agents.all():
+            used.setdefault(agent.project, []).append(agent)
+        account.used_by = sorted(used.items(), key=lambda row: (row[0] is None, row[0].key if row[0] else ''))
     return render(request, 'runners/settings.html', {
         'runners': runners, 'active': [runner for runner in runners if runner.token_sha256],
         'accounts': accounts, 'providers': Provider.choices,
@@ -154,7 +160,8 @@ def add_account(request):
     if not NAME.fullmatch(name) or provider not in Provider.values:
         messages.error(request, 'Use letters, numbers, hyphens or underscores in the name and choose a provider.')
         return back('accounts')
-    _, created = Account.objects.get_or_create(runner=runner, name=name, defaults={'provider': provider})
+    _, created = Account.objects.get_or_create(runner=runner, name=name, defaults={
+        'provider': provider, 'max_session': USUAL_MAXIMUM, 'max_week': USUAL_MAXIMUM})
     if not created:
         messages.error(request, f'An account called {name} already exists on {runner.name}.')
         return back('accounts')

@@ -422,8 +422,14 @@ class CodexTests(unittest.TestCase):
         self.assertEqual(codex.tokens({'type': 'turn.completed', 'usage': usage}),
                          {'input': 500, 'cached': 1500, 'output': 120, 'model': ''})
         self.assertIsNone(codex.tokens({'type': 'item.completed'}))
-        with self.assertRaises(agent.NoUsage):
-            codex.usage(None, ACCOUNT)
+
+    def test_plan_counters(self):
+        row = {'usedPercent': 12.2, 'windowDurationMins': 300, 'resetsAt': 1900000000}
+        self.assertEqual(codex.windows({'rateLimits': {'primary': row, 'secondary': None}}),
+                         [{'kind': 'session', 'used': 13, 'resets': 1900000000}])
+        for broken in (None, [], {}, {'rateLimits': None}, {'rateLimits': {'primary': {**row, 'windowDurationMins': 60}}},
+                       {'rateLimits': {'primary': {**row, 'usedPercent': True}}}, {'rateLimits': {'primary': 'x'}}):
+            self.assertIsNone(codex.windows(broken), broken)
 
     def test_device_code(self):
         self.assertIsNone(codex.device_code('https://auth.openai.com/codex/device'))
@@ -494,6 +500,13 @@ class JailTests(Case):
         with patch.object(jail, 'ask', return_value=type('R', (), {'stdout': '{"type":"result","num_turns":1}\n[1]\nx'})), \
                 self.assertRaises(agent.NoUsage):
             claude.usage(config, account)
+
+    def test_plan_usage_of_codex(self):
+        config, account = self.setup.load(), self.codex_account()
+        self.assertIsNone(codex.usage(config, account))
+        (account.home / 'used').write_text('32 26\n')
+        self.assertEqual(codex.usage(config, account), [{'kind': 'session', 'used': 32, 'resets': 1900000000},
+                                                        {'kind': 'week', 'used': 26, 'resets': None}])
 
     def test_the_maximum_is_checked_right_before_spending(self):
         work = worker.Worker(self.setup.load())

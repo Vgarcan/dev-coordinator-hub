@@ -72,6 +72,15 @@
       {% else %}<p>Anthropic does not allow signing in through other applications. Do it once in the terminal of {{ account.runner.name }}:</p><code class="rn-code">dch-runner login {{ account.name }}</code>{% endif %}
     {% endif %}
     {% if account.usage %}<div>{% include 'runners/_usage.html' %}</div>{% endif %}
+    <div class="rn-used"><h3>Agents that use it</h3>
+      {% for project, agents in account.used_by %}<p>{% if project %}<a href="{% url 'runners:project' project.pk %}#team">{{ project.title }}</a>{% else %}<span>Every project</span>{% endif %}: {% for agent in agents %}<a href="{% url 'runners:agent' agent.pk %}">{{ agent.name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+      {% empty %}<p class="rn-help">None yet.{% if not account.others %} Set up a project to start its team.{% endif %} <a href="{% url 'runners:agent-new' %}?account={{ account.pk }}">Create an agent with this account</a></p>{% endfor %}
+      {% if account.used_by and account.others %}<details class="rn-more"><summary>Move agents to another account</summary>
+        <form class="rn-form" method="post" action="{% url 'runners:account-move' account.pk %}">{% csrf_token %}
+          <div class="rn-grow"><label for="move-who-{{ account.pk }}">Agents</label><select id="move-who-{{ account.pk }}" name="project"><option value="">All of them</option>{% for project, agents in account.used_by %}<option value="{% if project %}{{ project.pk }}{% else %}shared{% endif %}">Only {% if project %}{{ project.title }}{% else %}the shared ones{% endif %}</option>{% endfor %}</select></div>
+          <div class="rn-grow"><label for="move-to-{{ account.pk }}">New account</label><select id="move-to-{{ account.pk }}" name="to">{% for other in account.others %}<option value="{{ other.pk }}">{{ other.name }} · {{ other.get_provider_display }}{% if not other.ready %} (not connected){% endif %}</option>{% endfor %}</select></div>
+          <button class="dc-button">Move</button>
+          <p class="rn-help rn-full">Between Claude and ChatGPT, each agent takes the model of the same level: light, medium or strong. Work already sent stays on this account.</p></form></details>{% endif %}</div>
     <form class="rn-form" method="post" action="{% url 'runners:account' account.pk %}">{% csrf_token %}
       <div class="rn-grow"><span><label for="model-{{ account.pk }}">Default model</label>{% why 'model' %}</span><input id="model-{{ account.pk }}" name="model" list="models-{{ account.pk }}" value="{{ account.model }}" maxlength="80" autocomplete="off" placeholder="The provider's">
         <datalist id="models-{{ account.pk }}">{% for name in account.suggestions %}<option value="{{ name }}">{% endfor %}</datalist></div>
@@ -85,6 +94,7 @@
   {% empty %}<p class="dc-empty-state">None yet.</p>{% endfor %}
   </div>
   {% if active %}<div class="rn-block"><h3>Add account</h3>
+    <ol class="rn-steps"><li>Give it a name you will recognise, such as personal or work.</li><li>Sign in. ChatGPT accounts connect here. Claude accounts need one command on the server, once.</li><li>Check its maximums: they start at 80%.</li><li>Move agents to it, or choose it when you create one.</li></ol>
     <form class="rn-form" method="post" action="{% url 'runners:account-add' %}">{% csrf_token %}
       <div class="rn-grow"><label for="account-provider">Provider</label><select id="account-provider" name="provider">{% for value, label in providers %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></div>
       <div class="rn-grow"><label for="account-name">Name</label><input id="account-name" name="name" maxlength="40" pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]*" placeholder="personal-2" autocomplete="off" required></div>

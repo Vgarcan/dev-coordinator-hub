@@ -148,6 +148,14 @@ Add accounts in Settings. You can have several from the same provider. The ones 
 
 The official program stores the sessions on the server. Office never receives them.
 
+Each account in Settings lists the agents that use it. **Move agents to another account** gives them
+all, or those of one project, to another account of the same server. Between Claude and ChatGPT each
+agent takes the newest model of the same level: Haiku and Luna, Sonnet and Sol, Opus and Astra. An
+agent with another model takes the account's own. Work already sent stays where it was.
+
+One project can mix accounts, for example a project manager on Claude and Development on ChatGPT.
+The specialists a department hires use the account of its head.
+
 An agent is a name, an account, a model, an effort level and some instructions. It belongs to one
 project or helps on all of them. For now it can only read: it answers requests and proposes project
 summaries. Each request keeps the values it was sent with. The runner never switches to another
@@ -163,7 +171,8 @@ Tapping a suggestion such as "Security" picks the agent made for it.
 Settings and the cockpit show how much of each plan is used, in its 5-hour and weekly counters. The
 runner asks the official program every 10 minutes and around each request. This calls no model.
 
-In Settings, under Provider accounts, you can set a maximum for each counter:
+In Settings, under Provider accounts, each counter has a maximum. A new account starts with 80% in
+both (D-009), and you can change it:
 
 - At the maximum, requests wait and start by themselves when the counter restarts. Other accounts
   carry on.
@@ -171,8 +180,11 @@ In Settings, under Provider accounts, you can set a maximum for each counter:
 - A request that has already started is allowed to finish, so usage can go slightly over.
 - Usage outside Office counts too, because the counters belong to the whole account.
 
-Only Claude reports its counters. The Codex documentation does not say how to read them, so those
-accounts have no maximum. A plan that does not report them cannot have one either.
+Codex accounts report their counters from runner 0.8.0. The runner asks the program's own local server
+(`codex app-server`, still marked experimental) with `account/rateLimits/read`. This has been checked
+with the official program without a session and with a stand-in, not yet with a real account. A plan
+that does not report its counters makes requests wait while it has a maximum: remove the maximum if
+you want to use it.
 
 Each request shows the tokens it read, reused and wrote, as the program reports them. A request that
 was stopped halfway may have no figures.

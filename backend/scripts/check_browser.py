@@ -484,6 +484,20 @@ def check_team(browser, address, session):
     maximum('90')
     page.goto(request)
     expect(main.locator('#job')).to_contain_text('Starting in a few seconds')
+    # Who uses each account, and giving its agents to another one.
+    page.locator('.dc-bottom-nav').get_by_text('Settings').click()
+    block = main.locator('#accounts .rn-block').filter(has=page.get_by_text('chat', exact=True))
+    expect(block.locator('.rn-used')).to_contain_text('Bruno')
+    block.get_by_text('Move agents to another account').click()
+    block.get_by_label('New account').select_option(label='personal · Claude')
+    for width in (320, 390, 1280):
+        page.set_viewport_size({'width': width, 'height': 844})
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), width
+        main.locator('#accounts').screenshot(path=EVIDENCE / f'accounts-{width}.png')
+    page.set_viewport_size({'width': 390, 'height': 844})
+    block.get_by_role('button', name='Move', exact=True).click()
+    expect(main.get_by_role('status')).to_contain_text('Now on the personal account: ')
+    expect(block.locator('.rn-used')).to_contain_text('None yet')
     check_turns(page, main, address)
     assert not errors, errors
     print('Team, limits and turns passed')

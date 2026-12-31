@@ -5,12 +5,14 @@ allow-list below lets those commands see the project copy and the system tools.
 The account's session, writing and the network stay out of their reach.
 """
 import json
+import math
 import os
 import re
 import subprocess
+import threading
 
 from . import jail
-from .agent import AgentError, NoUsage, failure, plain
+from .agent import AgentError, failure, plain, stop
 
 SCHEMA = '/tmp/schema.json'
 SIGN_IN_FROM_OFFICE = True
@@ -21,6 +23,11 @@ PERMISSIONS = (
     'default_permissions="lector"',
     'approval_policy="never"',
 )
+# The minutes of each counter, as the program names them.
+WINDOWS = {300: 'session', 10_080: 'week'}
+USAGE_SECONDS = 30
+USAGE = ({'id': 0, 'method': 'initialize', 'params': {'clientInfo': {'name': 'dch-runner', 'version': '1'}}},
+         {'method': 'initialized'}, {'id': 1, 'method': 'account/rateLimits/read'})
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 LINK = re.compile(r'https://auth\.openai\.com/[A-Za-z0-9/_-]{1,80}')
 CODE = re.compile(r'[A-Z0-9]{4}-[A-Z0-9]{4,6}')
@@ -35,8 +42,52 @@ def signed_in(config, account):
 
 
 def usage(config, account):
-    """Its documentation does not say how to read the five hours and the week without a session."""
-    raise NoUsage
+    """Ask the program's own server how much of the plan is used. No model takes part."""
+    line = jail.command(config, account.program, ['app-server'], account_home=account.home)
+    try:
+        process = subprocess.Popen(line, env=environment(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, start_new_session=True, text=True, errors='replace')
+    except OSError as error:
+        raise jail.JailError(str(error)) from None
+    timer = threading.Timer(USAGE_SECONDS, stop, [process])
+    timer.start()
+    try:
+        # It stops when its input closes, so keep it open until the answer arrives.
+        process.stdin.write(''.join(json.dumps(row) + '\n' for row in USAGE))
+        process.stdin.flush()
+        for text in process.stdout:
+            try:
+                message = json.loads(text)
+            except ValueError:
+                continue
+            if isinstance(message, dict) and message.get('id') == USAGE[-1]['id']:
+                return windows(message.get('result'))
+    except OSError:
+        pass
+    finally:
+        timer.cancel()
+        stop(process)
+        for pipe in (process.stdin, process.stdout):
+            try:
+                pipe.close()
+            except OSError:
+                pass
+    return None
+
+
+def windows(result):
+    """Keep the five hours and the week. None means the program did not say."""
+    limits = result.get('rateLimits') if isinstance(result, dict) else None
+    found = []
+    for name in ('primary', 'secondary') if isinstance(limits, dict) else ():
+        row = limits.get(name)
+        kind, used = (WINDOWS.get(row.get('windowDurationMins')), row.get('usedPercent')) if isinstance(row, dict) else (None, None)
+        if not kind or type(used) not in (int, float) or not 0 <= used < 1000:
+            continue
+        resets = row.get('resetsAt')
+        found.append({'kind': kind, 'used': min(100, math.ceil(used)),
+                      'resets': resets if type(resets) is int and 0 < resets < 1 << 40 else None})
+    return found or None
 
 
 def login(account):

@@ -104,17 +104,19 @@ def fill(empty):
     session.save()
     if not empty:
         home = Runner.objects.create(
-            name='home', token_sha256='0' * 64, version='0.7.0', last_seen=now + timedelta(days=1), max_minutes=30,
+            name='home', token_sha256='0' * 64, version='0.8.0', last_seen=now + timedelta(days=1), max_minutes=30,
             timeout_minutes=15, checks=[{'name': 'git', 'problem': ''}],
             providers=[{'name': 'claude', 'version': '2.1', 'models': ['opus', 'sonnet', 'haiku'], 'sign_in': False},
-                       {'name': 'codex', 'version': '0.180', 'models': ['gpt-6.3-astra', 'gpt-6-luna'], 'sign_in': True}])
+                       {'name': 'codex', 'version': '0.180', 'models': ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6-luna'], 'sign_in': True}])
         Runner.objects.create(name='workshop', token_sha256='1' * 64, version='0.3.0', last_seen=now - timedelta(hours=5),
                               providers=home.providers, checks=home.checks)
         claude = Account.objects.create(runner=home, name='personal', provider='claude', ready=True, in_file=True, model='sonnet',
                                         max_session=80, max_week=80, usage_at=now, usage=[
                                             {'kind': 'session', 'used': 32, 'resets': int((now + timedelta(hours=2)).timestamp())},
                                             {'kind': 'week', 'used': 61, 'resets': int((now + timedelta(days=3)).timestamp())}])
-        chat = Account.objects.create(runner=home, name='chat', provider='codex', ready=True)
+        chat = Account.objects.create(runner=home, name='chat', provider='codex', ready=True, max_session=80, max_week=80, usage_at=now, usage=[
+            {'kind': 'session', 'used': 8, 'resets': int((now + timedelta(hours=4)).timestamp())},
+            {'kind': 'week', 'used': 23, 'resets': int((now + timedelta(days=5)).timestamp())}])
         second = Account.objects.create(runner=home, name='studio', provider='codex')
         def position(project, role, post, account):
             return Agent.objects.create(project=project, name=role.title, account=account, post=post, model=model_for(role, account),

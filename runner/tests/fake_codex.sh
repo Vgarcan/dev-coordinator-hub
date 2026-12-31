@@ -9,6 +9,15 @@ case "$1 $2" in
     printf '2. Enter this one-time code\n   \033[94mABCD-12345\033[0m\n'
     sleep 1; echo '{}' > "$CODEX_HOME/auth.json"; exit 0;;
 esac
+if [ "$1" = app-server ]; then
+  while read -r line; do case "$line" in
+    *initialize\"*) echo '{"id":0,"result":{}}'; echo '{"method":"other","params":{}}';;
+    *rateLimits/read*) [ -e "$CODEX_HOME/used" ] || { echo '{"id":1,"error":{"code":-32600,"message":"authentication required"}}'; continue; }
+      read -r five week < "$CODEX_HOME/used"
+      printf '{"id":1,"result":{"rateLimits":{"primary":{"usedPercent":%s,"windowDurationMins":300,"resetsAt":1900000000},"secondary":{"usedPercent":%s,"windowDurationMins":10080,"resetsAt":null}}}}\n' "$five" "$week";;
+  esac; done
+  exit 0
+fi
 prompt=$(cat)
 if [ -e "$CODEX_HOME/caducada" ]; then echo 'Error: Not logged in. Run `codex login`' >&2; exit 1; fi
 schema=no; [ -r /tmp/schema.json ] && schema=si

@@ -171,3 +171,9 @@
 .rn-mark[aria-pressed=true] { color:var(--dc-muted); }
 .rn-quiet { min-height:44px; padding:0 4px; border:0; background:none; color:var(--dc-muted); font:inherit; font-size:13px; cursor:pointer; }
 .rn-quiet:hover { color:var(--dc-text); text-decoration:underline; }
+
+/* Accounts */
+.rn-used { display:grid; gap:6px; }
+.rn-used h3 { margin:0; font-size:14px; }
+.rn-used p { margin:0; line-height:1.6; }
+.rn-steps { margin:0 0 12px; padding-left:20px; color:var(--dc-muted); font-size:14px; line-height:1.6; }

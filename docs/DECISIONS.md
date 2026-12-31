@@ -19,7 +19,7 @@
 | D-006 | Python service, small persistent store / SQLite, outbound polling initially | **Implemented for read-only work** | `runner/` and the `runners` Django app |
 | D-007 | Private GitHub control repository and identity/approval model | **Superseded by D-001** | Approval of write tasks is still to be designed |
 | D-008 | Enterprise-provided Claude Code use on personal server/projects | **Pending** | Organisation and provider terms must explicitly permit it |
-| D-009 | Reserve ~20% of account usage (stop near 80%) | **Available for Claude through D-025** | Its official program reports both counters. Codex accounts still rely on time limits |
+| D-009 | Reserve ~20% of account usage (stop near 80%) | **Available through D-025** | The official programs report both counters. For Codex it has not been checked with a real account yet. New accounts start at 80% |
 | D-010 | Private Django audit UI / foro after bridge feasibility | **Proposed** | Avoid building an unnecessary backend before value proof |
 | D-011 | Server, sandbox technology, backup and retention | **Pending** | Must be tested in feasibility |
 | D-012 | No automatic merges, deployment or destructive operation without owner approval | **Agreed** | Human authority over high-impact changes |
@@ -44,6 +44,7 @@
 | D-031 | A New project button in Office: start an empty project with Git, or bring one from GitHub, and a Start Git button for folders without it. Only inside folders the host already allows | **Proposed 2026-12-31** | Requested by the owner. Allowing a new folder stays on the host, so Office cannot widen the zone (D-015). Creating and cloning are writes by the runner, and private repositories need GitHub access on the server |
 | D-032 | Each project keeps its goals, acceptance criteria and decisions in Office, and requests can belong to a goal. The owner marks each criterion as met | **Requested 2026-12-31, pending review** | Agents receive only the goal they work for. The manager also receives one line about each of the others |
 | D-033 | Remove the agent API, its messages and its screenshots, and the empty planning screens | **Requested 2026-12-31, pending review** | It let agents outside Office connect to it. Agents now work inside. It was switched off and its tables were empty |
+| D-034 | Agents can move from one account to another of the same server, also between providers. Each one takes the model of the same level | **Requested 2026-12-31, pending review** | The owner moves them. Office never changes account by itself when one reaches its maximum |
 
 ## How to change a decision
 
