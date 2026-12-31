@@ -68,7 +68,7 @@ def remove(request, pk):
 def test(request, pk):
     try:
         alerts.send(get_object_or_404(Device, pk=pk), {
-            'title': settings.SITE_NAME, 'body': 'Notifications work on this device.', 'url': reverse('runners:settings') + '#alerts', 'tag': 'test', 'tone': 'soft'})
+            'title': settings.SITE_NAME, 'body': 'Notifications work on this device.', 'url': reverse('runners:settings') + '?tab=alerts', 'tag': 'test', 'tone': 'soft'})
         messages.success(request, 'Sent. It should arrive in a few seconds.')
     except alerts.AlertError as error:
         messages.error(request, str(error))

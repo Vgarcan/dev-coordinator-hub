@@ -8,13 +8,15 @@ from django.contrib.admin.views.decorators import staff_member_required
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from . import copies
+from . import copies, lists, tabs
 from .api import PAIRING, PAIRING_SECONDS
 from .confirm import SECONDS, needs_code, unlock, unlocked
 from .models import Account, Change, Job, Project, Provider, Runner
+from .templatetags.office import ago
 
 NAME = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}')
 MODEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:\[\]/-]{0,79}')
@@ -27,10 +29,13 @@ def note(request, text):
     messages.success(request, text)
 
 
-def back(anchor):
-    response = redirect('runners:settings')
-    response['Location'] += '#' + anchor
-    return response
+TABS = {'servers': 'Servers', 'projects': 'Projects', 'accounts': 'Accounts', 'alerts': 'Notifications', 'copies': 'Copies',
+        'changes': 'Changes'}
+WITH_CODE = ('servers', 'projects', 'accounts')  # What can be changed there needs the phone code.
+
+
+def back(tab):
+    return redirect(reverse('runners:settings') + f'?tab={tab}')
 
 
 def model_choices():
@@ -55,14 +60,23 @@ def index(request):
             used.setdefault(agent.project, []).append(agent)
         account.used_by = sorted(used.items(), key=lambda row: (row[0] is None, row[0].key if row[0] else ''))
     from .alert_views import context as alert_context  # It uses the helpers above.
+    tab, alerts, copied = tabs.chosen(request, TABS), alert_context(), copies.latest()
+    offered = [project for runner in runners if runner.token_sha256 for project in runner.projects.all() if project.available]
+    hints = {
+        'servers': f'{sum(1 for runner in runners if runner.online)} of {len(runners)} connected' if runners else 'None yet',
+        'projects': f'{sum(1 for project in offered if project.enabled)} of {len(offered)} enabled' if offered else 'None yet',
+        'accounts': f'{sum(1 for account in accounts if account.ready)} of {len(accounts)} connected' if accounts else 'None yet',
+        'alerts': f'{len(alerts["devices"])} browser{"" if len(alerts["devices"]) == 1 else "s"}' if alerts['devices'] else 'Off',
+        'copies': f'Last one {ago(copied)}' if copied else 'None yet', 'changes': 'Who changed what'}
     return render(request, 'runners/settings.html', {
-        **alert_context(), 'version': __version__,
+        **alerts, 'version': __version__, 'tab': tab, 'tabs': tabs.row(request.path, TABS, tab, hints),
+        'asks_code': tab in WITH_CODE and not unlocked(request),
         'runners': runners, 'active': [runner for runner in runners if runner.token_sha256],
         'accounts': accounts, 'providers': Provider.choices,
         'live': any(account.signing_in for account in accounts),
         'unlocked': unlocked(request), 'unlock_minutes': SECONDS // 60,
-        'pairing': bool(cache.get(PAIRING)), 'changes': Change.objects.all()[:15],
-        'copied': copies.latest(), 'copies_kept': len(copies.saved()),
+        'pairing': bool(cache.get(PAIRING)), 'page': lists.page(request, Change.objects.all()) if tab == 'changes' else None,
+        'copied': copied, 'copies_kept': len(copies.saved()),
         'office_url': request.build_absolute_uri('/').rstrip('/'),
     })
 
@@ -73,7 +87,8 @@ def confirm(request):
     error = unlock(request)
     if error:
         messages.error(request, error)
-    return redirect('runners:project-new' if request.POST.get('next') == 'project-new' else 'runners:settings')
+    after = request.POST.get('next', '')
+    return redirect('runners:project-new') if after == 'project-new' else back(after if after in TABS else 'servers')
 
 
 @staff_member_required
@@ -187,8 +202,12 @@ def update_account(request, pk):
     if any(value and not (value.isascii() and value.isdigit() and 1 <= int(value[:4]) <= 100) for value in top):
         messages.error(request, 'Each maximum is a percentage from 1 to 100, or empty.')
         return back('accounts')
+    price = request.POST.get('price', '').strip()
+    if price and not (price.isascii() and price.isdigit() and len(price) < 6):
+        messages.error(request, 'What you pay is a whole number of dollars, or empty.')
+        return back('accounts')
     session, week = (int(value) if value else None for value in top)
-    Account.objects.filter(pk=pk).update(model=model, max_session=session, max_week=week)
+    Account.objects.filter(pk=pk).update(model=model, max_session=session, max_week=week, price=int(price) if price else None)
     limits = [f'{words} {value}%' for words, value in (('5 hours', session), ('week', week)) if value]
     note(request, f'Account {account.name}: default model is {model or "the provider's"}, '
                   f'maximum: {", ".join(limits) or "none"}.')

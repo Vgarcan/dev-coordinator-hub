@@ -3,12 +3,16 @@
 {% block title %}Threads · {{ site_name }}{% endblock %}
 {% block content %}
 <header class="dc-page-head"><div><h1>Threads</h1><p>What you asked and what was answered.</p></div>{% include 'dashboard/_project_scope.html' %}</header>
-<section class="dc-panel">{% for job in page %}
-  <details class="dc-record"><summary><i class="dc-record-icon" data-glyph="chat"></i><span class="dc-record-copy"><strong>{{ job.title|truncatechars:110 }}</strong><small>{{ job.project.title }}{% if job.agent %} · {{ job.agent }}{% endif %} · {{ job.created|ago }}</small></span><span class="dc-chevron" aria-hidden="true">›</span></summary>
-    <article class="dc-record-detail">
-      <div class="dc-message"><header><strong>You</strong><time>{{ job.created|date:"j M, H:i" }}</time></header>{{ job.prompt|linebreaks }}</div>
-      <div class="dc-message rn-answer"><header><strong class="rn-who">{% if job.agent %}{% face job.agent job.project_id %}{% endif %}{{ job.agent|default:"Agent" }}</strong><time>{{ job.finished|date:"H:i" }}</time></header>{{ job.result.answer|rich }}</div>
-      <a class="dc-button" href="{{ job.url }}">Open work item</a></article></details>
-{% empty %}<div class="dc-empty-state"><h2>No threads yet</h2><p>When an agent answers a request it will appear here.</p></div>{% endfor %}</section>
-{% include 'partials/_pages.html' %}
+<div class="rn-mail{% if opened %} rn-reading{% endif %}">
+  <div class="rn-inbox">{% include 'partials/_search.html' with label='Search threads' %}
+    <section class="dc-panel" id="threads" aria-label="Threads">{% for job in page %}
+      <a class="rn-item" href="{% querystring open=job.pk %}" data-dc-stay {% if job.pk == reading.pk %}aria-current="true"{% endif %}>{% if job.agent %}{% face job.agent job.project_id %}{% else %}<i class="dc-record-icon" data-glyph="chat"></i>{% endif %}<span class="rn-copy"><strong>{{ job.title|truncatechars:110 }}</strong><small>{{ job.project.title }}{% if job.agent %} · {{ job.agent }}{% endif %} · {{ job.created|ago }}</small></span></a>
+      {% empty %}<div class="dc-empty-state">{% if search %}<h2>Nothing matches</h2>{% else %}<h2>No threads yet</h2><p>When an agent answers a request it will appear here.</p>{% endif %}</div>{% endfor %}</section>
+    {% include 'partials/_pages.html' %}</div>
+  {% if reading %}<article class="dc-panel rn-reader" id="reading" tabindex="0" aria-label="{{ reading.title|truncatechars:80 }}">
+    <nav class="rn-turn" aria-label="Threads next to this one"><a class="dc-button rn-back" href="{% querystring open=None %}">← All</a>{% if newer %}<a class="dc-button" href="{% querystring open=newer.pk page=None %}" data-dc-stay>Newer</a>{% endif %}{% if older %}<a class="dc-button" href="{% querystring open=older.pk page=None %}" data-dc-stay>Older</a>{% endif %}<a class="dc-button rn-last" href="{{ reading.url }}">Open<span class="rn-desk"> work item</span></a></nav>
+    <div class="dc-record-detail">
+      <div class="dc-message"><header><strong>You</strong><time>{{ reading.created|date:"j M, H:i" }}</time></header>{{ reading.prompt|linebreaks }}</div>
+      <div class="dc-message rn-answer"><header><strong class="rn-who">{% if reading.agent %}{% face reading.agent reading.project_id %}{% endif %}{{ reading.agent|default:"Agent" }}</strong><time>{{ reading.finished|date:"H:i" }}</time></header>{{ reading.result.answer|rich }}</div></div></article>{% endif %}
+</div>
 {% endblock %}

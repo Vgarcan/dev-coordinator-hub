@@ -57,6 +57,14 @@ def family(model):
     return next((place for place, name in enumerate(FAMILIES, 1) if name in model.lower()), 0)
 
 
+def provider(model):
+    """Whose model it is. The first four families are Claude's."""
+    place = family(model)
+    if not place:
+        return 'Claude' if 'claude' in model.lower() else 'ChatGPT' if 'gpt' in model.lower() else 'Another provider'
+    return 'Claude' if place <= FAMILIES.index('fable') + 1 else 'ChatGPT'
+
+
 def parts(model, read, reused, written):
     """The cost of reading, of reusing and of writing. None when there is no price for it."""
     if not find(model) or read is None:
@@ -77,6 +85,11 @@ def short(number):
     if number < 999_500:
         return f'{number / 1000:.1f}k' if number < 9950 else f'{number / 1000:.0f}k'
     return f'{number / 1_000_000:.1f}M'
+
+
+def real(amount):
+    """The same work in real dollars at public prices, to set it against what a subscription costs."""
+    return f'${(amount or 0) / 1_000_000:,.2f}'
 
 
 def dollars(amount):

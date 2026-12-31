@@ -1,15 +1,13 @@
 {% extends 'base.html' %}
 {% load office %}
-{% block title %}Settings · {{ site_name }}{% endblock %}
+{% block title %}{% for item in tabs %}{% if item.on %}{{ item.title }}{% endif %}{% endfor %} · Settings · {{ site_name }}{% endblock %}
 {% block content %}
-<header class="dc-page-head"><div><h1>Settings</h1><p>Servers, projects and accounts for your agents. Dev Office {{ version }}.</p></div>
-  <nav class="rn-nav" aria-label="Sections"><a class="dc-button" href="#servers">Servers</a><a class="dc-button" href="#projects">Projects</a><a class="dc-button" href="#accounts">Accounts</a><a class="dc-button" href="#alerts">Notifications</a></nav></header>
+<header class="dc-page-head"><div><h1>Settings</h1><p>Servers, projects and accounts for your agents. Dev Office {{ version }}.</p></div></header>
+<div class="rn-side">
+<div class="rn-side-menu">{% include 'runners/_tabs.html' with menu=True %}
+{% if asks_code %}{% include 'runners/_unlock.html' with next=tab reason='To add or enable something,' %}{% endif %}</div>
 <div class="dc-stack">
-
-{% if not unlocked %}
-{% include 'runners/_unlock.html' with reason='To add servers or accounts and enable projects,' %}
-{% endif %}
-
+{% if tab == 'servers' %}
 <section class="dc-panel" id="servers"><header class="dc-panel-head"><h2>Servers{% why 'server' %}</h2></header>
   {% for runner in runners %}
   <div class="rn-block">
@@ -19,16 +17,16 @@
     {% if runner.outdated %}<p class="dc-notice">This program is out of date. Update it in the server's terminal with <code>runner/install.sh</code>.</p>{% endif %}
     {% for check in runner.problems %}<p class="dc-error"><strong>{{ check.name }}:</strong> {{ check.problem }}</p>{% empty %}{% if runner.checks %}<p class="rn-help">All checks passed.</p>{% endif %}{% endfor %}
     {% if runner.token_sha256 %}
-    <form class="rn-form" method="post" action="{% url 'runners:runner' runner.pk %}">{% csrf_token %}
+    <div class="rn-ends"><form class="rn-form" method="post" action="{% url 'runners:runner' runner.pk %}">{% csrf_token %}
       <div class="rn-short"><span><label for="minutes-{{ runner.pk }}">Minutes</label>{% why 'minutes' %}</span><input id="minutes-{{ runner.pk }}" name="timeout_minutes" type="number" min="1" max="{{ runner.max_minutes }}" value="{{ runner.timeout_minutes|default_if_none:'' }}" placeholder="{{ runner.max_minutes }}"></div>
       <div class="rn-short"><span><label for="language-{{ runner.pk }}">Language</label></span><input id="language-{{ runner.pk }}" name="language" maxlength="40" value="{{ runner.language }}" placeholder="English"></div>
       <span class="rn-pair"><label class="rn-check"><input type="checkbox" name="paused" {% if runner.paused %}checked{% endif %}> Paused</label>{% why 'pause' %}</span>
       <button class="dc-button">Save</button></form>
-    <form method="post" action="{% url 'runners:revoke' runner.pk %}">{% csrf_token %}<button class="dc-button" data-title="Revoke {{ runner.name }}?" data-confirm="It will lose its connection right now. To connect it again you have to go to its terminal. Nothing is deleted there. If you only want it to rest, use the pause.">Revoke access</button>{% why 'revoke' %}</form>
+    <form method="post" action="{% url 'runners:revoke' runner.pk %}">{% csrf_token %}<button class="dc-button" data-title="Revoke {{ runner.name }}?" data-confirm="It will lose its connection right now. To connect it again you have to go to its terminal. Nothing is deleted there. If you only want it to rest, use the pause.">Revoke access</button>{% why 'revoke' %}</form></div>
     {% else %}<p class="rn-help">To connect it again, open “Add server” and run <code>dch-runner pair</code> in its terminal.</p>{% endif %}
   </div>
-  {% endfor %}
-  <div class="rn-block" id="add-server"><h3>Add server</h3>
+  {% empty %}<p class="dc-empty-state">None yet. Add the computer that holds your code.</p>{% endfor %}</section>
+<section class="dc-panel" id="add-server"><header class="dc-panel-head"><h2>Add server</h2></header><div class="rn-block">
   {% if pairing %}
     <p>1. In the server's terminal, as the user who owns the projects, open a copy of this project and run:</p>
     <code class="rn-code">runner/install.sh --office {{ office_url }} --name home</code>
@@ -41,7 +39,7 @@
     <form method="post" action="{% url 'runners:pair' %}">{% csrf_token %}<button class="dc-button dc-button-primary" {% if not unlocked %}disabled{% endif %}>Add server</button></form>
   {% endif %}</div>
 </section>
-
+{% elif tab == 'projects' %}
 <section class="dc-panel" id="projects"><header class="dc-panel-head"><h2>Projects{% why 'project' %}</h2></header>
   {% for runner in active %}{% for project in runner.projects.all %}{% if project.available %}
   <div class="rn-row"><span class="rn-copy"><strong>{{ project.key }}</strong><small>{{ runner.name }} · {{ project.branch|default:"no branch" }}{% if not project.commit %} · no commits{% endif %}</small></span>
@@ -50,7 +48,7 @@
   {% endif %}{% endfor %}{% endfor %}
   <p class="dc-panel-inner rn-help">Only projects in each server's allowed {% why 'zone' 'folders' %} appear here. <a href="{% url 'runners:project-new' %}">Add another project →</a></p>
 </section>
-
+{% elif tab == 'accounts' %}
 <section class="dc-panel" id="accounts"><header class="dc-panel-head"><h2>Provider accounts{% why 'account' %}</h2></header>
   <div id="live" {% if live %}data-live data-open{% endif %}>
   {% for account in accounts %}
@@ -68,37 +66,38 @@
       {% elif account.program.sign_in %}<form method="post" action="{% url 'runners:sign-in' account.pk %}">{% csrf_token %}<button class="dc-button dc-button-primary" {% if not unlocked %}disabled{% endif %}>Sign in</button></form>
       {% else %}<p>Anthropic does not allow signing in through other applications. Do it once in the terminal of {{ account.runner.name }}:</p><code class="rn-code">dch-runner login {{ account.name }}</code>{% endif %}
     {% endif %}
-    {% if account.usage %}<div>{% include 'runners/_usage.html' %}</div>{% endif %}
+    <div class="rn-halves"><div class="rn-stacked">{% if account.usage %}<div>{% include 'runners/_usage.html' %}</div>{% endif %}
     <div class="rn-used"><h3>Agents that use it</h3>
-      {% for project, agents in account.used_by %}<p>{% if project %}<a href="{% url 'runners:project' project.pk %}#team">{{ project.title }}</a>{% else %}<span>Every project</span>{% endif %}: {% for agent in agents %}<a href="{% url 'runners:agent' agent.pk %}">{{ agent.name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+      {% for project, agents in account.used_by %}<p>{% if project %}<a href="{% url 'runners:project' project.pk %}?tab=team">{{ project.title }}</a>{% else %}<span>Every project</span>{% endif %}: {% for agent in agents %}<a href="{% url 'runners:agent' agent.pk %}">{{ agent.name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>
       {% empty %}<p class="rn-help">None yet.{% if not account.others %} Set up a project to start its team.{% endif %} <a href="{% url 'runners:agent-new' %}?account={{ account.pk }}">Create an agent with this account</a></p>{% endfor %}
       {% if account.used_by and account.others %}<details class="rn-more"><summary>Move agents to another account</summary>
         <form class="rn-form" method="post" action="{% url 'runners:account-move' account.pk %}">{% csrf_token %}
           <div class="rn-grow"><label for="move-who-{{ account.pk }}">Agents</label><select id="move-who-{{ account.pk }}" name="project"><option value="">All of them</option>{% for project, agents in account.used_by %}<option value="{% if project %}{{ project.pk }}{% else %}shared{% endif %}">Only {% if project %}{{ project.title }}{% else %}the shared ones{% endif %}</option>{% endfor %}</select></div>
           <div class="rn-grow"><label for="move-to-{{ account.pk }}">New account</label><select id="move-to-{{ account.pk }}" name="to">{% for other in account.others %}<option value="{{ other.pk }}">{{ other.name }} · {{ other.get_provider_display }}{% if not other.ready %} (not connected){% endif %}</option>{% endfor %}</select></div>
           <button class="dc-button">Move</button>
-          <p class="rn-help rn-full">Between Claude and ChatGPT, each agent takes the model of the same level: light, medium or strong. Work already sent stays on this account.</p></form></details>{% endif %}</div>
-    <form class="rn-form" method="post" action="{% url 'runners:account' account.pk %}">{% csrf_token %}
-      <div class="rn-grow"><span><label for="model-{{ account.pk }}">Default model</label>{% why 'model' %}</span><input id="model-{{ account.pk }}" name="model" list="models-{{ account.pk }}" value="{{ account.model }}" maxlength="80" autocomplete="off" placeholder="The provider's">
+          <p class="rn-help rn-full">Between Claude and ChatGPT, each agent takes the model of the same level: light, medium or strong. Work already sent stays on this account.</p></form></details>{% endif %}</div></div>
+    <div class="rn-stacked">    <form class="rn-form" method="post" action="{% url 'runners:account' account.pk %}">{% csrf_token %}
+      <div class="rn-full"><span><label for="model-{{ account.pk }}">Default model</label>{% why 'model' %}</span><input id="model-{{ account.pk }}" name="model" list="models-{{ account.pk }}" value="{{ account.model }}" maxlength="80" autocomplete="off" placeholder="The provider's">
         <datalist id="models-{{ account.pk }}">{% for name in account.suggestions %}<option value="{{ name }}">{% endfor %}</datalist></div>
       {% if account.usage or account.max_used %}
       <div class="rn-short"><span><label for="session-{{ account.pk }}">Max 5 h %</label></span><input id="session-{{ account.pk }}" name="max_session" type="number" min="1" max="100" inputmode="numeric" value="{{ account.max_session|default_if_none:'' }}" placeholder="None"></div>
       <div class="rn-short"><span><label for="week-{{ account.pk }}">Max week %</label>{% why 'maximum' %}</span><input id="week-{{ account.pk }}" name="max_week" type="number" min="1" max="100" inputmode="numeric" value="{{ account.max_week|default_if_none:'' }}" placeholder="None"></div>{% endif %}
+      <div class="rn-short"><span><label for="price-{{ account.pk }}">$ a month</label>{% why 'price' %}</span><input id="price-{{ account.pk }}" name="price" type="number" min="0" max="99999" inputmode="numeric" value="{{ account.price|default_if_none:'' }}" placeholder="Not said"></div>
       <button class="dc-button">Save</button></form>
     {% if account.waiting %}<p class="dc-notice">{{ account.waiting }}</p>{% elif account.ready and not account.usage %}<p class="rn-help">This account does not say how much of its plan is used, so it cannot have a maximum.</p>{% endif %}
-    {% if not account.in_file or not account.ready %}<form method="post" action="{% url 'runners:account-delete' account.pk %}">{% csrf_token %}<button class="dc-button" data-title="Remove {{ account.name }}?" data-confirm="{% if account.agents.all %}Its agents are deleted too: {% for agent in account.agents.all %}{{ agent.name }}{% if not forloop.last %}, {% endif %}{% endfor %}. This cannot be undone. {% endif %}Work items are kept and your account with the provider stays the same.">Remove account{% if account.agents.all %} and its agents ({{ account.agents.all|length }}){% endif %}</button></form>{% endif %}
+    {% if not account.in_file or not account.ready %}<form method="post" action="{% url 'runners:account-delete' account.pk %}">{% csrf_token %}<button class="dc-button" data-title="Remove {{ account.name }}?" data-confirm="{% if account.agents.all %}Its agents are deleted too: {% for agent in account.agents.all %}{{ agent.name }}{% if not forloop.last %}, {% endif %}{% endfor %}. This cannot be undone. {% endif %}Work items are kept and your account with the provider stays the same.">Remove account{% if account.agents.all %} and its agents ({{ account.agents.all|length }}){% endif %}</button></form>{% endif %}</div></div>
   </div>
   {% empty %}<p class="dc-empty-state">None yet.</p>{% endfor %}
   </div>
-  {% if active %}<div class="rn-block"><h3>Add account</h3>
+</section>
+  {% if active %}<section class="dc-panel" id="add-account"><header class="dc-panel-head"><h2>Add account</h2></header><div class="rn-block">
     <ol class="rn-steps"><li>Give it a name you will recognise, such as personal or work.</li><li>Sign in. ChatGPT accounts connect here. Claude accounts need one command on the server, once.</li><li>Check its maximums: they start at 80%.</li><li>Move agents to it, or choose it when you create one.</li></ol>
     <form class="rn-form" method="post" action="{% url 'runners:account-add' %}">{% csrf_token %}
       <div class="rn-grow"><label for="account-provider">Provider</label><select id="account-provider" name="provider">{% for value, label in providers %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></div>
       <div class="rn-grow"><label for="account-name">Name</label><input id="account-name" name="name" maxlength="40" pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]*" placeholder="personal-2" autocomplete="off" required></div>
       <div class="rn-grow"><label for="account-runner">Server</label><select id="account-runner" name="runner">{% for runner in active %}<option value="{{ runner.pk }}">{{ runner.name }}</option>{% endfor %}</select></div>
-      <button class="dc-button dc-button-primary" {% if not unlocked %}disabled{% endif %}>Add</button></form></div>{% endif %}
-</section>
-
+      <button class="dc-button dc-button-primary" {% if not unlocked %}disabled{% endif %}>Add</button></form></div></section>{% endif %}
+{% elif tab == 'alerts' %}
 <section class="dc-panel" id="alerts"><header class="dc-panel-head"><h2>Notifications{% why 'alert' %}</h2></header>
   <form class="dc-panel-inner rn-form" method="post" action="{% url 'runners:device-add' %}" data-key="{{ push_key }}">{% csrf_token %}
     <input type="hidden" name="endpoint"><input type="hidden" name="p256dh"><input type="hidden" name="auth">
@@ -112,13 +111,14 @@
       <select id="tone-{{ project.pk }}" name="tone-{{ project.pk }}" aria-label="Sound of {{ project.title }}">{% for value, label in tones %}<option value="{{ value }}" {% if value == project.tone %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
       <button type="button" class="dc-button" data-tone-play="tone-{{ project.pk }}" aria-label="Listen to the sound of {{ project.title }}" hidden>Listen</button></div>{% endfor %}
     <button class="dc-button">Save</button></form>{% endif %}</section>
-
+{% elif tab == 'copies' %}
 <section class="dc-panel" id="copies"><header class="dc-panel-head"><h2>Copies of Office{% why 'copy' %}</h2></header>
   {% if copied %}<div class="rn-row"><span class="rn-copy"><strong>Last copy {{ copied|ago }}</strong><small>{{ copied|date:"j M Y, H:i" }} · {{ copies_kept }} kept on this computer</small></span></div>
   {% else %}<p class="dc-panel-inner rn-help">None yet. Schedule a daily one, once, in the terminal of the computer that runs Office: <code>python backend/manage.py backup --daily</code></p>{% endif %}</section>
-
-<section class="dc-panel" id="changes"><header class="dc-panel-head"><h2>Latest changes</h2></header>
-  {% for change in changes %}<div class="dc-event"><span class="dc-record-copy"><span>{{ change.text }}</span><small>{{ change.user }} · {{ change.created|date:"j M Y, H:i" }}</small></span></div>
-  {% empty %}<p class="dc-empty-state">None yet.</p>{% endfor %}</section>
-</div>
+{% else %}
+<section class="dc-panel" id="changes"><header class="dc-panel-head"><h2>Changes</h2></header>
+  {% for change in page %}<div class="dc-event"><span class="dc-record-copy"><span>{{ change.text }}</span><small>{{ change.user }} · {{ change.created|date:"j M Y, H:i" }}</small></span></div>
+  {% empty %}<p class="dc-empty-state">None yet.</p>{% endfor %}</section>{% include 'partials/_pages.html' %}
+{% endif %}
+</div></div>
 {% endblock %}

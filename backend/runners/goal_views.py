@@ -6,7 +6,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from . import desk, git_history, goals
+from . import desk, git_history, goals, lists, tabs
 from .desk_views import show, written
 from .models import Criterion, Entry, Goal, History, Job, Project
 from .office import active_projects, requests, selected
@@ -123,23 +123,38 @@ def mark(request, pk):
 
 @staff_member_required
 def questions(request):
-    project = selected(request)
+    """What waits and what was answered, in two tabs. An address with `question` opens the page that has it."""
+    project, query, asked = selected(request), lists.words(request), lists.number(request, 'question')
+    waiting = goals.questions(project)
     answered = Entry.objects.select_related('project').filter(kind=Entry.Kind.QUESTION).exclude(answer='').order_by('-answered')
-    return render(request, 'runners/questions.html', {'waiting': goals.questions(project), 'answered': (answered.filter(project=project) if project else answered)[:40]})
+    answered = answered.filter(project=project) if project else answered
+    titles = {'waiting': f'Waiting ({waiting.count():,})', 'answered': f'Answered ({answered.count():,})'}
+    tab = tabs.chosen(request, titles)
+    found = waiting if tab == 'waiting' else answered
+    if query:
+        found = found.filter(Q(text__icontains=query) | Q(answer__icontains=query) | Q(project__key__icontains=query))
+    wanted = waiting.filter(pk=asked).first() if asked and tab == 'waiting' else None
+    return render(request, 'runners/questions.html', {
+        'tab': tab, 'tabs': tabs.row(request.path, titles, tab, project=project and project.pk), 'search': query,
+        'page': lists.page(request, found, 10 if tab == 'waiting' else 20, wanted and found.filter(created__gt=wanted.created).count())})
 
 
 @staff_member_required
 def decisions(request):
     project = selected(request)
     found = Entry.objects.select_related('project').filter(kind=Entry.Kind.DECISION, relay=None)
-    return render(request, 'runners/decisions.html', {'found': (found.filter(project=project) if project else found)[:100]})
+    found, query = found.filter(project=project) if project else found, lists.words(request)
+    if query:
+        found = found.filter(Q(text__icontains=query) | Q(author__icontains=query) | Q(project__key__icontains=query))
+    return render(request, 'runners/decisions.html', {'page': lists.page(request, found), 'search': query})
 
 
 @staff_member_required
 @require_POST
-def decide(request, pk):
+def decide(request):
     """The owner writes a decision down. Every agent of the project will respect it."""
-    project, text = get_object_or_404(Project, pk=pk), written(request, 'text', 600)
+    number, text = request.POST.get('project', ''), written(request, 'text', 600)
+    project = get_object_or_404(Project, pk=int(number) if number.isascii() and number.isdigit() else 0)
     if text:
         Entry.objects.create(project=project, kind=Entry.Kind.DECISION, author=request.user.get_username(), text=text)
     return show(request, '' if text else 'Write the decision first.', 'runners:decisions')

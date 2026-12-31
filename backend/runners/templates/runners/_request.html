@@ -3,7 +3,7 @@
     {% if open_job %}<div class="dc-filter-actions"><span>{{ open_job.agent }} {% if open_job.state == 'running' %}is working on it.{% elif open_job.waiting %}has it in the queue. {{ open_job.waiting }}{% else %}has it in the queue.{% endif %}</span><a class="dc-button dc-button-primary" href="{{ open_job.url }}">See current work</a></div>
     {% elif project.runner.outdated %}<p>The program on {{ project.runner.name }} is out of date. Update it in its terminal with <code>runner/install.sh</code>.</p>
     {% elif not project.available %}<p>The server no longer offers this project.</p>
-    {% elif not project.enabled %}<p>This project is disabled. <a href="{% url 'runners:settings' %}#projects">Enable it in Settings</a>.</p>
+    {% elif not project.enabled %}<p>This project is disabled. <a href="{% url 'runners:settings' %}?tab=projects">Enable it in Settings</a>.</p>
     {% elif not project.commit %}<p>The repository has no commits yet. Agents read the last one.</p>
     {% elif agents %}
       {% if not manager %}{% for relay in waiting %}<p class="dc-notice">Agents left a note and are waiting for you. <a href="{% url 'runners:relay' relay.pk %}">Read and decide</a>.</p>{% endfor %}{% endif %}
@@ -25,7 +25,7 @@
             <p class="rn-help rn-full">{% if usual %}One agent uses about {{ usual|short }} tokens per request here. {% endif %}When the maximum is reached, the next agent waits for you.</p></div></details>
         {% else %}<p class="rn-help rn-full">To use several agents in turns, update the program on {{ project.runner.name }} with <code>runner/install.sh</code>.</p>{% endif %}{% endif %}
       </form>
-    {% elif team %}<p>The account of these agents is not connected. <a href="{% url 'runners:settings' %}#accounts">Connect it in Settings</a>.</p>
-    {% elif accounts %}<p>This project has no agents yet. <a href="#team">Start its team</a>.</p>
-    {% else %}<p>First <a href="{% url 'runners:settings' %}#accounts">connect an account</a>.</p>{% endif %}
+    {% elif team %}<p>The account of these agents is not connected. <a href="{% url 'runners:settings' %}?tab=accounts">Connect it in Settings</a>.</p>
+    {% elif accounts %}<p>This project has no agents yet. <a href="?tab=team">Start its team</a>.</p>
+    {% else %}<p>First <a href="{% url 'runners:settings' %}?tab=accounts">connect an account</a>.</p>{% endif %}
     </div></section>

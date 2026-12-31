@@ -4,5 +4,5 @@
 {% block content %}
 <header class="dc-page-head"><div><h1>Timeline</h1><p>Choose a project to see its branches and changes.</p></div></header>
 <section class="dc-panel">{% for row in rows %}<a class="dc-event dc-act" href="{% url 'runners:history' row.project.pk %}"><span class="dc-record-copy"><strong>{{ row.project.title }}</strong><small>{% if row.picture %}{{ row.picture.data.commits.0.subject|default:"No changes yet"|truncatechars:90 }} · seen {{ row.picture.seen|ago }}{% else %}Nothing received yet{% endif %}</small></span>{% if row.picture %}<span class="dc-tag">{{ row.open }} open</span>{% endif %}</a>
-  {% empty %}<p class="dc-empty-state">Enable a project in <a href="{% url 'runners:settings' %}#projects">Settings</a> first.</p>{% endfor %}</section>
+  {% empty %}<p class="dc-empty-state">Enable a project in <a href="{% url 'runners:settings' %}?tab=projects">Settings</a> first.</p>{% endfor %}</section>
 {% endblock %}

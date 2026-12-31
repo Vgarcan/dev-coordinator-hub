@@ -3,7 +3,6 @@ from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404, redirect
-from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from . import desk, notebook
@@ -12,6 +11,7 @@ from .models import Account, Agent, Entry, Job, Project, Relay
 from .relays import BUDGETS
 from .roles import DEPARTMENTS, MANAGER, model_for
 from .settings_views import note
+from .tabs import project_page
 
 
 def written(request, name, limit=4000):
@@ -96,11 +96,11 @@ def limits(request, pk):
     """How far the departments may go without asking."""
     project, top = get_object_or_404(Project, pk=pk), request.POST.get('budget', '')
     if top not in map(str, BUDGETS):
-        return show(request, 'Choose one of the maximums.', 'runners:project', pk)
+        return show(request, 'Choose one of the maximums.', project_page(pk, 'team'))
     ask = request.POST.get('ask_first') == 'on'
     Project.objects.filter(pk=pk).update(budget=int(top), ask_first=ask)
     note(request, f'{project.title}: up to {int(top):,} tokens per request, {"asks before hiring" if ask else "hires without asking"}.')
-    return redirect('runners:project', pk=pk)
+    return redirect(project_page(pk, 'team'))
 
 
 @staff_member_required
@@ -113,4 +113,4 @@ def forget(request, pk):
     with transaction.atomic():
         entry.delete()
         note(request, f'Removed from the notebook of {entry.project.title}: {entry.text[:120]}')
-    return redirect(reverse('runners:project', args=[entry.project_id]) + '#notebook')
+    return redirect('runners:decisions' if request.POST.get('next') == 'decisions' else project_page(entry.project_id, 'knowledge'))

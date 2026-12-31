@@ -7,6 +7,7 @@ from allauth.mfa.models import Authenticator
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.shortcuts import redirect
+from django.urls import reverse
 
 SECONDS = 600
 KEY = 'settings_unlocked_until'
@@ -35,6 +36,7 @@ def needs_code(view):
     def wrapped(request, *args, **kwargs):
         if not unlocked(request):
             messages.error(request, 'Type the code from your phone first to make that change.')
-            return redirect('runners:settings')
+            tab = next((name for name in ('projects', 'accounts') if f'/{name}/' in request.path), 'servers')
+            return redirect(reverse('runners:settings') + f'?tab={tab}')
         return view(request, *args, **kwargs)
     return wrapped

@@ -1,0 +1,1 @@
+{% load office %}<div class="{{ width|default:'rn-grow' }}"><span>{{ field.label_tag }}{% if term %}{% why term %}{% endif %}</span>{{ field }}{% for error in field.errors %}<p class="dc-error">{{ error }}</p>{% endfor %}</div>

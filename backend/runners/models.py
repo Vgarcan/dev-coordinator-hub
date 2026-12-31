@@ -121,6 +121,7 @@ class Account(models.Model):
     usage_at = models.DateTimeField(null=True, blank=True)
     max_session = models.PositiveSmallIntegerField(null=True, blank=True, validators=PERCENT)
     max_week = models.PositiveSmallIntegerField(null=True, blank=True, validators=PERCENT)
+    price = models.PositiveIntegerField(null=True, blank=True)  # What the owner pays each month, in US dollars. Only to compare.
     sign_in = models.CharField(max_length=10, choices=SignIn.choices, blank=True)
     sign_in_at = models.DateTimeField(null=True, blank=True)
 

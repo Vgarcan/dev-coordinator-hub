@@ -1,24 +1,34 @@
 {% extends 'base.html' %}
 {% load office %}
 {% block title %}{% if agent %}{{ agent.name }}{% else %}New agent{% endif %} · {{ site_name }}{% endblock %}
-{% block crumb %} / <a href="{% url 'runners:agents' %}">Agents</a>{% endblock %}
+{% block crumb %} / <a href="{% url 'runners:agents' %}">Agents</a>{% if agent.project %} / <a href="{% url 'runners:project' agent.project_id %}?tab=team">{{ agent.project.title }}</a>{% endif %}{% endblock %}
 {% block content %}
 <header class="dc-page-head"><div><h1>{% if agent %}{{ agent.name }}{% else %}New agent{% endif %}</h1><p>For now agents only read: they answer requests and propose summaries.</p></div></header>
-<div class="dc-stack">
-<section class="dc-panel"><form class="dc-panel-inner rn-form" method="post">{% csrf_token %}
-  {% for field in form %}<div class="{% if field.name == 'instructions' %}rn-full{% else %}rn-grow{% endif %}"><span>{{ field.label_tag }}{% if field.name == 'account' %}{% why 'account' %}{% elif field.name == 'model' %}{% why 'model' %}{% elif field.name == 'role' %}{% why 'role' %}{% elif field.name == 'post' or field.name == 'purpose' %}{% why 'department' %}{% elif field.name == 'effort' %}{% why 'effort' %}{% elif field.name == 'instructions' %}{% why 'instructions' %}{% endif %}</span>{{ field }}
-    {% for error in field.errors %}<p class="dc-error">{{ error }}</p>{% endfor %}</div>{% endfor %}
-  <datalist id="models">{% for provider, names in models.items %}{% for name in names %}<option value="{{ name }}">{{ provider }}</option>{% endfor %}{% endfor %}</datalist>
-  <p class="rn-help rn-full">Leave the model empty to use the account's. Names depend on the provider.</p>
-  <button class="dc-button dc-button-primary">{% if agent %}Save{% else %}Create agent{% endif %}</button>
-</form></section>
-{% if agent %}<section class="dc-panel" id="photo"><header class="dc-panel-head"><h2>Photo</h2></header>
+<div class="{% if agent %}rn-profiled{% else %}rn-narrow{% endif %}">
+{% if agent %}<section class="dc-panel rn-profile" aria-label="Profile">
+  {% face agent.name agent.project_id 'rn-face rn-face-big' %}
+  <div><strong>{{ agent.get_post_display|default:"Agent you call yourself" }}</strong><small>{% if agent.project %}{{ agent.project.title }}{% else %}Every project{% endif %}</small>
+    <span class="dc-tag dc-state-{% if agent.week.running %}review{% elif agent.account.ready %}ready{% else %}blocked{% endif %}">{% if agent.week.running %}Working{% elif agent.account.ready %}Ready{% else %}Account not connected{% endif %}</span></div>
+  <dl><div><dt>Account</dt><dd>{{ agent.account.name }} · {{ agent.account.get_provider_display }}</dd></div>
+    <div><dt>Model</dt><dd>{{ agent.effective_model|default:"The provider's" }}</dd></div>
+    <div><dt>Last 7 days</dt><dd>{% if agent.week.requests %}{{ agent.week.requests }} request{{ agent.week.requests|pluralize }}{% if agent.week|spent %} · {{ agent.week|spent }}{% endif %}{% else %}Nothing yet{% endif %}</dd></div></dl></section>{% endif %}
+<form class="dc-stack rn-main" method="post">{% csrf_token %}{{ form.non_field_errors }}
+  <section class="dc-panel"><header class="dc-panel-head"><h2>Who it is</h2></header><div class="dc-panel-inner rn-form">
+    {% include 'runners/_field.html' with field=form.name width='rn-half' %}{% include 'runners/_field.html' with field=form.project width='rn-half' %}
+    {% include 'runners/_field.html' with field=form.post term='department' width='rn-half' %}{% include 'runners/_field.html' with field=form.role term='role' width='rn-half' %}
+    {% include 'runners/_field.html' with field=form.purpose term='department' width='rn-full' %}</div></section>
+  <section class="dc-panel"><header class="dc-panel-head"><h2>How it thinks</h2></header><div class="dc-panel-inner rn-form">
+    {% include 'runners/_field.html' with field=form.account term='account' %}{% include 'runners/_field.html' with field=form.model term='model' %}{% include 'runners/_field.html' with field=form.effort term='effort' %}
+    <datalist id="models">{% for provider, names in models.items %}{% for name in names %}<option value="{{ name }}">{{ provider }}</option>{% endfor %}{% endfor %}</datalist>
+    <p class="rn-help rn-full">Leave the model empty to use the account's. Names depend on the provider.</p>
+    {% include 'runners/_field.html' with field=form.instructions term='instructions' width='rn-full' %}</div></section>
+  <div><button class="dc-button dc-button-primary">{% if agent %}Save{% else %}Create agent{% endif %}</button></div></form>
+{% if agent %}<div class="dc-stack rn-manage"><section class="dc-panel" id="photo"><header class="dc-panel-head"><h2>Photo</h2></header>
   <form class="dc-panel-inner rn-form" method="post" enctype="multipart/form-data" action="{% url 'runners:agent-photo' agent.pk %}">{% csrf_token %}
-    {% face agent.name agent.project_id 'rn-face rn-face-big' %}
-    <div class="rn-grow"><label for="photo-file">Picture</label><input id="photo-file" name="photo" type="file" accept="image/jpeg,image/png,image/webp"></div>
-    <button class="dc-button dc-button-primary">Save photo</button>{% if has_photo %}<button class="dc-button" name="remove" value="1">Remove photo</button>{% endif %}
+    <div class="rn-full"><label for="photo-file">Picture</label><input id="photo-file" name="photo" type="file" accept="image/jpeg,image/png,image/webp"></div>
+    <button class="dc-button">Save photo</button>{% if has_photo %}<button class="dc-button" name="remove" value="1">Remove photo</button>{% endif %}
     <p class="rn-help rn-full">You will see it wherever {{ agent.name }} works or writes to you. Only a small square is kept, without the place or date of the original.</p></form></section>
 <section class="dc-panel"><div class="rn-row"><span class="rn-copy"><strong>Delete this agent</strong><small>Its earlier work is kept.</small></span>
-  <form method="post" action="{% url 'runners:agent-delete' agent.pk %}">{% csrf_token %}<button class="dc-button" data-title="Delete {{ agent.name }}?" data-confirm="Its name, instructions and model are lost. This cannot be undone. Its work is kept.">Delete</button></form></div></section>{% endif %}
+  <form method="post" action="{% url 'runners:agent-delete' agent.pk %}">{% csrf_token %}<button class="dc-button" data-title="Delete {{ agent.name }}?" data-confirm="Its name, instructions and model are lost. This cannot be undone. Its work is kept.">Delete</button></form></div></section></div>{% endif %}
 </div>
 {% endblock %}

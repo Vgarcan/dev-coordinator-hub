@@ -12,10 +12,10 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from . import desk, git_history, goals, notebook, relays
+from . import desk, git_history, goals, lists, notebook, relays, tabs
 from .glossary import IDEAS
 from .models import HISTORY_SINCE, Account, Agent, History, Job, Project, Relay, Runner
-from .office import active_projects, requests, waiting_relays, week_total, with_usage
+from .office import active_projects, next_review, requests, waiting_relays, week_total, with_usage
 from .roles import RECIPES, ROLES
 
 
@@ -68,20 +68,25 @@ def project(request, pk):
     again = None if managed else again
     order = ([next((agent.pk for agent in agents if agent.name == plan['agent']), None) for plan in again.steps] if again else
              [next(agent.pk for agent in agents if agent.role == role) for role in recipes[0][1]] if recipes else [])
+    # An agent the owner calls directly lives with the team, unless there is nobody else to write to.
+    direct = bool(previous and not managed)
+    departments = with_usage([manager, *desk.heads(item)], item.jobs) if manager else []
+    tab = 'team' if manager and direct else tabs.chosen(request, dict(list(tabs.PROJECT.items())[:-1]))
     return render(request, 'runners/project.html', {
+        'tab': tab, 'tabs': tabs.of_project(item, tab),
         'project': item, 'jobs': jobs, 'team': team, 'week': week_total(item.jobs), 'ideas': IDEAS,
         'agents': agents, 'recipes': recipes, 'again': again, 'usual': relays.usual(item), 'budgets': relays.BUDGETS,
         'budget': again.max_tokens if again else relays.BUDGETS[1],
         'steps': list(zip_longest(range(1, relays.MAX_STEPS + 1), order)),
-        'manager': manager, 'departments': with_usage([manager, *desk.heads(item)], item.jobs) if manager else [],
+        'manager': manager, 'departments': departments, 'people': departments or team[:6],
         'waiting': [relay for relay in waiting_relays(item)[:5] if not open_job or relay.pk != open_job.relay_id],
-        'decisions': notebook.decisions(item)[:30], 'files_known': item.file_notes.count(),
+        'page': lists.page(request, notebook.decisions(item)), 'files_known': item.file_notes.count(),
         'templates': [(key, role) for key, role in ROLES.items() if key not in taken], 'starting': not taken and not item.runner.manages,
         'accounts': Account.objects.filter(runner=item.runner_id).order_by('-ready', 'name'),
         'goals': list(goals.of(item).filter(state__in=['active', 'planned'])[:6]), 'open_job': open_job, 'picture': History.objects.filter(project=item).first(),
         'study': bool(manager and manager.account.ready and item.usable and not item.card and not jobs),
         'prompt': previous.prompt if previous and managed else '', 'direct_prompt': previous.prompt if previous and not managed else '',
-        'direct': bool(previous and not managed),
+        'direct': direct,
         'chosen_agent': previous.agent if previous else jobs[0].agent if jobs else '',
     })
 
@@ -92,6 +97,7 @@ def history(request, pk):
     item = get_object_or_404(Project.objects.select_related('runner', 'history'), pk=pk)
     picture = getattr(item, 'history', None)
     return render(request, 'runners/history.html', {
+        'tabs': tabs.of_project(item, 'history'),
         'project': item, 'picture': picture, 'data': picture and picture.data, 'needed': HISTORY_SINCE,
         **({'branches': git_history.branches(picture.data), 'timeline': git_history.timeline(picture.data)} if picture else {})})
 
@@ -151,8 +157,8 @@ def request_relay(request, item, prompt):
 
 def fix_url(job):
     """Where a failure is solved, when it is on this site."""
-    page, _, anchor = (job.fix[2] if job.fix else '').partition('#')
-    return reverse('runners:' + page) + (anchor and '#' + anchor) if page else ''
+    page, _, tab = (job.fix[2] if job.fix else '').partition('?')
+    return reverse('runners:' + page) + (tab and '?' + tab) if page else ''
 
 
 @staff_member_required
@@ -165,6 +171,7 @@ def relay(request, key):
     return render(request, 'runners/relay.html', {
         'relay': item, 'project': item.project, 'steps': steps, 'job': item.last, 'used': used, 'silent': silent,
         'comments': item.entries.exclude(kind='decision').exclude(kind='question', answer='').order_by('created'),
+        'review': next_review(item.last) if item.state != 'done' else None,
         'fix_url': fix_url(item.last), 'events': item.last.events.all() if item.last.is_open else [],
     })
 
@@ -195,7 +202,7 @@ def job(request, key):
     item = get_object_or_404(Job.objects.select_related('project__runner'), pk=key)
     return render(request, 'runners/job.html', {
         'job': item, 'project': item.project, 'events': item.events.all(),
-        'fix_url': fix_url(item),
+        'fix_url': fix_url(item), 'review': next_review(item) if item.kind == Job.Kind.CARD else None,
     })
 
 

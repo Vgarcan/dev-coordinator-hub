@@ -3,19 +3,23 @@ from django.contrib.admin.views.decorators import staff_member_required
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.http import require_POST
 
-from . import prices, spending
+from . import prices, spending, tabs
 from .models import Job
 from .office import scoped, selected
 from .views import back
 
 
+TABS = {'overview': 'Where it went', 'models': 'Compare', 'subscriptions': 'Subscriptions'}
+
+
 @staff_member_required
 def index(request):
-    project, period = selected(request), request.GET.get('period', '')
+    project, period, tab = selected(request), request.GET.get('period', ''), tabs.chosen(request, TABS)
     period = period if period in spending.PERIODS else '30'
+    found = {'subscriptions': spending.subscriptions(period)} if tab == 'subscriptions' else {'report': spending.report(scoped(project), period)}
     return render(request, 'runners/spending.html', {
-        'report': spending.report(scoped(project), period), 'plans': spending.plans(), 'period': period,
-        'periods': spending.PERIODS.items(), 'as_of': prices.AS_OF, 'plan_days': spending.PLAN_DAYS})
+        **found, 'tab': tab, 'period': period, 'periods': spending.PERIODS.items(), 'as_of': prices.AS_OF, 'plan_days': spending.PLAN_DAYS,
+        'tabs': tabs.row(request.path, TABS, tab, period=request.GET.get('period') and period, project=project and project.pk)})
 
 
 @staff_member_required

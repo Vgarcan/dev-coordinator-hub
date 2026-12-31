@@ -3,6 +3,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.db.models import Count, Exists, F, OuterRef, Q, Sum
+from django.db.models.functions import Coalesce
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.functional import SimpleLazyObject
@@ -84,6 +85,24 @@ def waiting_relays(project=None):
     return found.filter(project=project) if project else found
 
 
+def decisions_pending(project=None):
+    """What waits for the owner's word, and how many of each fit in the cockpit."""
+    return ((scoped(project).filter(SUMMARIES), 5), (waiting_relays(project), 5), (goals.questions(project).filter(relay=None), 3))
+
+
+def beyond(project=None):
+    """How many of those the cockpit leaves out."""
+    return sum(max(0, found.count() - shown) for found, shown in decisions_pending(project))
+
+
+def next_review(job):
+    """The one to look at after this one. It goes back in time and then starts again, so that skipping one never blocks the rest."""
+    found = requests(None).filter(REVIEW).exclude(pk=job.pk)
+    if job.relay_id:
+        found = found.exclude(relay=job.relay_id)
+    return {'left': found.count(), 'job': found.filter(created__lt=job.created).first() or found.first()}
+
+
 def attention(project=None):
     """Things only the owner can solve, most important first."""
     found = []
@@ -94,18 +113,19 @@ def attention(project=None):
     settings_page = reverse('runners:settings')
     for runner in Runner.objects.exclude(token_sha256=None):
         if runner.last_seen and not runner.online:
-            add('failed', f'{runner.name} is not responding', 'It may be off or without internet. Requests will wait.', 'See server', settings_page + '#servers')
+            add('failed', f'{runner.name} is not responding', 'It may be off or without internet. Requests will wait.', 'See server', settings_page + '?tab=servers')
         elif runner.outdated:
-            add('blocked', f'{runner.name} needs an update', 'Until then it cannot receive requests.', 'How to do it', settings_page + '#servers')
+            add('blocked', f'{runner.name} needs an update', 'Until then it cannot receive requests.', 'How to do it', settings_page + '?tab=servers')
         elif runner.paused:
-            add('blocked', f'{runner.name} is paused', 'It will start nothing new until you remove the pause.', 'See server', settings_page + '#servers')
+            add('blocked', f'{runner.name} is paused', 'It will start nothing new until you remove the pause.', 'See server', settings_page + '?tab=servers')
         elif runner.online:
             # Accounts have their own notice below.
             for check in [item for item in runner.problems if not item['name'].startswith('Account ')][:1]:
-                add('blocked', f'Check {runner.name}', check['name'], 'See server', settings_page + '#servers')
-    for job in scoped(project).filter(SUMMARIES)[:5]:
+                add('blocked', f'Check {runner.name}', check['name'], 'See server', settings_page + '?tab=servers')
+    summaries, relays, questions = (found[:shown] for found, shown in decisions_pending(project))
+    for job in summaries:
         add('review', f'Summary of {job.project.title} ready', 'Read it and decide whether to save it.', 'Review', reverse('runners:job', args=[job.pk]))
-    for relay in waiting_relays(project)[:5]:
+    for relay in relays:
         question = relay.question
         title, text, action = (
             (f'{question.author} asks you about {relay.project.title}', question.text, 'Answer') if question else
@@ -113,19 +133,19 @@ def attention(project=None):
             if relay.plan else (f'Agents on {relay.project.title} are waiting for you', relay.get_hold_display(), 'Read and decide'))
         add('waiting_approval', title, text, action, reverse('runners:relay', args=[relay.pk]) + '#decide',
             question.author if question else relay.last.agent, relay.project_id)
-    for question in goals.questions(project).filter(relay=None)[:3]:
-        add('waiting_approval', f'{question.project.title} needs a decision from you', question.text, 'Answer', reverse('runners:questions') + f'#question-{question.pk}')
+    for question in questions:
+        add('waiting_approval', f'{question.project.title} needs a decision from you', question.text, 'Answer', reverse('runners:questions') + f'?question={question.pk}#question-{question.pk}')
     for account in Account.objects.filter(ready=False, runner__token_sha256__isnull=False).prefetch_related('agents'):
         names = [agent.name for agent in account.agents.all()]
         if names and not account.signing_in:
             add('auth_required', f'Connect the {account.name} account', f'Used by {" and ".join(names[:2])}.',
-                'Connect', settings_page + '#accounts')
+                'Connect', settings_page + '?tab=accounts')
     for account in Account.objects.filter(Q(max_session__isnull=False) | Q(max_week__isnull=False), ready=True,
                                           runner__token_sha256__isnull=False):
         if account.waiting:
-            add('blocked', f'Requests for {account.name} are waiting', account.waiting, 'See limits', settings_page + '#accounts')
+            add('blocked', f'Requests for {account.name} are waiting', account.waiting, 'See limits', settings_page + '?tab=accounts')
     if copies.late(copied := copies.latest()):
-        add('blocked', 'The daily copy has stopped', f'The last copy of Office is from {copied:%-d %b}.', 'See copies', settings_page + '#copies')
+        add('blocked', 'The daily copy has stopped', f'The last copy of Office is from {copied:%-d %b}.', 'See copies', settings_page + '?tab=copies')
     latest = {}
     for job in scoped(project).filter(created__gte=timezone.now() - timedelta(days=2)).order_by('created'):
         latest[job.project_id] = job
@@ -135,16 +155,22 @@ def attention(project=None):
     return found
 
 
-def activity(project=None, limit=60):
-    """Jobs and settings in one list, newest first. Settings belong to no project."""
-    found = []
-    for job in scoped(project)[:limit]:
-        found.append({'time': job.finished or job.started or job.created, 'title': f'{job.agent or job.account}: {job.said}',
-                      'detail': job.title, 'where': job.project.title, 'url': job.url})
-    if not project:
+class Activity:
+    """Jobs and settings in one list, newest first, read only as far as it is shown. Settings belong to no project."""
+
+    def __init__(self, project=None):
+        self.jobs = scoped(project).annotate(moment=Coalesce('finished', 'started', 'created')).order_by('-moment')
+        self.changes = Change.objects.none() if project else Change.objects.all()
+
+    def __len__(self):
+        return self.jobs.count() + self.changes.count()
+
+    def __getitem__(self, cut):
+        found = [{'time': job.moment, 'title': f'{job.agent or job.account}: {job.said}', 'detail': job.title,
+                  'where': job.project.title, 'url': job.url} for job in self.jobs[:cut.stop]]
         found += [{'time': change.created, 'title': 'Settings changed', 'detail': change.text, 'where': change.user, 'url': ''}
-                  for change in Change.objects.all()[:limit]]
-    return sorted(found, key=lambda event: event['time'], reverse=True)[:limit]
+                  for change in self.changes[:cut.stop]]
+        return sorted(found, key=lambda event: event['time'], reverse=True)[cut]
 
 
 def tiles(project=None):
@@ -154,13 +180,13 @@ def tiles(project=None):
     active, waiting, spent = active_projects().count(), goals.questions(project).count(), spending.week(scoped(project))
     active_goals = Goal.objects.filter(state=Goal.State.ACTIVE, **({'project': project} if project else {'project__enabled': True})).count()
     return {
-        'opened': opened,
-        'tasks': f'{opened} in progress' if opened else f'{jobs.count()} in total',
-        'board': f'{review} to review' if review else 'Everything by status',
+        'opened': opened, 'review': review, 'waiting': waiting,
+        'tasks': f'{opened} in progress' if opened else f'{jobs.count():,} in total',
+        'board': f'{review:,} to review' if review else 'Everything by status',
         'projects': f'{active} enabled',
-        'conversations': f'{jobs.filter(Q(kind=Job.Kind.ASK) | Q(result__action='answer'), state=Job.State.DONE).count()} to read',
+        'conversations': f'{jobs.filter(Q(kind=Job.Kind.ASK) | Q(result__action='answer'), state=Job.State.DONE).count():,} to read',
         'agents': f'{agents} in your team',
-        'questions': f'{waiting} for you' if waiting else 'Nothing to answer',
+        'questions': f'{waiting:,} for you' if waiting else 'Nothing to answer',
         'goals': f'{active_goals} in progress' if active_goals else 'What you want to reach',
         'decisions': 'What was agreed', 'timeline': 'Branches and changes',
         'spending': f'{dollars(spent)} this week' if spent else 'Where the work goes',
@@ -171,11 +197,11 @@ def next_step():
     """The first thing missing before the first request, or nothing."""
     settings_page = reverse('runners:settings')
     if not Runner.objects.exclude(token_sha256=None).exists():
-        return 'Connect the server that holds your code.', 'Connect server', settings_page + '#servers'
+        return 'Connect the server that holds your code.', 'Connect server', settings_page + '?tab=servers'
     if not Account.objects.filter(ready=True).exists():
-        return 'Connect your Claude or ChatGPT account.', 'Connect account', settings_page + '#accounts'
+        return 'Connect your Claude or ChatGPT account.', 'Connect account', settings_page + '?tab=accounts'
     if not active_projects().exists():
-        return 'Enable the first project your agents may read.', 'Enable project', settings_page + '#projects'
+        return 'Enable the first project your agents may read.', 'Enable project', settings_page + '?tab=projects'
     if not Agent.objects.exists():
         return 'Create your first agent.', 'Create agent', reverse('runners:agent-new')
     return None

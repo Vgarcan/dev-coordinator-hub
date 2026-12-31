@@ -65,6 +65,7 @@ def ago(moment):
 
 register.filter('short', prices.short)
 register.filter('dollars', prices.dollars)
+register.filter('real', prices.real)
 
 
 @register.filter

@@ -2,10 +2,19 @@
 {% load office l10n %}
 {% block title %}Spending · {{ site_name }}{% endblock %}
 {% block content %}
-<header class="dc-page-head"><div><h1>Spending</h1><p>Where the work of your agents went, in Office dollars.{% why 'dollars' %}</p></div>{% include 'dashboard/_project_scope.html' %}</header>
-<nav class="rn-periods" aria-label="Period">{% for key, label in periods %}<a class="dc-button" href="?period={{ key }}{% if selected_project %}&amp;project={{ selected_project.pk }}{% endif %}" {% if key == period %}aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+<header class="dc-page-head"><div><h1>Spending</h1><p>Where the work of your agents went, in Office dollars.{% why 'dollars' %}</p></div>{% if tab != 'subscriptions' %}{% include 'dashboard/_project_scope.html' %}{% endif %}</header>
+{% include 'runners/_tabs.html' %}
+<nav class="rn-periods" aria-label="Period">{% for key, label in periods %}<a class="dc-button" href="{% querystring period=key %}" {% if key == period %}aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</nav>
 <div class="dc-stack">
-{% if not report.steps %}<section class="dc-panel"><p class="dc-empty-state">No agent has worked in this period{% if selected_project %} on {{ selected_project.title }}{% endif %}.</p></section>{% else %}
+{% if tab == 'subscriptions' %}{% include 'runners/_subscriptions.html' %}
+{% elif not report.steps %}<section class="dc-panel"><p class="dc-empty-state">No agent has worked in this period{% if selected_project %} on {{ selected_project.title }}{% endif %}.</p></section>
+{% elif tab == 'models' %}{% if report.total %}
+    <section class="dc-panel" id="models"><header class="dc-panel-head"><h2>By model</h2></header>{% include 'runners/_bars.html' with rows=report.by_model hues=True %}</section>
+  <section class="dc-panel" id="compare"><header class="dc-panel-head"><h2>Models side by side{% why 'compare' %}</h2></header>
+    <div class="rn-scroll"><table class="rn-table"><thead><tr><th>Mostly done with</th><th>Requests</th><th>Each one</th><th>Usual time</th><th>Useful</th><th>Each useful one</th></tr></thead>
+      <tbody>{% for row in report.models %}<tr><th><i class="rn-hue{{ row.family }}"></i>{{ row.name }}</th><td>{{ row.requests }}</td><td>{{ row.cost|dollars }}</td><td>{{ row.time }}</td><td>{% if row.marked %}{{ row.useful }} of {{ row.marked }}{% else %}–{% endif %}</td><td>{% if row.each is not None %}{{ row.each|dollars }}{% else %}–{% endif %}</td></tr>{% endfor %}</tbody></table></div></section>
+{% else %}<section class="dc-panel"><p class="dc-empty-state">No step of this period has a known price.</p></section>{% endif %}
+{% else %}
   <dl class="rn-figures" id="figures">
     <div><dt>Spent</dt><dd>{{ report.total|dollars }}</dd></div>
     <div><dt>Requests</dt><dd>{{ report.requests }}</dd></div>
@@ -21,26 +30,24 @@
           <span class="rn-read"><strong>{{ column.total|dollars }}</strong> <em>{{ column.when }}</em>{% for part in column.parts %}<span><i class="rn-hue{{ part.family }}"></i>{{ part.cost|dollars }} {{ part.name }}</span>{% endfor %}</span></li>{% endfor %}</ol></div></div>
     <details class="rn-more"><summary>See it as a table</summary><div class="rn-scroll"><table class="rn-table"><thead><tr><th>{% if period == '90' %}Week{% else %}Day{% endif %}</th>{% for item in report.chart.legend %}<th>{{ item.name }}</th>{% endfor %}<th>Total</th></tr></thead>
       <tbody>{% for column in report.chart.columns reversed %}{% if column.total %}<tr><th>{{ column.when }}</th>{% for item in report.chart.legend %}<td>{% for part in column.parts %}{% if part.family == item.family %}{{ part.cost|dollars }}{% endif %}{% endfor %}</td>{% endfor %}<td>{{ column.total|dollars }}</td></tr>{% endif %}{% endfor %}</tbody></table></div></details></section>
-  <div class="rn-two">
+  <section class="dc-panel" id="providers"><header class="dc-panel-head"><h2>By provider</h2></header><div class="rn-providers">
+    {% for row in report.by_provider %}<div class="rn-bar"><span><span class="rn-copy"><strong>{{ row.name }}</strong><small>{{ row.share }}% of the total · {{ row.steps }} step{{ row.steps|pluralize }}</small></span><b>{{ row.cost|dollars }}</b></span>
+      <svg width="100%" height="10" aria-hidden="true"><rect class="rn-fill" x="-4" width="{{ row.share }}%" height="10" rx="4"/></svg>
+      <dl class="rn-now">{% if row.average is not None %}<div><dt>Each request</dt><dd>{{ row.average|dollars }}</dd></div>{% endif %}<div><dt>Each useful answer</dt><dd>{% if row.each is not None %}{{ row.each|dollars }}{% else %}–{% endif %}</dd></div>
+        <div><dt>Useful</dt><dd>{% if row.marked %}{{ row.useful }} of {{ row.marked }}{% else %}None marked{% endif %}</dd></div></dl>
+      <p class="rn-help">{% if row.accounts|length > 1 %}Accounts{% else %}Account{% endif %}: {% for account in row.accounts %}{{ account.name }} {{ account.cost|dollars }}{% if not forloop.last %} · {% endif %}{% endfor %}</p></div>{% endfor %}</div></section>
+  <div class="rn-even"><div class="dc-stack">
     {% if not selected_project %}<section class="dc-panel" id="projects"><header class="dc-panel-head"><h2>By project</h2></header>{% include 'runners/_bars.html' with rows=report.by_project %}</section>{% endif %}
-    <section class="dc-panel" id="agents"><header class="dc-panel-head"><h2>By agent</h2></header>{% include 'runners/_bars.html' with rows=report.by_agent faces=True where=True %}</section>
-    <section class="dc-panel" id="models"><header class="dc-panel-head"><h2>By model</h2></header>{% include 'runners/_bars.html' with rows=report.by_model hues=True %}</section>
     <section class="dc-panel" id="kinds"><header class="dc-panel-head"><h2>What it was spent on</h2></header>
       {% for kind in report.kinds %}<div class="rn-bar"><span><span class="rn-copy"><strong>{{ kind.name }}</strong><small>{{ kind.text|capfirst }}</small></span><b>{{ kind.percent }}%</b></span><svg width="100%" height="10" aria-hidden="true"><rect class="rn-fill" x="-4" width="{{ kind.percent }}%" height="10" rx="4"/></svg></div>{% endfor %}
       {% if report.lost %}<p class="dc-panel-inner rn-help">{{ report.lost|dollars }} went on steps that failed or were stopped.</p>{% endif %}</section>
-  </div>
-  <section class="dc-panel" id="compare"><header class="dc-panel-head"><h2>Models side by side{% why 'compare' %}</h2></header>
-    <div class="rn-scroll"><table class="rn-table"><thead><tr><th>Mostly done with</th><th>Requests</th><th>Each one</th><th>Usual time</th><th>Useful</th><th>Each useful one</th></tr></thead>
-      <tbody>{% for row in report.models %}<tr><th><i class="rn-hue{{ row.family }}"></i>{{ row.name }}</th><td>{{ row.requests }}</td><td>{{ row.cost|dollars }}</td><td>{{ row.time }}</td><td>{% if row.marked %}{{ row.useful }} of {{ row.marked }}{% else %}–{% endif %}</td><td>{% if row.each is not None %}{{ row.each|dollars }}{% else %}–{% endif %}</td></tr>{% endfor %}</tbody></table></div></section>
+    </div><div class="dc-stack">
+    <section class="dc-panel" id="agents"><header class="dc-panel-head"><h2>By agent</h2></header>{% include 'runners/_bars.html' with rows=report.by_agent faces=True where=True %}</section>
+    </div></div>
   {% if report.costliest %}<section class="dc-panel" id="costliest"><header class="dc-panel-head"><h2>Most expensive requests</h2></header>
     {% for item in report.costliest %}<a class="dc-event dc-act" href="{{ item.last.url }}"><span class="dc-record-copy"><strong>{{ item.last.title|truncatechars:110 }}</strong><small>{{ item.last.project.title }} · {{ item.last.finished|ago }}</small></span><b>{{ item.cost|dollars }}</b></a>{% endfor %}</section>{% endif %}
-{% endif %}{% endif %}
-  <section class="dc-panel" id="plans"><header class="dc-panel-head"><h2>What your plans are worth{% why 'worth' %}</h2></header>
-    {% for row in plans %}<div class="rn-block"><span class="rn-copy"><strong>{{ row.account }} · {{ row.label }}</strong><small>{% if row.known %}From {{ row.steps }} step{{ row.steps|pluralize }} · could be {{ row.margin }}% more or less{% else %}Still measuring: {{ row.points }} of {{ row.enough }} points seen, in {{ row.steps }} step{{ row.steps|pluralize }}{% endif %}</small></span>
-      {% if row.known %}<p>1% buys about <strong>{{ row.point|dollars }}</strong> of work, so all of it is worth about <strong>{{ row.whole|dollars }}</strong>.</p>
-        {% if row.models %}<ul class="rn-legend">{% for model in row.models %}<li>{{ model.name }}: 1% buys about {{ model.point|dollars }} (±{{ model.margin }}%)</li>{% endfor %}</ul>{% endif %}{% endif %}</div>
-    {% empty %}<p class="dc-empty-state">Nothing measured yet. From now on, each step notes how much of the plan was used before and after it.</p>{% endfor %}
-    {% if plans %}<p class="dc-panel-inner rn-help">Every project, last {{ plan_days }} days.</p>{% endif %}</section>
+{% endif %}
+{% endif %}
   <p class="rn-help">Public prices of {{ as_of|date:"j M Y" }}: <a href="https://platform.claude.com/docs/en/about-claude/pricing" target="_blank" rel="noopener noreferrer">Claude</a> and <a href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noopener noreferrer">OpenAI</a>. Each step keeps the price of its day.</p>
 </div>
 {% endblock %}

@@ -3,7 +3,7 @@
 {% block title %}Goals · {{ site_name }}{% endblock %}
 {% block content %}
 <header class="dc-page-head"><div><h1>Goals</h1><p>What you want from each project and how far it is.</p></div>{% include 'dashboard/_project_scope.html' %}</header>
-<div class="dc-stack" id="board" data-live {% if open_job %}data-open{% endif %}>
+<div class="rn-two" id="board" data-live {% if open_job %}data-open{% endif %}>
 {% for row in rows %}<section class="dc-panel"><header class="dc-panel-head"><h2>{{ row.project.title }}{% if forloop.first %}{% why 'goal' %}{% endif %}</h2><a href="{% url 'runners:project' row.project.pk %}">Open project →</a></header>
   <div class="dc-panel-inner rn-doing">{% if row.job %}<p><strong>{{ row.job.agent }}</strong> {% if row.job.state == 'running' %}is working on{% else %}is about to start{% endif %} <a href="{{ row.job.url }}">{{ row.job.title|truncatechars:90 }}</a>{% if row.job.relay.goal %} <span class="dc-tag">{{ row.job.relay.goal.title|truncatechars:40 }}</span>{% endif %}</p>{% if row.last %}<p class="rn-help">{{ row.last.text }}</p>{% endif %}{% else %}<p>Nobody is working right now.</p>{% endif %}
     {% if row.waiting %}<p><a href="{% url 'runners:questions' %}?project={{ row.project.pk }}">{{ row.waiting }} question{{ row.waiting|pluralize }} waiting for you</a></p>{% endif %}</div>
@@ -15,6 +15,6 @@
       <div class="rn-full"><label for="why-{{ row.project.pk }}">Why (optional)</label><textarea id="why-{{ row.project.pk }}" name="why" rows="2" maxlength="2000" data-draft="goal-why-{{ row.project.pk }}"></textarea></div>
       <div class="rn-full"><label for="criteria-{{ row.project.pk }}">It is done when… (one per line)</label><textarea id="criteria-{{ row.project.pk }}" name="criteria" rows="4" maxlength="6000" data-draft="goal-criteria-{{ row.project.pk }}"></textarea></div>
       <button class="dc-button dc-button-primary">Add goal</button></form></details></section>
-{% empty %}<div class="dc-panel"><p class="dc-empty-state">Enable a project in <a href="{% url 'runners:settings' %}#projects">Settings</a> first.</p></div>{% endfor %}
+{% empty %}<div class="dc-panel"><p class="dc-empty-state">Enable a project in <a href="{% url 'runners:settings' %}?tab=projects">Settings</a> first.</p></div>{% endfor %}
 </div>
 {% endblock %}

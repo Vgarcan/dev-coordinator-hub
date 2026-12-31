@@ -4,6 +4,19 @@ Every version that has been in use, newest first. Office and its runner share on
 be the [MVP](docs/ROADMAP.md), the second number grows with new features and the third with corrections.
 Each version has a Git tag, such as `v0.9.0`, so it can be looked at or put back.
 
+## 0.11.0 · not in use yet
+
+- A new arrangement with the same colours. Settings, projects, Spending and Questions are split into tabs, each with
+  its own address. A computer shows menus, people and details beside the work; a phone shows one thing at a time.
+- Threads works like a mailbox: the list on one side and the open one on the other. A phone shows one or the other.
+- Every long list goes by pages, with its total in sight and nothing cut in silence. Threads, Questions and Decisions
+  can be searched, and what needs review leads to the next one.
+- Spending by provider, with what each request and each useful answer cost.
+- Subscriptions, inside Spending: the tokens taken out of each one, what they are worth at public prices next to what
+  you pay, and whether the plan gives more or less than before.
+
+Database changes: `0016`, the monthly price of each account.
+
 ## 0.10.1 · 2026-12-31
 
 - The dates under the Spending chart are whole and apart from each other. The last one was cut, most of all on a phone.

@@ -11,10 +11,11 @@ from django.utils import timezone
 from django.utils.formats import date_format
 
 from . import prices
-from .models import WINDOWS, Job
+from .models import WINDOWS, Account, Job
 
 PERIODS = {'7': '7 days', '30': '30 days', '90': '3 months'}
 PLAN_DAYS = 60
+WEEKS = 12  # How far back the value of a plan is followed.
 ENOUGH = 10  # Points of a counter. Providers round them, so with fewer the result says little.
 
 
@@ -97,6 +98,18 @@ def worth(requests):
     return {'marked': len(marked), 'useful': useful, 'each': round(sum(item['cost'] for item in marked) / useful) if useful else None}
 
 
+def providers(rows, requests):
+    """Claude against ChatGPT: what each took, with which accounts, and what its answers cost."""
+    found = spread(rows, lambda job: prices.provider(job.ran_on))
+    total = sum(row['cost'] for row in found)
+    for row in found:
+        own = [item for item in requests if prices.provider(item['model']) == row['name']]
+        row.update(worth(own), share=round(100 * row['cost'] / total), requests=len(own),
+                   average=round(sum(item['cost'] for item in own) / len(own)) if own else None,
+                   accounts=spread([job for job in rows if prices.provider(job.ran_on) == row['name']], lambda job: job.account))
+    return found
+
+
 def models(requests):
     """Models side by side, from what they were given. The work differs, so this shows and does not judge."""
     found = {}
@@ -111,31 +124,71 @@ def took(seconds):
     return f'{round(seconds)} s' if seconds < 100 else f'{round(seconds / 60)} min'
 
 
-def plans():
-    """What one point of each plan buys, by model: how far its counters moved against what the work cost at public prices.
+def measure(moves):
+    """What one point of a counter buys: how far it moved against what the work cost at public prices.
 
     Providers publish prices and not how much each model takes from a plan, so this is our own figure. Each reading is
     rounded, but adding many up the rounding evens out: the error falls with the square root of the points seen.
     """
-    found = {}
-    rows = Job.objects.filter(plan__isnull=False, cost__gt=0, finished__gte=timezone.now() - timedelta(days=PLAN_DAYS))
-    for account, model, plan, cost in rows.order_by().values_list('account', 'used_model', 'plan', 'cost'):
+    points, cost = sum(move['points'] for move in moves), sum(move['cost'] for move in moves)
+    row = {'points': points, 'cost': cost, 'steps': len(moves), 'known': points >= ENOUGH, 'enough': ENOUGH}
+    if row['known']:
+        row |= {'point': round(cost / points), 'whole': round(100 * cost / points), 'margin': round(100 / sqrt(points))}
+    return row
+
+
+def change(moves, today):
+    """The last four weeks against the four before. Only a difference larger than both margins says anything."""
+    now, before = (measure([move for move in moves if start <= (today - move['day']).days < start + 28]) for start in (0, 28))
+    if not (now['known'] and before['known']):
+        return None
+    percent = round(100 * now['point'] / before['point']) - 100
+    return {'percent': abs(percent), 'more': percent > 0, 'clear': abs(percent) > sqrt(now['margin'] ** 2 + before['margin'] ** 2)}
+
+
+def trend(moves, today, height=150):
+    """What one point bought each week, to see whether the plan gives more or less for the same price."""
+    monday = today - timedelta(days=today.weekday())
+    starts = [monday - timedelta(weeks=number) for number in reversed(range(WEEKS))]
+    weeks = [measure([move for move in moves if start <= move['day'] < start + timedelta(weeks=1)]) for start in starts]
+    if sum(week['known'] for week in weeks) < 2:
+        return None
+    top = round_up(max(week.get('point', 0) for week in weeks))
+    return {'ticks': [top, top // 2, 0], 'height': height, 'columns': [
+        {'label': date_format(start, 'j M'), 'show': (WEEKS - 1 - number) % 4 == 0, 'when': date_format(start, 'j M'), **week,
+         'tall': max(2, round(height * week['point'] / top)) if week['known'] else 0,
+         'y': height - max(2, round(height * week['point'] / top)) if week['known'] else height} for number, (start, week) in enumerate(zip(starts, weeks))]}
+
+
+def subscriptions(period):
+    """What was taken out of each subscription, what it could give and whether that is changing."""
+    today, days = timezone.localdate(), int(period)
+    moves, taken = {}, {}
+    ran_plans = Job.objects.filter(plan__isnull=False, cost__gt=0, finished__gte=timezone.now() - timedelta(weeks=WEEKS))
+    for runner, name, model, plan, cost, finished in ran_plans.order_by().values_list('project__runner', 'account', 'used_model', 'plan', 'cost', 'finished'):
         for kind, (before, after) in plan.items():
-            for name in ('', prices.label(model)):
-                row = found.setdefault((account, kind), {}).setdefault(name, {'name': name, 'points': 0, 'cost': 0, 'steps': 0})
-                row['points'] += after - before
-                row['cost'] += cost
-                row['steps'] += 1
-    result = []
-    for (account, kind), measured in sorted(found.items(), key=lambda item: (item[0][0], list(WINDOWS).index(item[0][1]))):
-        for row in measured.values():
-            row['known'] = row['points'] >= ENOUGH
-            if row['known']:
-                row |= {'point': round(row['cost'] / row['points']), 'whole': round(100 * row['cost'] / row['points']), 'margin': round(100 / sqrt(row['points']))}
-        total = measured.pop('')
-        known = sorted((row for row in measured.values() if row['known']), key=lambda row: -row['point'])
-        result.append({'account': account, 'label': WINDOWS[kind], **total, 'models': known if len(measured) > 1 else [], 'enough': ENOUGH})
-    return result
+            moves.setdefault((runner, name, kind), []).append(
+                {'points': after - before, 'cost': cost, 'model': prices.label(model), 'day': timezone.localdate(finished)})
+    ended = Job.objects.filter(started__isnull=False, finished__gte=timezone.now() - timedelta(days=days)).order_by()
+    for row in ended.values('project__runner', 'account').annotate(
+            read=Sum('tokens_in', default=0), reused=Sum('tokens_cached', default=0), written=Sum('tokens_out', default=0), cost=Sum('cost', default=0)):
+        taken[row['project__runner'], row['account']] = {**row, 'tokens': row['read'] + row['reused'] + row['written']}
+    found = []
+    for account in Account.objects.select_related('runner').order_by('provider', 'name'):
+        key, windows = (account.runner_id, account.name), []
+        for kind, label in WINDOWS.items():
+            seen = moves.get((*key, kind), [])
+            recent = [move for move in seen if (today - move['day']).days < PLAN_DAYS]
+            by_model = {model: measure([move for move in recent if move['model'] == model]) for model in {move['model'] for move in recent}}
+            windows.append({'kind': kind, 'label': label, **measure(recent), 'change': change(seen, today), 'trend': trend(seen, today),
+                            'models': sorted(({'name': model, **row} for model, row in by_model.items() if row['known']), key=lambda row: -row['point']) if len(by_model) > 1 else []})
+        out = taken.get(key, {'read': 0, 'reused': 0, 'written': 0, 'cost': 0, 'tokens': 0})
+        week = windows[-1]
+        month = round(week['whole'] * 30 / 7) if week['known'] else None  # All of the plan, week after week.
+        found.append({**out, 'account': account, 'windows': windows, 'month': month,
+                      'each': month / 1_000_000 / account.price if month and account.price else None,
+                      'used': round(100 * out['cost'] / (month * days / 30)) if month else None})
+    return found
 
 
 def report(jobs, period):
@@ -155,6 +208,7 @@ def report(jobs, period):
     return {
         'total': total, 'steps': len(rows), 'requests': len(requests), 'average': round(total / len(priced)) if priced else None,
         'worth': worth(priced), 'chart': chart(rows, first, today, weekly) if total else None,
+        'by_provider': providers(rows, priced),
         'by_project': spread(rows, lambda job: job.project_id, lambda job: job.project.title),
         'by_agent': spread(rows, lambda job: (job.project_id, job.agent), lambda job: job.agent or 'No agent'),
         'by_model': spread(rows, lambda job: prices.label(job.ran_on)),

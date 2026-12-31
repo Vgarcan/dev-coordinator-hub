@@ -1,7 +1,7 @@
 """Check the private site and the public demo in a real browser, on loopback.
 
 Requires the Django environment, Playwright for Python and Google Chrome.
-CHROME_PATH selects another Chromium. DCH_ONLY=pages, widths, office, team, desk, alerts, spending or plain runs one part, so they can run side by side.
+CHROME_PATH selects another Chromium. DCH_ONLY=pages, widths, office, team, desk, alerts, spending, layout or plain runs one part, so they can run side by side.
 """
 from contextlib import contextmanager
 from functools import partial
@@ -279,7 +279,16 @@ def check(page, url):
 
 SCREENS = ('/', '/tasks/', '/tasks/?mode=board', '/conversations/', '/activity/', '/runners/goals/', '/runners/goals/1/', '/runners/questions/',
            '/runners/decisions/', '/runners/timeline/', '/runners/spending/', '/governance/',
-           '/runners/', '/runners/projects/3/', '/runners/agents/', '/runners/agents/1/', '/runners/projects/2/', '/runners/projects/2/history/', '/runners/projects/new/', '/runners/settings/', '/repositories/')
+           '/runners/', '/runners/projects/3/', '/runners/agents/', '/runners/agents/1/', '/runners/projects/2/', '/runners/projects/2/history/', '/runners/projects/new/', '/runners/settings/', '/repositories/',
+           '/runners/questions/?tab=answered', '/runners/projects/2/?tab=team', '/runners/projects/2/?tab=knowledge', '/runners/spending/?tab=models',
+           '/runners/spending/?tab=subscriptions', *(f'/runners/settings/?tab={part}' for part in ('projects', 'accounts', 'alerts', 'copies', 'changes')))
+
+
+def tab(page, name):
+    """Open one part of a long page."""
+    row = page.locator('#main-content .rn-tabs')
+    row.get_by_role('link', name=name).click()
+    expect(row.locator('[aria-current]')).to_contain_text(name)
 
 
 def visitor(browser, address, session, errors, **options):
@@ -377,6 +386,7 @@ def check_office(browser, address, session):
     expect(main.locator('h1')).to_have_text('Projects')
     main.get_by_text('tools', exact=True).click()
     expect(main.locator('h1')).to_have_text('tools')
+    tab(page, 'Knowledge')
     main.get_by_role('button', name='Explain: Project summary').click()
     help_box = page.get_by_role('dialog', name='Project summary')
     expect(help_box).to_contain_text('Can it be undone?')
@@ -384,6 +394,7 @@ def check_office(browser, address, session):
     expect(help_box).to_be_hidden()
 
     # What is typed survives an idea and leaving the page. Sending clears it.
+    tab(page, 'Overview')
     text = main.get_by_role('textbox', name='Request')
     text.fill('Look only at the payments folder.')
     main.get_by_role('button', name='Find bugs').click()
@@ -447,6 +458,7 @@ def check_team(browser, address, session):
     page.evaluate('window.sameDocument = true')
     team, chosen = main.locator('#team'), main.locator('#agent option:checked')
     expect(chosen).to_contain_text('Bruno')
+    tab(page, 'Team')
     team.get_by_text('Add from a template').click()
     for name in ('Explorer', 'Planner', 'Reviewer', 'Security'):
         team.locator('.rn-choices label').filter(has=page.get_by_text(name, exact=True)).locator('input').check()
@@ -457,6 +469,7 @@ def check_team(browser, address, session):
     expect(team.locator('.dc-act').filter(has_text='Security')).to_contain_text('opus · high effort')
 
     # A suggestion brings its own agent, but never changes one the person picked.
+    tab(page, 'Overview')
     main.get_by_role('button', name='Security', exact=True).click()
     expect(chosen).to_contain_text('Security')
     main.get_by_role('button', name='Explain it').click()
@@ -468,6 +481,7 @@ def check_team(browser, address, session):
     # Above the maximum the request is kept and says when it starts. Raising the maximum releases it.
     def maximum(value):
         page.locator('.dc-bottom-nav').get_by_text('Settings').click()
+        tab(page, 'Accounts')
         block = main.locator('#accounts .rn-block').filter(has=page.get_by_text('personal', exact=True))
         block.get_by_label('Max 5 h %').fill(value)
         block.get_by_role('button', name='Save').click()
@@ -487,6 +501,7 @@ def check_team(browser, address, session):
     expect(main.locator('#job')).to_contain_text('Starting in a few seconds')
     # Who uses each account, and giving its agents to another one.
     page.locator('.dc-bottom-nav').get_by_text('Settings').click()
+    tab(page, 'Accounts')
     block = main.locator('#accounts .rn-block').filter(has=page.get_by_text('chat', exact=True))
     expect(block.locator('.rn-used')).to_contain_text('Bruno')
     block.get_by_text('Move agents to another account').click()
@@ -580,7 +595,9 @@ def check_desk(browser, address, session):
     photo('comments')
     project = main.get_by_role('navigation').get_by_role('link', name='cooking-blog').or_(page.get_by_role('link', name='cooking-blog')).first
     project.click()
+    tab(page, 'Knowledge')
     expect(main.locator('#notebook')).to_contain_text('No, keep them on the device')
+    tab(page, 'Overview')
     expect(main.locator('#talk')).to_contain_text('See current work')
     photo('manager')
 
@@ -608,9 +625,10 @@ def check_desk(browser, address, session):
     photo('goal')
     page.locator('.dc-bottom-nav').get_by_text('Cockpit').click()
     page.locator('.dc-tile').filter(has=page.get_by_text('Questions', exact=True)).click()
-    main.get_by_role('button', name='Only in English').click()
-    expect(main.get_by_text('You: Only in English')).to_be_visible()
     photo('questions')
+    main.get_by_role('button', name='Only in English').click()
+    tab(page, 'Answered')
+    expect(main.get_by_text('You: Only in English')).to_be_visible()
     page.goto(address + '/runners/projects/2/')
     page.evaluate('window.sameDocument = true')
 
@@ -622,8 +640,8 @@ def check_desk(browser, address, session):
 
     # The branches of the project, with their lines, and the way back to it.
     page.go_back()
-    main.get_by_role('link', name='See branches').click()
-    expect(main.locator('h1')).to_have_text('History')
+    tab(page, 'History')
+    expect(main.locator('h1')).to_have_text('cooking-blog')
     expect(main.locator('.rn-commits li')).to_have_count(9)
     main.get_by_text('Included in another branch (1)').click()
     expect(main.locator('#inside')).to_contain_text('all of it is in weekly-email')
@@ -635,11 +653,13 @@ def check_desk(browser, address, session):
     main.locator('#set-up').get_by_label('Account').select_option(label='personal · Claude')
     main.get_by_role('button', name='Set it up').click()
     expect(main.get_by_role('status')).to_contain_text('tools now has: Project manager, Development.')
+    tab(page, 'Team')
     expect(main.locator('#departments .dc-act')).to_have_count(2)
     main.get_by_label('Most tokens per request').select_option(label='50k')
     main.get_by_label('Ask me before hiring').uncheck()
-    main.locator('#departments').get_by_role('button', name='Save').click()
+    main.locator('#limits').get_by_role('button', name='Save').click()
     expect(main.get_by_role('status')).to_contain_text('up to 50,000 tokens per request, hires without asking')
+    tab(page, 'Overview')
     main.get_by_label('What do you need?').fill('Why is the backup slow?')
     main.locator('#talk').get_by_role('button', name='Send', exact=True).click()
     expect(main.locator('#turns')).to_contain_text('0 of 50k tokens used')
@@ -656,7 +676,7 @@ def check_alerts(browser, address, session):
     """A notice reaches the browser: it is shown, the open page plays its sound and tapping leads to the request."""
     errors = []
     page = visitor(browser, address, session, errors, viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True, permissions=['notifications'])
-    page.goto(address + '/runners/settings/')
+    page.goto(address + '/runners/settings/?tab=alerts')
     main = page.locator('#main-content')
     expect(main.locator('[data-alerts-state]')).to_have_text('Off in this browser.')
     expect(main.get_by_role('button', name='Turn on in this browser')).to_be_visible()
@@ -723,8 +743,23 @@ def check_spending(browser, address, session):
     main.get_by_role('link', name='7 days').click()
     expect(main.locator('#project-scope option:checked')).to_have_text('tools')
     expect(columns).to_have_count(7)
+    # Each tab keeps the period and the project.
+    tab(page, 'Compare')
+    expect(main.locator('.rn-periods [aria-current]')).to_have_text('7 days')
+    expect(main.locator('#project-scope option:checked')).to_have_text('tools')
+    tab(page, 'Subscriptions')
+    expect(main.locator('#side')).to_contain_text('personal')
+    expect(main.locator('#side')).to_contain_text('$100')
+    expect(main.get_by_text('1% of 5 hours buys D$').first).to_be_visible()
+    expect(main.get_by_text(re.compile(r'It gives \d+% less')).first).to_be_visible()  # The sample had better weeks two months ago.
+    for part in ('models', 'subscriptions'):
+        for width in (320, 390, 768, 1280):
+            page.set_viewport_size({'width': width, 'height': 844})
+            page.goto(f'{address}/runners/spending/?tab={part}')
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (part, width)
+            page.screenshot(path=EVIDENCE / f'spending-{part}-{width}.png', full_page=True)
     page.goto(address + '/runners/spending/')
-    expect(main.locator('#plans')).to_contain_text('1% buys about')
+    expect(main.locator('#providers')).to_contain_text('ChatGPT')
     for theme in ('light', 'dark'):
         page.evaluate(f"document.documentElement.dataset.dcTheme = '{theme}'")
         for width in (320, 390, 768, 1280):
@@ -754,6 +789,75 @@ def check_spending(browser, address, session):
     print('Spending passed')
 
 
+def check_layout(browser, address, session):
+    """A computer uses its width: menus and details beside the work. A phone shows one thing at a time."""
+    errors = []
+    page = visitor(browser, address, session, errors, viewport={'width': 1280, 'height': 844})
+    main = page.locator('#main-content')
+
+    def beside(left, right):
+        one, two = main.locator(left).first.bounding_box(), main.locator(right).first.bounding_box()
+        return one['x'] + one['width'] <= two['x'] and two['y'] < one['y'] + one['height']
+    pairs = (('/runners/settings/', '.rn-tabs', '#servers'), ('/runners/projects/2/', '.rn-split > :first-child', 'aside'),
+             ('/runners/agents/1/', '.rn-face-big', 'form'), ('/runners/questions/', '.rn-two > :first-child', '.rn-two > :nth-child(2)'),
+             ('/conversations/', '#threads', '#reading'), ('/runners/decisions/', '#taken', '#write'))
+    for path, left, right in pairs:
+        page.goto(address + path)
+        assert beside(left, right), (path, left, right)
+    # Every part of the settings is one click away, and only that part is there.
+    page.goto(address + '/runners/settings/')
+    page.evaluate('window.sameDocument = true')
+    for name, part in (('Projects', 'projects'), ('Accounts', 'accounts'), ('Notifications', 'alerts'), ('Copies', 'copies'), ('Changes', 'changes'), ('Servers', 'servers')):
+        tab(page, name)
+        expect(main.locator(f'#{part}')).to_be_visible()
+        expect(main.locator('#servers, #projects, #accounts, #alerts, #copies, #changes')).to_have_count(1)
+    # Reading one thread after another: the list keeps its place, its search and what is open.
+    page.goto(address + '/conversations/')
+    page.evaluate('window.sameDocument = true')
+    expect(main.locator('.rn-item')).to_have_count(20)
+    page.evaluate('window.scrollTo(0, 500)')
+    row = main.locator('.rn-item').nth(12)
+    words = row.locator('strong').inner_text()
+    row.click()
+    page.wait_for_url('**open=**')
+    expect(main.locator('.rn-item[aria-current]')).to_have_count(1)
+    expect(main.locator('#reading .dc-message').first).to_contain_text(words)
+    assert page.evaluate('scrollY') == 500, page.evaluate('scrollY')
+    main.get_by_role('link', name='Older →').click()
+    expect(main.locator('.dc-pages')).to_contain_text('21–40 of')
+    main.get_by_role('searchbox', name='Search threads').fill('test of the cart')
+    page.keyboard.press('Enter')
+    page.wait_for_url('**q=test**')
+    expect(main.locator('#reading')).to_contain_text('Why does the test of the cart fail?')
+    main.get_by_role('link', name='Clear').click()
+    expect(main.get_by_role('searchbox', name='Search threads')).to_have_value('')
+    assert page.evaluate('window.sameDocument'), 'The page was loaded again'
+
+    page.set_viewport_size({'width': 390, 'height': 844})
+    for path, left, right in pairs:
+        page.goto(address + path)
+        if main.locator(right).first.is_visible():
+            assert not beside(left, right), ('phone', path)
+    page.goto(address + '/conversations/')
+    expect(main.locator('#reading')).to_be_hidden()
+    main.locator('.rn-item').nth(3).click()
+    expect(main.locator('#reading')).to_be_visible()
+    expect(main.locator('#threads')).to_be_hidden()
+    assert page.evaluate('scrollY') == 0
+    main.get_by_role('link', name='← All').click()
+    expect(main.locator('#threads')).to_be_visible()
+    # What waits for the owner is reviewed one after another.
+    page.goto(address + '/tasks/?status=review')
+    main.locator('.dc-post').filter(has_text='Let readers save').locator('.dc-post-main').click()
+    following = main.get_by_role('link', name='Next to review')
+    expect(following).to_be_visible()
+    before = page.url
+    following.click()
+    page.wait_for_url(lambda url: url != before)
+    assert not errors, errors
+    print('Layout passed')
+
+
 def check_plain(browser, address, session):
     """The same buttons work with JavaScript turned off."""
     page = visitor(browser, address, session, [], java_script_enabled=False, viewport={'width': 320, 'height': 720})
@@ -778,8 +882,8 @@ if __name__ == '__main__':
                 tab = browser.new_page(has_touch=True, is_mobile=True, device_scale_factor=2)
                 check(tab, url)
                 tab.close()
-        for name, journey in (('widths', check_widths), ('office', check_office), ('team', check_team), ('desk', check_desk), ('alerts', check_alerts), ('spending', check_spending), ('plain', check_plain)):
+        for name, journey in (('widths', check_widths), ('office', check_office), ('team', check_team), ('desk', check_desk), ('alerts', check_alerts), ('spending', check_spending), ('layout', check_layout), ('plain', check_plain)):
             if only in ('', name):
-                with office(month=name == 'spending') as (address, session):
+                with office(month=name in ('spending', 'layout')) as (address, session):
                     journey(browser, address, session)
         browser.close()

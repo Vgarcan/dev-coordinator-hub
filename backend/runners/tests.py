@@ -473,20 +473,33 @@ class ScreenTests(Base):
         self.post('account-delete', self.chat.pk)
         self.assertEqual(sorted(Account.objects.values_list('name', flat=True)), ['nueva', 'personal'])
 
+    def test_each_part_has_its_own_tab(self):
+        settings = reverse('runners:settings')
+        for tab, own in (('servers', 'casa'), ('projects', 'id="projects"'), ('accounts', 'Provider accounts'), ('alerts', 'id="alerts"'), ('copies', 'id="copies"'), ('changes', 'id="changes"')):
+            with self.subTest(tab=tab):
+                page = self.client.get(settings, {'tab': tab})
+                self.assertEqual(page.context['tab'], tab)
+                self.assertContains(page, own)
+                self.assertContains(page, 'aria-current="page"')
+        self.assertEqual(self.client.get(settings, {'tab': 'made-up'}).context['tab'], 'servers')
+        for tab in ('team', 'knowledge'):
+            self.assertEqual(self.client.get(self.page, {'tab': tab}).context['tab'], tab)
+        self.assertEqual(self.client.get(self.page).context['tab'], 'overview')
+
     def test_sign_in_from_the_page(self):
         self.unlock()
-        self.assertContains(self.client.get('/runners/settings/'), 'dch-runner login chat', count=0)
+        self.assertContains(self.client.get('/runners/settings/?tab=accounts'), 'dch-runner login chat', count=0)
         self.post('sign-in', self.account.pk)
         self.account.refresh_from_db()
         self.assertEqual(self.account.sign_in, '')
         self.assertContains(self.post('sign-in', self.chat.pk), 'for the code…')
         self.call('sign-in', {'account': 'chat', 'state': 'waiting', 'link': 'https://auth.openai.com/codex/device',
                               'code': 'ABCD-12345'})
-        self.assertContains(self.client.get('/runners/settings/'), 'ABCD-12345')
+        self.assertContains(self.client.get('/runners/settings/?tab=accounts'), 'ABCD-12345')
         Account.objects.filter(pk=self.chat.pk).update(sign_in_at=timezone.now() - timezone.timedelta(minutes=20))
-        self.assertNotContains(self.client.get('/runners/settings/'), 'ABCD-12345')
+        self.assertNotContains(self.client.get('/runners/settings/?tab=accounts'), 'ABCD-12345')
         Account.objects.filter(pk=self.account.pk).update(ready=False)
-        self.assertContains(self.client.get('/runners/settings/'), 'dch-runner login personal')
+        self.assertContains(self.client.get('/runners/settings/?tab=accounts'), 'dch-runner login personal')
 
     def test_agents(self):
         form = {'name': ' Beto  Dos ', 'account': self.chat.pk, 'model': '', 'effort': '', 'instructions': 'x'}
@@ -506,7 +519,7 @@ class ScreenTests(Base):
     def test_team_from_templates(self):
         other = Project.objects.create(runner=self.runner, key='code/two', commit='a' * 40, enabled=True)
         address = reverse('runners:team', args=[self.project.pk])
-        self.assertContains(self.client.get(self.page), 'Add from a template')
+        self.assertContains(self.client.get(self.page + '?tab=team'), 'Add from a template')
         self.client.post(address, {'account': self.account.pk, 'role': ['explorer', 'security', 'nope']})
         self.client.post(address, {'account': self.account.pk, 'role': ['explorer']})  # Twice adds nothing.
         self.client.post(reverse('runners:team', args=[other.pk]), {'account': self.chat.pk, 'role': ['explorer']})
@@ -517,7 +530,7 @@ class ScreenTests(Base):
         for data in ({'account': self.account.pk}, {'role': ['planner']}, {'account': '9' * 5, 'role': ['planner']}):
             self.client.post(address, data)
         self.assertEqual(Agent.objects.count(), 4)
-        page = self.client.get(self.page)
+        page = self.client.get(self.page + '?tab=team')
         self.assertEqual([agent.name for agent in page.context['team']], ['Explorer', 'Security', 'Ana'])
         self.assertContains(page, 'They help on every project')
 
@@ -543,7 +556,7 @@ class ScreenTests(Base):
     def test_maximum_and_usage_on_the_page(self):
         address = reverse('runners:account', args=[self.account.pk])
         settings = reverse('runners:settings')
-        self.assertNotContains(self.client.get(settings), 'name="max_week"')
+        self.assertNotContains(self.client.get(settings + '?tab=accounts'), 'name="max_week"')
         now = timezone.now()
         Account.objects.filter(pk=self.account.pk).update(usage_at=now, usage=[
             {'kind': 'session', 'used': 82, 'resets': int(time.time()) + 3600}, {'kind': 'week', 'used': 26, 'resets': None}])
@@ -557,7 +570,7 @@ class ScreenTests(Base):
         self.assertEqual(Change.objects.first().text, 'Account personal: default model is opus, maximum: 5 hours 80%.')
         words = 'personal has used 82% of the 5 hours and your maximum is 80%. It starts again at'
         job = self.job()
-        for page in (settings, reverse('runners:job', args=[job.pk]), self.page, '/'):
+        for page in (settings + '?tab=accounts', reverse('runners:job', args=[job.pk]), self.page, '/'):
             self.assertContains(self.client.get(page), words)
         self.assertContains(self.client.get('/'), 'Plan usage')
 
@@ -566,7 +579,7 @@ class ScreenTests(Base):
         for days, tokens in ((1, 12_000), (2, None), (9, 50_000)):
             self.job(state='done', agent='Ana', started=now, finished=now - timezone.timedelta(days=days),
                      tokens_in=tokens, tokens_cached=tokens, tokens_out=tokens and 400, result=CARD)
-        for page in (self.page, reverse('runners:agents')):
+        for page in (self.page + '?tab=team', reverse('runners:agents')):
             self.assertContains(self.client.get(page), '12k tokens in 2 requests (1 did not report tokens)')
         self.assertContains(self.client.get(reverse('runners:job', args=[Job.objects.filter(tokens_in=None).get().pk])),
                             'did not say how many tokens')
@@ -583,7 +596,7 @@ class ScreenTests(Base):
         job.refresh_from_db()
         self.assertTrue(job.accepted)
         self.assertEqual((self.project.card, self.project.card_commit), (CARD, 'b' * 40))
-        self.assertContains(self.client.get(self.page), 'From an earlier commit')
+        self.assertContains(self.client.get(self.page + '?tab=knowledge'), 'From an earlier commit')
 
     def test_cancel(self):
         queued = self.job()
@@ -800,7 +813,7 @@ class AccountTests(Base):
         for name, model, project in (('Light', 'haiku', self.project), ('Strong', 'opus', self.project), ('Own', 'claude-x', self.project),
                                      ('Shared', 'sonnet', None), ('Plain', '', None)):
             Agent.objects.create(name=name, model=model, project=project, account=self.account, effort='high')
-        page = self.client.get(reverse('runners:settings'))
+        page = self.client.get(reverse('runners:settings') + '?tab=accounts')
         self.assertContains(page, 'Move agents to another account')
         self.assertContains(page, 'Create an agent with this account')
         self.assertContains(self.move(self.account, to=self.chat.pk, project=self.project.pk), 'Now on the openai account: ')
@@ -907,10 +920,11 @@ class GoalTests(Base):
         question = Entry.objects.create(project=self.project, kind='question', author='Roadmap', text='Is Codex included?', options=['Yes', 'No'], suggestion='No')
         self.assertContains(self.client.get('/'), 'needs a decision from you')
         self.assertContains(self.client.get(reverse('runners:questions')), 'nothing is stopped by it')
-        self.assertContains(self.post('answer', question.pk, option='No'), 'You: No')
+        self.post('answer', question.pk, option='No')
+        self.assertContains(self.client.get(reverse('runners:questions') + '?tab=answered'), 'You: No')
         self.assertContains(self.post('answer', question.pk, option='Yes'), 'already answered')
-        self.assertContains(self.post('decide', self.project.pk), 'Write the decision first')
-        self.assertContains(self.post('decide', self.project.pk, text='Prices include taxes'), 'Prices include taxes')
+        self.assertContains(self.post('decide', project=self.project.pk), 'Write the decision first')
+        self.assertContains(self.post('decide', project=self.project.pk, text='Prices include taxes'), 'Prices include taxes')
         self.job(kind='ask', prompt='x')
         self.assertEqual(self.call('claim').json()['job']['decided'], '- Prices include taxes\n- Is Codex included? -> No')
 
@@ -1164,8 +1178,8 @@ class OfficeTests(Base):
         relay = self.assigned()
         old = Entry.objects.create(project=self.project, relay=relay, kind='decision', author='Development', text='Prices never change')
         self.work('answer', answer='x')
-        self.post('decide', self.project.pk, text='Prices have taxes')
-        for address in (self.page, reverse('runners:decisions')):
+        self.post('decide', project=self.project.pk, text='Prices have taxes')
+        for address in (self.page + '?tab=knowledge', reverse('runners:decisions')):
             page = self.client.get(address)
             self.assertContains(page, 'Prices have taxes', msg_prefix=address)
             self.assertNotContains(page, 'Prices never change', msg_prefix=address)
@@ -1288,7 +1302,7 @@ class OfficeTests(Base):
         self.work()
         known = self.work('answer', answer='x')['known']
         self.assertEqual(known, [{'path': 'shop/orders.py', 'blob': 'b1', 'about': 'Creates orders'}])
-        self.assertContains(self.client.get(self.page), '1 file known')
+        self.assertContains(self.client.get(self.page + '?tab=knowledge'), '1 file known')
         self.job(kind='card')
         job = self.call('claim').json()['job']
         self.assertNotIn('known', job)  # A summary is written from the code.
@@ -1455,19 +1469,69 @@ class SpendingTests(Base):
         for job in (self.past(kind='card'), self.past(state='failed')):
             self.assertEqual(mark(job, 'yes').status_code, 404)
 
+    def plan(self, name='personal'):
+        """What Subscriptions says about one account."""
+        found = self.client.get(self.page + '?tab=subscriptions').context['subscriptions']
+        return next(row for row in found if row['account'].name == name)
+
     def test_our_own_figure_waits_for_enough_points(self):
         self.past(cost=20_000, account='personal', plan={'week': [10, 14], 'session': [0, 20]})
-        week, session = spending.plans()[1], spending.plans()[0]
+        session, week = self.plan()['windows']
         self.assertEqual((week['known'], week['points']), (False, 4))
         self.assertEqual((session['known'], session['point'], session['whole'], session['margin']), (True, 1000, 100_000, 22))
         self.assertEqual(session['models'], [])
         self.past(cost=100_000, model='claude-opus-5-6', plan={'session': [20, 45]})
-        session = spending.plans()[0]
+        session = self.plan()['windows'][0]
         self.assertEqual((session['points'], session['point']), (45, 2667))
         self.assertEqual([(row['name'], row['point']) for row in session['models']], [('Opus 5.6', 4000), ('Haiku 5.5', 1000)])
-        page = self.client.get(self.page)
-        self.assertContains(page, '1% buys about <strong>D$2.7k</strong>')
+        page = self.client.get(self.page + '?tab=subscriptions')
+        self.assertContains(page, '1% of 5 hours buys D$2.7k')
         self.assertContains(page, 'Still measuring: 4 of 10 points')
+
+    def test_each_subscription_says_what_was_taken_out_and_what_it_could_give(self):
+        self.client.post(reverse('runners:account', args=[self.account.pk]), {'price': '100'})
+        self.past(cost=2_000_000, tokens_in=1000, tokens_cached=5000, tokens_out=200, plan={'week': [10, 20]})
+        self.past(cost=1_000_000, tokens_in=500, days=40)  # Out of the last 30 days.
+        found = self.plan()
+        self.assertEqual((found['tokens'], found['read'], found['reused'], found['written'], found['cost']), (6200, 1000, 5000, 200, 2_000_000))
+        # 10% of a week was worth 2 real dollars, so the whole week gives 20 and a month of 30 days gives 85.7.
+        self.assertEqual((found['month'], round(found['each'], 3), found['used']), (85_714_286, .857, 2))
+        page = self.client.get(self.page + '?tab=subscriptions')
+        for words in ('>personal</th>', '$100', '$2.00', '$85.71', '$0.86', 'Write it'):
+            self.assertContains(page, words)
+        self.assertNotContains(page, 'id="project-scope"')  # A subscription belongs to every project.
+
+    def test_what_is_paid_is_a_whole_number_or_nothing(self):
+        address = reverse('runners:account', args=[self.account.pk])
+        for typed, kept in (('20', 20), ('-1', 20), ('9.99', 20), ('x', 20), ('1234567', 20), ('0', 0), ('', None)):
+            self.client.post(address, {'price': typed})
+            self.account.refresh_from_db()
+            self.assertEqual(self.account.price, kept, typed)
+
+    def test_a_plan_changes_only_when_the_difference_is_clear(self):
+        today = timezone.localdate()
+        def moves(now, before, points=40):
+            return [{'points': points, 'cost': cost * points, 'day': today - timezone.timedelta(days=days)} for cost, days in ((now, 3), (before, 35))]
+        self.assertEqual(spending.change(moves(500, 1000), today), {'percent': 50, 'more': False, 'clear': True})
+        self.assertEqual(spending.change(moves(1500, 1000), today), {'percent': 50, 'more': True, 'clear': True})
+        self.assertFalse(spending.change(moves(1100, 1000), today)['clear'])  # The margins are wider than that.
+        self.assertIsNone(spending.change(moves(500, 1000, points=9), today))
+        found = spending.trend(moves(500, 1000), today)
+        self.assertEqual((len(found['columns']), sum(week['known'] for week in found['columns']), found['ticks'][0]), (12, 2, 1000))
+        self.assertIsNone(spending.trend(moves(500, 1000)[:1], today))
+
+    def test_each_provider_has_its_own_figures(self):
+        self.past(cost=3000)
+        self.past(cost=1000, model='gpt-6-luna', account='chat', accepted=True)
+        found = self.client.get(self.page).context['report']['by_provider']
+        self.assertEqual([(row['name'], row['cost'], row['share'], row['requests']) for row in found], [('Claude', 3000, 75, 1), ('ChatGPT', 1000, 25, 1)])
+        self.assertContains(self.client.get(self.page), 'By provider')
+
+    def test_tabs_keep_the_period_and_the_project(self):
+        self.past()
+        page = self.client.get(self.page + f'?period=7&project={self.project.pk}')
+        self.assertContains(page, f'?tab=models&amp;period=7&amp;project={self.project.pk}')
+        self.assertContains(self.client.get(self.page + '?tab=models&period=7'), '?tab=models&amp;period=90')
 
     def test_earlier_work_gets_a_price(self):
         job = self.past(cost=None, tokens_in=1000, tokens_out=100)
@@ -1480,6 +1544,87 @@ class SpendingTests(Base):
         for page in (reverse('runners:job', args=[job.pk]), reverse('runners:agents'), reverse('runners:project', args=[self.project.pk]), '/'):
             with self.subTest(page=page):
                 self.assertContains(self.client.get(page), 'D$7.9k')
+
+
+@isolated_views
+class LongListTests(Base):
+    """With a thousand of each, a page shows a few, says how many there are and reaches the rest."""
+    MANY = 1000
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.staff)
+        now = timezone.now()
+        Job.objects.bulk_create(Job(project=self.project, account='personal', agent='Ana', requested_by='owner', kind='ask' if number % 2 else 'card', state='done',
+                                    prompt=f'Request {number}' if number % 2 else '', result={'answer': f'Answer {number}'} if number % 2 else CARD) for number in range(2 * self.MANY))
+        jobs = list(Job.objects.all())
+        for number, job in enumerate(jobs):
+            job.created = now - timezone.timedelta(minutes=number)
+        Job.objects.bulk_update(jobs, ['created'], batch_size=300)
+        Entry.objects.bulk_create(Entry(project=self.project, kind=kind, author='Ana', text=f'{kind} {number}', answer=answer, answered=now if answer else None)
+                                  for kind, answer in (('question', ''), ('question', 'Yes'), ('decision', '')) for number in range(self.MANY))
+        Agent.objects.create(name='Boss', post='manager', project=self.project, account=self.account)
+        Change.objects.bulk_create(Change(user='owner', text=f'Change {number}') for number in range(self.MANY))
+
+    def test_a_thousand_of_each(self):
+        questions, project = reverse('runners:questions'), reverse('runners:project', args=[self.project.pk])
+        for address, shown, total in (('/tasks/', 15, 2000), ('/tasks/?status=review', 15, 1000), ('/conversations/', 20, 1000), ('/activity/', 40, 3000),
+                                      (questions, 10, 1000), (questions + '?tab=answered', 20, 1000), (reverse('runners:decisions'), 20, 1000),
+                                      (project + '?tab=knowledge', 20, 2000), (reverse('runners:settings') + '?tab=changes', 20, 1000)):
+            with self.subTest(address=address), CaptureQueriesContext(connection) as queries:
+                page = self.client.get(address)
+                self.assertEqual((len(page.context['page']), page.context['page'].paginator.count), (shown, total))
+                self.assertContains(page, f'1–{shown} of {total:,}')
+                self.assertLess(len(queries), 40)  # Never one for each row.
+                self.assertLess(len(page.content), 200_000)
+                last = self.client.get(address + ('&' if '?' in address else '?') + 'page=9999')
+                self.assertContains(last, f' of {total:,}')
+                self.assertFalse(last.context['page'].has_next())
+
+    def test_the_board_and_the_cockpit_say_what_they_leave_out(self):
+        board = self.client.get('/tasks/?mode=board')
+        self.assertEqual([(title, len(rows), total) for title, rows, total, _ in board.context['columns']],
+                         [('Queued', 0, 0), ('Working', 0, 0), ('To review', 10, 1000), ('Finished', 10, 1000)])
+        self.assertContains(board, '?status=review">See all 1,000 →')
+        home = self.client.get('/')
+        self.assertContains(home, '2,000 to look at')
+        self.assertContains(home, '1,000 to review')
+
+    def test_a_question_opens_on_its_page(self):
+        waiting = list(goals.questions(self.project))
+        page = self.client.get(reverse('runners:questions'), {'question': waiting[437].pk}).context['page']
+        self.assertEqual(page.number, 44)
+        self.assertIn(waiting[437], page.object_list)
+
+    def test_threads_open_one_at_a_time(self):
+        found = list(Job.objects.filter(kind='ask'))
+        page = self.client.get('/conversations/')
+        self.assertEqual((page.context['opened'], page.context['reading']), (None, found[0]))  # A computer shows the latest beside the list.
+        page = self.client.get('/conversations/', {'open': str(found[437].pk)})
+        self.assertEqual((page.context['reading'], page.context['newer'], page.context['older']), (found[437], found[436], found[438]))
+        self.assertEqual(page.context['page'].number, 22)
+        self.assertContains(page, found[437].result['answer'])
+        self.assertNotContains(page, found[436].result['answer'] + '<')  # The rest of the list goes without its answers.
+        one = self.client.get('/conversations/', {'q': found[437].result['answer']})
+        self.assertIn(found[437], one.context['page'].object_list)
+        self.assertLess(one.context['page'].paginator.count, 20)
+        for odd in ('x', str(uuid4()), str(Job.objects.filter(kind='card').first().pk)):
+            self.assertIsNone(self.client.get('/conversations/', {'open': odd}).context['opened'])
+
+    def test_reviewing_goes_from_one_to_the_next(self):
+        found = list(Job.objects.filter(kind='card'))
+        page = self.client.get(reverse('runners:job', args=[found[3].pk]))
+        self.assertContains(page, 'Next to review (999) →')
+        self.assertContains(page, reverse('runners:job', args=[found[4].pk]))
+        self.assertEqual(self.client.get(reverse('runners:job', args=[found[-1].pk])).context['review']['job'], found[0])
+        Job.objects.filter(kind='card').exclude(pk=found[3].pk).update(accepted=True)
+        self.assertNotContains(self.client.get(reverse('runners:job', args=[found[3].pk])), 'Next to review')
+
+    def test_searching_keeps_the_place(self):
+        page = self.client.get(reverse('runners:decisions'), {'q': 'decision 12'})
+        self.assertEqual(page.context['page'].paginator.count, 11)
+        self.assertContains(page, 'value="decision 12"', count=2)  # In the box, and kept when another project is chosen.
+        self.assertContains(self.client.get(reverse('runners:questions'), {'tab': 'answered', 'q': 'nothing like it'}), 'Nothing matches')
 
 
 class VersionTests(SimpleTestCase):
@@ -1644,7 +1789,7 @@ class AlertTests(Base):
         with patch.object(alerts, 'build_opener', return_value=(service := Answer(500))):
             self.assertContains(self.client.post(reverse('runners:device-test', args=[device.pk]), follow=True), 'answered 500')
         self.assertEqual((service.request.get_header('Content-encoding'), service.request.get_header('Urgency')), ('aes128gcm', 'high'))
-        self.assertContains(self.client.get(reverse('runners:settings')), 'answered 500')
+        self.assertContains(self.client.get(reverse('runners:settings') + '?tab=alerts'), 'answered 500')
         with patch.object(alerts, 'build_opener', return_value=Answer(410)):
             self.assertContains(self.client.post(reverse('runners:device-test', args=[device.pk]), follow=True), 'has turned notifications off')
         self.assertFalse(Device.objects.exists())
@@ -1826,7 +1971,7 @@ class EndToEndTests(LiveServerTestCase):
         self.assertEqual(job.result['summary'], 'visible:; lista:si; Proyecto de prueba')
         self.assertEqual([event.text.split(' ')[0] for event in job.events.all()], ['Copy', 'Reads'])
         self.client.post(reverse('runners:review', args=[job.pk]), {'decision': 'accept'})
-        self.assertContains(self.client.get(reverse('runners:project', args=[job.project_id])), 'make test')
+        self.assertContains(self.client.get(reverse('runners:project', args=[job.project_id]) + '?tab=knowledge'), 'make test')
         self.assertFalse(list((self.install.root / 'state/jobs').glob('*')))
 
     def test_signed_out_account_is_explained(self):

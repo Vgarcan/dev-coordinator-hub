@@ -13,7 +13,7 @@
       {% else %}<form method="post" action="{% url 'runners:start-dismiss' item.pk %}">{% csrf_token %}<button class="dc-button" aria-label="Dismiss {{ item.name }}">Dismiss</button></form>{% endif %}</div>{% endfor %}</section>{% endif %}
   {% if servers %}
   {% if not unlocked %}{% include 'runners/_unlock.html' with next='project-new' reason='To add a project,' %}{% endif %}
-  <section class="dc-panel" id="scratch"><header class="dc-panel-head"><h2>From scratch</h2></header>
+  <div class="rn-even"><section class="dc-panel" id="scratch"><header class="dc-panel-head"><h2>From scratch</h2></header>
     <form class="dc-panel-inner rn-form" method="post" action="{% url 'runners:project-new' %}">{% csrf_token %}<input type="hidden" name="kind" value="new">
       <div class="rn-grow"><label for="new-name">Name</label><input id="new-name" name="name" maxlength="40" pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]*" autocapitalize="none" autocomplete="off" placeholder="my-shop" value="{% if typed.kind == 'new' %}{{ typed.name }}{% endif %}" data-draft="new-name" required></div>
       <div class="rn-grow"><label for="new-runner">Server</label><select id="new-runner" name="runner">{% for runner in servers %}<option value="{{ runner.pk }}">{{ runner.name }} · {{ runner.places.folder }}</option>{% endfor %}</select></div>
@@ -26,11 +26,11 @@
       <div class="rn-grow"><label for="link-name-{{ runner.pk }}">Name here (optional)</label><input id="link-name-{{ runner.pk }}" name="name" maxlength="40" pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]*" autocapitalize="none" autocomplete="off" placeholder="The same" value="{% if typed.kind == 'link' %}{{ typed.name }}{% endif %}"></div>
       <button class="dc-button dc-button-primary" {% if not unlocked %}disabled{% endif %}>Add project</button>
       <p class="rn-help rn-full">It stays where it is. Your agents read a copy of its last commit.</p></form>
-    {% else %}<p class="dc-panel-inner rn-help">{{ runner.name }} offers none. Its owner chooses where to look, once, in its terminal: <code>dch-runner projects ~/{{ runner.places.folder }} --existing FOLDER</code></p>{% endif %}{% endfor %}</section>
+    {% else %}<p class="dc-panel-inner rn-help">{{ runner.name }} offers none. Its owner chooses where to look, once, in its terminal: <code>dch-runner projects ~/{{ runner.places.folder }} --existing FOLDER</code></p>{% endif %}{% endfor %}</section></div>
   {% else %}<section class="dc-panel"><div class="dc-panel-inner dc-stack">
     {% if runners %}<p>Your server has to say, once, in which folder projects may be started. In its terminal:</p><code class="rn-code">dch-runner projects ~/projects</code>
     <p class="rn-help">It creates the folder if it does not exist. After a minute, this page lets you add projects.</p>
-    {% else %}<p>Connect a server first.</p><a class="dc-button dc-button-primary" href="{% url 'runners:settings' %}#servers">Connect server</a>{% endif %}</div></section>{% endif %}
-  {% if waiting %}<p class="rn-help"><a href="{% url 'runners:settings' %}#projects">{{ waiting }} project{{ waiting|pluralize }} from your allowed folders still disabled →</a></p>{% endif %}
+    {% else %}<p>Connect a server first.</p><a class="dc-button dc-button-primary" href="{% url 'runners:settings' %}?tab=servers">Connect server</a>{% endif %}</div></section>{% endif %}
+  {% if waiting %}<p class="rn-help"><a href="{% url 'runners:settings' %}?tab=projects">{{ waiting }} project{{ waiting|pluralize }} from your allowed folders still disabled →</a></p>{% endif %}
 </div>
 {% endblock %}

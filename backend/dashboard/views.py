@@ -1,11 +1,13 @@
 """The workspace screens. They read jobs and settings; every change lives in the runners application."""
 from django.contrib.admin.views.decorators import staff_member_required
-from django.core.paginator import Paginator
 from django.db.models import Count, Q
 from django.shortcuts import render
 
+from runners import lists
 from runners.models import Account, Agent, Job
-from runners.office import REVIEW, activity as recent, attention, next_step, requests, selected, tiles
+from runners.office import REVIEW, Activity, attention, beyond, next_step, requests, selected, tiles
+
+COLUMN = 10  # Cards of each column of the board. The list has the rest.
 
 FILTERS = {
     'open': ('In progress', Q(state__in=Job.OPEN)),
@@ -20,7 +22,7 @@ def home(request):
     """Bring all modules and what needs the owner within a single tap."""
     project = selected(request)
     return render(request, 'dashboard/home.html', {
-        'counts': tiles(project), 'attention': attention(project), 'events': recent(project, 5), 'next_step': next_step(),
+        'counts': tiles(project), 'attention': attention(project), 'beyond': beyond(project), 'events': Activity(project)[:5], 'next_step': next_step(),
         'usage': Account.objects.filter(usage__isnull=False, ready=True, runner__token_sha256__isnull=False),
     })
 
@@ -29,13 +31,13 @@ def home(request):
 def task_list(request):
     """The same jobs as a feed or as a board, with the filters in the address."""
     project, status = selected(request), request.GET.get('status', '')
-    query, agent = request.GET.get('q', '').strip()[:100], request.GET.get('agent', '')[:40]
+    query, agent = lists.words(request), request.GET.get('agent', '')[:40]
     everything = requests(project).prefetch_related('events')
     if agent:
         everything = everything.filter(agent=agent)
     if query:
         everything = everything.filter(Q(prompt__icontains=query) | Q(project__key__icontains=query) | Q(agent__icontains=query))
-    counts = everything.aggregate(all=Count('pk'), **{key: Count('pk', filter=rule) for key, (_, rule) in FILTERS.items()})
+    counts = everything.aggregate(all=Count('pk'), queued=Count('pk', filter=Q(state=Job.State.QUEUED)), **{key: Count('pk', filter=rule) for key, (_, rule) in FILTERS.items()})
     status = status if status in FILTERS else ''
     jobs = everything.filter(FILTERS[status][1]) if status else everything
     context = {
@@ -46,24 +48,35 @@ def task_list(request):
     }
     if context['mode'] == 'board':
         context['columns'] = [
-            ('Queued', everything.filter(state=Job.State.QUEUED)), ('Working', everything.filter(state=Job.State.RUNNING)),
-            ('To review', everything.filter(REVIEW)),
-            ('Finished', everything.exclude(REVIEW).exclude(state__in=Job.OPEN)[:12])]
+            (title, found[:COLUMN], total, status if total > COLUMN else None) for title, found, total, status in (
+                ('Queued', everything.filter(state=Job.State.QUEUED), counts['queued'], 'open'),
+                ('Working', everything.filter(state=Job.State.RUNNING), counts['open'] - counts['queued'], 'open'),
+                ('To review', everything.filter(REVIEW), counts['review'], 'review'),
+                ('Finished', everything.exclude(REVIEW).exclude(state__in=Job.OPEN), counts['all'] - counts['open'] - counts['review'], ''))]
     else:
-        context |= {'page': Paginator(jobs, 15).get_page(request.GET.get('page')), 'events': recent(project, 4)}
+        context |= {'page': lists.page(request, jobs, 15), 'events': Activity(project)[:4]}
     return render(request, 'dashboard/tasks.html', context)
 
 
 @staff_member_required
 def conversations(request):
-    """What was asked and what was answered, one conversation per job."""
+    """What was asked and what was answered: the list, and one of them open beside it. A phone shows one or the other."""
+    query, wanted = lists.words(request), lists.key(request, 'open')
     jobs = requests(selected(request)).filter(Q(kind=Job.Kind.ASK) | Q(result__action='answer'), state=Job.State.DONE)
-    return render(request, 'dashboard/conversations.html', {'page': Paginator(jobs, 20).get_page(request.GET.get('page'))})
+    if query:
+        jobs = jobs.filter(Q(prompt__icontains=query) | Q(project__key__icontains=query) | Q(agent__icontains=query) | Q(result__answer__icontains=query))
+    opened = jobs.filter(pk=wanted).first() if wanted else None
+    # Only the open one needs its answer. The list goes without them.
+    page = lists.page(request, jobs.defer('result', 'instructions'), 20, opened and jobs.filter(created__gt=opened.created).count())
+    reading = opened or next(iter(page), None)
+    return render(request, 'dashboard/conversations.html', {
+        'page': page, 'search': query, 'opened': opened, 'reading': reading,
+        'newer': reading and jobs.filter(created__gt=reading.created).last(), 'older': reading and jobs.filter(created__lt=reading.created).first()})
 
 
 @staff_member_required
 def activity(request):
-    return render(request, 'dashboard/activity.html', {'events': recent(selected(request))})
+    return render(request, 'dashboard/activity.html', {'page': lists.page(request, Activity(selected(request)), 40)})
 
 
 @staff_member_required

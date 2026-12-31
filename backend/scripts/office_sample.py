@@ -126,18 +126,18 @@ def fill(empty, month=False):
     session.save()
     if not empty:
         home = Runner.objects.create(
-            name='home', token_sha256='0' * 64, version='0.9.0', last_seen=now + timedelta(days=1), max_minutes=30,
+            name='home', token_sha256='0' * 64, version='0.10.1', last_seen=now + timedelta(days=1), max_minutes=30,
             timeout_minutes=15, checks=[{'name': 'git', 'problem': ''}],
             places={'folder': 'projects', 'existing': ['old-website', 'work/invoices', 'work/newsletter']},
             providers=[{'name': 'claude', 'version': '2.1', 'models': ['opus', 'sonnet', 'haiku'], 'sign_in': False},
                        {'name': 'codex', 'version': '0.180', 'models': ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6-luna'], 'sign_in': True}])
         Runner.objects.create(name='workshop', token_sha256='1' * 64, version='0.3.0', last_seen=now - timedelta(hours=5),
                               providers=home.providers, checks=home.checks)
-        claude = Account.objects.create(runner=home, name='personal', provider='claude', ready=True, in_file=True, model='sonnet',
+        claude = Account.objects.create(runner=home, name='personal', provider='claude', ready=True, in_file=True, model='sonnet', price=100,
                                         max_session=80, max_week=80, usage_at=now, usage=[
                                             {'kind': 'session', 'used': 32, 'resets': int((now + timedelta(hours=2)).timestamp())},
                                             {'kind': 'week', 'used': 61, 'resets': int((now + timedelta(days=3)).timestamp())}])
-        chat = Account.objects.create(runner=home, name='chat', provider='codex', ready=True, max_session=80, max_week=80, usage_at=now, usage=[
+        chat = Account.objects.create(runner=home, name='chat', provider='codex', ready=True, price=20, max_session=80, max_week=80, usage_at=now, usage=[
             {'kind': 'session', 'used': 8, 'resets': int((now + timedelta(hours=4)).timestamp())},
             {'kind': 'week', 'used': 23, 'resets': int((now + timedelta(days=5)).timestamp())}])
         second = Account.objects.create(runner=home, name='studio', provider='codex')
@@ -252,15 +252,15 @@ def fill(empty, month=False):
         Change.objects.create(user='sample', text='Project code/shop enabled.')
         if month:
             chance = random.Random(4)  # Always the same month.
-            for number in range(70):
+            for number in range(190):  # The last 120 are older, from when each plan gave more. Only the trend shows them.
                 project, agent, account, model, effort = chance.choice((
                     (blog, 'Project manager', 'personal', 'claude-haiku-5-5', .2), (blog, 'Development', 'personal', 'claude-sonnet-5-6', 1), (blog, 'Explorer', 'personal', 'claude-haiku-5-5', 1),
                     (shop, 'Planner', 'personal', 'claude-sonnet-5-6', 1), (shop, 'Security', 'personal', 'claude-opus-5-6', 1.3), (tools, 'Bruno', 'chat', 'gpt-6-luna', 1), (tools, 'Bruno', 'chat', 'gpt-6.2-sol', 1)))
                 tokens = round(chance.randint(6_000, 40_000) * effort)
                 spent = prices.cost(model, tokens, tokens * 3, tokens // 12)
                 used = chance.randint(5, 60)
-                moved = spent / (45_000 if 'opus' in model else 60_000 if 'claude' in model else 20_000)
-                job(project, agent, account, chance.choices(('done', 'failed'), (9, 1))[0], timedelta(days=chance.random() * 29, hours=6), kind='ask', used_model=model,
+                moved = spent / (45_000 if 'opus' in model else 60_000 if 'claude' in model else 20_000) / (1 if number < 70 else 1.6)
+                job(project, agent, account, chance.choices(('done', 'failed'), (9, 1))[0], timedelta(days=chance.random() * 29 + (0 if number < 70 else 29 + chance.random() * 21), hours=6), kind='ask', used_model=model,
                     prompt=chance.choice(('Where is the discount worked out?', 'Check the form for mistakes.', 'Why does the test of the cart fail?', 'Write the notes of this version.')),
                     result={'answer': 'It is in `shop/cart.py`.'}, tokens_in=tokens, tokens_cached=tokens * 3, tokens_out=tokens // 12, accepted=chance.choice((True, True, False, None)),
                     plan={'session': [used, used + int(moved + chance.random())], 'week': [used, used + int(moved / 9 + chance.random())]})

@@ -14,6 +14,7 @@ from .models import Account, Agent, Job, Photo, Project
 from .office import active_projects, week_total, with_usage
 from .roles import ROLES, model_for, same_kind
 from .settings_views import MODEL, back, model_choices, note
+from .tabs import project_page
 
 
 def name_taken(name, project, but=None):
@@ -93,7 +94,7 @@ def add_team(request, pk):
     chosen = [key for key in ROLES if key in request.POST.getlist('role')]
     if not account or not chosen:
         messages.error(request, 'Choose an account and at least one agent.')
-        return redirect('runners:project', pk=pk)
+        return redirect(project_page(pk, 'team'))
     added = []
     for key in chosen:
         role = ROLES[key]
@@ -106,7 +107,7 @@ def add_team(request, pk):
         note(request, f'Added to the team of {project.title}: {", ".join(added)}.')
     else:
         messages.error(request, 'Those agents are already there.')
-    return redirect(reverse('runners:project', args=[pk]) + '#team')
+    return redirect(project_page(pk, 'team'))
 
 
 @staff_member_required
@@ -143,6 +144,8 @@ def edit(request, pk=None):
         saved = form.save()
         note(request, f'Agent {saved.name} {"updated" if pk else "created"}.')
         return redirect('runners:agents')
+    if agent:
+        with_usage([agent], Job.objects.all())
     return render(request, 'runners/agent_form.html', {
         'form': form, 'agent': agent, 'models': model_choices(), 'has_photo': bool(agent) and Photo.objects.filter(agent=agent).exists(),
     })

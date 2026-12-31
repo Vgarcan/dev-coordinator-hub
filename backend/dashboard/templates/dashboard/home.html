@@ -5,7 +5,7 @@
 <header class="dc-banner">
   <canvas aria-hidden="true"></canvas>
   <div><h1>Project cockpit</h1>
-    {% if next_step %}<p>{{ next_step.0 }}</p>{% else %}<p id="totals" data-live>{{ counts.opened }} in progress <span>·</span> {{ attention|length }} to look at</p>{% endif %}
+    {% if next_step %}<p>{{ next_step.0 }}</p>{% else %}<p id="totals" data-live>{{ counts.opened }} in progress <span>·</span> {{ attention|length|add:beyond|floatformat:"0g" }} to look at</p>{% endif %}
   </div>
   <div class="dc-banner-actions">{% include 'dashboard/_project_scope.html' %}
     {% if next_step %}<a class="dc-button dc-button-primary" href="{{ next_step.2 }}">{{ next_step.1 }}</a>
@@ -19,11 +19,12 @@
   {% endfor %}
 </nav>
 <div class="dc-dashboard-grid">
-  <div class="dc-stack"><section class="dc-panel" id="attention" data-live><header class="dc-panel-head"><h2>Needs attention <span class="dc-count">{{ attention|length }}</span></h2></header>
+  <div class="dc-stack"><section class="dc-panel" id="attention" data-live><header class="dc-panel-head"><h2>Needs attention <span class="dc-count">{{ attention|length|add:beyond|floatformat:"0g" }}</span></h2></header>
     {% for item in attention %}<a class="dc-event dc-act" href="{{ item.url }}">{% if item.who %}{% face item.who item.project %}{% endif %}<span class="dc-record-copy"><strong>{{ item.title }}</strong><small>{{ item.text }}</small></span><span class="dc-tag dc-state-{{ item.state }}">{{ item.action }}</span></a>
     {% empty %}<p class="dc-empty-state">Nothing needs attention.</p>{% endfor %}
+    {% if beyond %}<p class="rn-all">{{ beyond|floatformat:"0g" }} more: {% if counts.review %}<a href="{% url 'dashboard:tasks' %}?status=review">{{ counts.review|floatformat:"0g" }} to review</a>{% endif %}{% if counts.review and counts.waiting %} · {% endif %}{% if counts.waiting %}<a href="{% url 'runners:questions' %}">{{ counts.waiting|floatformat:"0g" }} question{{ counts.waiting|pluralize }}</a>{% endif %}</p>{% endif %}
   </section>
-  {% if usage %}<section class="dc-panel" id="usage" data-live><header class="dc-panel-head"><h2>Plan usage{% why 'maximum' %}</h2><a href="{% url 'runners:settings' %}#accounts">Change limits →</a></header>
+  {% if usage %}<section class="dc-panel" id="usage" data-live><header class="dc-panel-head"><h2>Plan usage{% why 'maximum' %}</h2><a href="{% url 'runners:settings' %}?tab=accounts">Change limits →</a></header>
     {% for account in usage %}<div class="rn-block"><span class="rn-copy"><strong>{{ account.name }}</strong><small>{{ account.get_provider_display }}{% if account.usage_at %} · checked {{ account.usage_at|ago }}{% endif %}</small></span><div>{% include 'runners/_usage.html' %}</div></div>{% endfor %}
   </section>{% endif %}</div>
   <section class="dc-panel" id="recent" data-live {% if counts.opened %}data-open{% endif %}><header class="dc-panel-head"><h2>Recent activity</h2><a href="{% url 'dashboard:activity' %}{% if selected_project %}?project={{ selected_project.pk }}{% endif %}">View all →</a></header>

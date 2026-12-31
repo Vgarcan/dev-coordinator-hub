@@ -16,7 +16,9 @@ from runners.templatetags.office import plain, rich
 
 SCREENS = ('/', '/tasks/', '/tasks/?mode=board', '/conversations/', '/activity/', '/runners/goals/', '/runners/questions/',
            '/runners/decisions/', '/runners/timeline/', '/runners/spending/',
-           '/governance/', '/repositories/', '/runners/', '/runners/agents/', '/runners/agents/new/', '/runners/settings/')
+           '/governance/', '/repositories/', '/runners/', '/runners/agents/', '/runners/agents/new/', '/runners/settings/',
+           *(f'/runners/settings/?tab={tab}' for tab in ('projects', 'accounts', 'alerts', 'copies', 'changes')),
+           '/runners/questions/?tab=answered', '/runners/spending/?tab=models', '/runners/spending/?tab=subscriptions')
 
 
 @isolated_views
@@ -61,7 +63,7 @@ class WorkspaceTests(RunnerBase):
         History.objects.create(project=managed, mark='m', seen=timezone.now(), data={
             'branch': 'x', 'base': 'main', 'base_commit': '', 'remote': '', 'changed': 0, 'more': False, 'branches': [], 'commits': []})
         Runner.objects.update(places={'folder': 'mine', 'existing': ['site']})
-        for path in (*SCREENS, '/runners/projects/new/', f'/runners/projects/{self.project.pk}/', f'/runners/projects/{managed.pk}/', f'/runners/projects/{managed.pk}/history/', f'/runners/relays/{relay.pk}/',
+        for path in (*SCREENS, '/runners/projects/new/', f'/runners/projects/{self.project.pk}/', f'/runners/projects/{managed.pk}/', f'/runners/projects/{managed.pk}/?tab=team', f'/runners/projects/{managed.pk}/?tab=knowledge', f'/runners/projects/{managed.pk}/history/', f'/runners/relays/{relay.pk}/',
                      f'/runners/jobs/{job.pk}/', f'/runners/agents/{self.agent.pk}/'):
             html = self.client.get(path).content.decode()
             ids = re.findall(r'\sid="([^"]+)"', html)
@@ -149,7 +151,7 @@ class WorkspaceTests(RunnerBase):
         self.assertContains(self.client.get('/tasks/', {'agent': 'Beto'}), 'class="dc-post dc-panel"', count=1)
         board = self.client.get('/tasks/', {'mode': 'board'})
         self.assertContains(board, 'class="dc-board-column"', count=4)
-        self.assertEqual([len(rows) for _, rows in board.context['columns']], [1, 0, 1, 2])
+        self.assertEqual([total for _, _, total, _ in board.context['columns']], [1, 0, 1, 2])
 
     def test_pages_keep_the_filters(self):
         for number in range(17):

@@ -4,8 +4,7 @@
 {% block crumb %} / <a href="{% url 'runners:goals' %}">Goals</a> / <a href="{% url 'runners:project' project.pk %}">{{ project.title }}</a>{% endblock %}
 {% block content %}
 <header class="dc-page-head"><div><h1>{{ goal.title }}</h1><p>{{ goal.get_state_display }}{% if goal.finished %} · {{ goal.finished|ago }}{% endif %}</p></div></header>
-<div class="dc-stack">
-  {% if goal.why %}<section class="dc-panel"><header class="dc-panel-head"><h2>Why</h2></header><div class="dc-panel-inner rn-answer">{{ goal.why|linebreaks }}</div></section>{% endif %}
+<div class="rn-split"><div class="dc-stack">
   <section class="dc-panel" id="criteria"><header class="dc-panel-head"><h2>Done when{% why 'criterion' %}</h2>{% if goal.total %}<span class="dc-tag">{{ goal.met }} of {{ goal.total }}</span>{% endif %}</header>
     {% for item in goal.criteria.all %}<div class="rn-row rn-criterion"><form method="post" action="{% url 'runners:criterion' item.pk %}">{% csrf_token %}<button class="rn-mark" aria-pressed="{% if item.met %}true{% else %}false{% endif %}"><span class="rn-box" aria-hidden="true">{% if item.met %}✓{% endif %}</span><span>{{ item.text }}</span></button></form>
       <form method="post" action="{% url 'runners:criterion' item.pk %}">{% csrf_token %}<button class="rn-quiet" name="action" value="remove" data-title="Remove this criterion?" data-confirm="{{ item.text }}" aria-label="Remove: {{ item.text }}">Remove</button></form></div>
@@ -17,11 +16,13 @@
       <button class="dc-button dc-button-primary">Send</button><p class="rn-help rn-full">The project manager and the departments receive this goal and its criteria.</p></form>
     {% elif busy %}<p>This project already has work in progress. <a href="{% url 'runners:project' project.pk %}">See it</a>.</p>{% else %}<p>First <a href="{% url 'runners:project' project.pk %}">set up the project manager</a>.</p>{% endif %}</div></section>
   <section class="dc-panel" id="work" data-live><header class="dc-panel-head"><h2>Work items</h2></header>{% for job in jobs %}{% include 'dashboard/_job_row.html' %}{% empty %}<p class="dc-empty-state">Nothing has been asked for this goal yet.</p>{% endfor %}</section>
+</div><aside class="dc-stack">
+  {% if goal.why %}<section class="dc-panel"><header class="dc-panel-head"><h2>Why</h2></header><div class="dc-panel-inner rn-answer">{{ goal.why|linebreaks }}</div></section>{% endif %}
   <section class="dc-panel"><header class="dc-panel-head"><h2>State</h2></header>
     <form class="dc-panel-inner rn-states" method="post" action="{% url 'runners:goal-move' goal.pk %}">{% csrf_token %}{% for key, label in states %}{% if key != goal.state %}<button class="dc-button{% if key == 'done' and goal.total and goal.met == goal.total %} dc-button-primary{% endif %}" name="state" value="{{ key }}">{{ label }}</button>{% endif %}{% endfor %}<button class="dc-button" name="state" value="earlier">Move up</button></form>
     <details class="rn-more" id="edit"><summary>Change or remove</summary>
       <form class="dc-panel-inner rn-form" method="post" action="{% url 'runners:goal-save' goal.pk %}">{% csrf_token %}<div class="rn-full"><label for="goal-title">What you want</label><input id="goal-title" name="title" maxlength="160" value="{{ goal.title }}"></div>
         <div class="rn-full"><label for="goal-why">Why (optional)</label><textarea id="goal-why" name="why" rows="3" maxlength="2000">{{ goal.why }}</textarea></div><button class="dc-button">Save</button></form>
       <form class="dc-panel-inner" method="post" action="{% url 'runners:goal-remove' goal.pk %}">{% csrf_token %}<button class="dc-button" data-title="Remove this goal?" data-confirm="Its criteria are deleted. The requests and their answers stay in Work items.">Remove goal</button></form></details></section>
-</div>
+</aside></div>
 {% endblock %}

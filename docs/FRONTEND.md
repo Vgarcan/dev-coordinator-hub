@@ -38,7 +38,8 @@ The project selector scopes Timeline to one project. Each bar spans the inclusiv
 | History | The branches of a project in three groups and its latest changes as a timeline. The lines are drawn in `runners/git_history.py` |
 | A request to the manager | Who works on it, the plan to approve or the question to answer, the comments, the tokens used and the answer |
 | Agents in turns | One page per shared request: who takes part, each note, the tokens used, the answer and the buttons to continue or end. Lists show it as a single entry |
-| Threads | What was asked and what was answered |
+| Threads | What was asked and what was answered: the list and the open one, side by side on a computer |
+| Spending | Where the work went, the models side by side, and what each subscription gives |
 | Agents, Settings | See [configuration](CONFIGURATION.md) |
 | Goals | What is happening in each project, its goals, how many criteria are met and the work done for each one |
 | Questions, Decisions | What waits for the owner, what was answered and what every agent has to respect. Both can be filtered by project |
@@ -54,6 +55,24 @@ Django answers every address and form with a full page, so the site works withou
 - Text in a form stays in the tab until Office accepts it. When the connection drops or the session ends, the page says so.
 
 Answers are Markdown from a model, so they are not trusted. `rich`, in `runners/templatetags/office.py`, turns them into HTML and keeps only a short list of tags. HTML written in an answer appears as text, images are left out and only http and https links work.
+
+### Arrangement
+
+A phone has one column. From 861 pixels each page takes one of these shapes, written in `runners.css`:
+
+| Shape | Class | Where |
+| --- | --- | --- |
+| Menu beside one part at a time | `rn-side` | Settings |
+| The work and, beside it, what helps to understand it | `rn-split` | A project, a request, a goal, History, Decisions |
+| The list and what is open | `rn-mail` | Threads |
+| Cards in columns that are rows on a phone | `rn-cards`, `rn-board`, `rn-two` | Projects, Agents, Goals, Questions |
+
+The tabs of a long page come from `runners/tabs.py`. Each one is an address (`?tab=team`), so it can be saved, survives
+a reload and needs no JavaScript. The view only sends the chosen part.
+
+Long lists go through `runners/lists.py`: one page at a time, with the total and a search when it helps. A link to one
+item opens the page that holds it. The tests fill the lists with a thousand of each, and check that a page never asks
+the database once for each row.
 
 To look at it with invented data, run `python backend/scripts/office_sample.py`. It uses a temporary database and listens only on 127.0.0.1.
 

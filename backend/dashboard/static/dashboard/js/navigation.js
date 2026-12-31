@@ -50,7 +50,7 @@
     window.scrollTo(0, 0);
   }
 
-  async function navigate(url, push = true) {
+  async function navigate(url, push = true, stay = false) {
     // A second tap cancels the first, so answers never arrive out of order.
     controller?.abort();
     const current = controller = new AbortController();
@@ -63,7 +63,7 @@
       if (push) history.pushState({}, '', address);
       show(result);
       const target = url.hash && document.getElementById(url.hash.slice(1));
-      target ? target.scrollIntoView() : window.scrollTo(0, 0);
+      if (!stay) target ? target.scrollIntoView() : window.scrollTo(0, 0);
       main.focus({preventScroll: true});
     } catch {
       if (!current.signal.aborted) fail('This could not be loaded. Check your connection.', url.href);
@@ -140,7 +140,8 @@
       if (url.origin !== location.origin || /^\/(admin|accounts|private|static)\//.test(url.pathname)) return;
       if (url.hash && url.pathname + url.search === location.pathname + location.search) return;
       event.preventDefault();
-      navigate(url);
+      // A list beside what it opens stays where it was. On a phone each one takes the whole screen.
+      navigate(url, true, link.dataset.dcStay !== undefined && matchMedia('(min-width:861px)').matches);
       return;
     }
     const idea = event.target.closest('[data-idea]');

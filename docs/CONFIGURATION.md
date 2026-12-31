@@ -240,7 +240,7 @@ forgets the original, with its place and date. An agent without a photo shows it
 Settings and the cockpit show how much of each plan is used, in its 5-hour and weekly counters. The
 runner asks the official program every 10 minutes and around each request. This calls no model.
 
-In Settings, under Provider accounts, each counter has a maximum. A new account starts with 80% in
+In Settings, under Accounts, each counter has a maximum. A new account starts with 80% in
 both (D-009), and you can change it:
 
 - At the maximum, requests wait and start by themselves when the counter restarts. Other accounts
@@ -257,8 +257,8 @@ you want to use it.
 
 #### Spending
 
-**Spending** shows where the work went by day, project, agent and model. Office works it out from what each step
-reported, so opening it uses no tokens.
+**Spending** shows where the work went by day, provider, project, agent and model. Office works it out from what each
+step reported, so opening it uses no tokens. **Compare** puts the models side by side.
 
 - Amounts are in **Office dollars (D$)**: one million is one real dollar at the provider's public price. You are
   not billed for them. They make work of different models and providers comparable.
@@ -266,11 +266,20 @@ reported, so opening it uses no tokens.
   not say, Office uses the table in `backend/runners/prices.py`. Update it when a price changes or a new model
   appears. A model that is not there is counted apart and never as free.
 - Each step keeps the price of its day, so a later change does not rewrite the past.
-- **What your plans are worth** compares how far an account's counters moved during each step with what that step
-  cost. It needs a runner from 0.10.0 on. Using the same account elsewhere at that moment makes the plan look
-  smaller than it is.
 - **Was it useful?** under an answer is only for you. With it, Spending shows what each useful answer cost,
   counting the ones that were not.
+
+**Subscriptions**, the third tab, is about each account, whatever the project:
+
+- The tokens taken out in the period and their worth at public prices, in real dollars.
+- What you pay a month, if you write it in Settings, under Accounts. It is only used to compare.
+- What 1% of each counter buys. Office compares how far the counters moved during each step with what the step cost.
+  From there comes how much the whole plan could give in a month.
+- The same figure week by week, and whether the last four weeks gave more or less than the four before.
+
+These figures need a runner from 0.10.0 on and at least 10 points of a counter, so they start empty. The counters are
+rounded, and the margin is always written next to the figure. Using the same account outside Office while an agent
+works makes the plan look smaller than it is, and a different mix of models can move the figure a little.
 
 Each request shows the tokens it read, reused and wrote, as the program reports them. A request that
 was stopped halfway may have no figures.
@@ -359,7 +368,7 @@ It needs runner 0.4.0 or later. Update the site first and then the runner.
 ### Sensitive changes
 
 Adding servers or accounts, signing in and enabling projects ask for the phone code again, which
-lasts 10 minutes. Removing access does not. Changes are recorded in Settings, under Latest changes.
+lasts 10 minutes. Removing access does not. Changes are recorded in Settings, under Changes.
 
 ### What the agent sees
 

@@ -37,8 +37,8 @@
     <div id="work" data-live {% if opened %}data-open{% endif %}>
     {% if mode == 'board' %}
       <div class="dc-board">
-        {% for title, jobs in columns %}<section class="dc-board-column"><h2>{{ title }} <span class="dc-tag">{{ jobs|length }}</span></h2>
-          {% for job in jobs %}{% include 'dashboard/_job_row.html' %}{% empty %}<p class="dc-empty-state">Nothing here</p>{% endfor %}</section>{% endfor %}
+        {% for title, jobs, total, more in columns %}<section class="dc-board-column"><h2>{{ title }} <span class="dc-tag">{{ total|floatformat:"0g" }}</span></h2>
+          {% for job in jobs %}{% include 'dashboard/_job_row.html' %}{% empty %}<p class="dc-empty-state">Nothing here</p>{% endfor %}{% if more is not None %}<a class="rn-all" href="{% querystring mode=None status=more page=None %}">See all {{ total|floatformat:"0g" }} →</a>{% endif %}</section>{% endfor %}
       </div>
     {% else %}
       <section class="dc-feed" aria-label="Work items">

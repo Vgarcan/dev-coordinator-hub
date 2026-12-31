@@ -16,7 +16,7 @@
 | G6. Add projects from Office (D-031) | A new project and one that already exists on the server can be added from any browser, only inside the projects folder | In use since 0.9.0. The owner still has to add one. GitHub is left for later |
 | G7. Recovery | The database is copied every day and one copy has been restored as a test | Restored once as a test on 2026-12-31, into a separate database: every table had the same rows. The daily copy is in use since 0.9.0 |
 | G8. Several accounts (D-034) | One Claude and one ChatGPT account work in the same project, each with its own maximum. The owner sees who uses each one and moves agents between them from the phone | In use since 2026-12-31 for Claude. ChatGPT is signed in and reports its counters, but no agent has worked with it yet |
-| G9. Know what the work costs (D-042 to D-044) | The owner sees where the work went and what a useful answer cost. Each project has a weekly budget and nothing starts when it runs out | Spending is ready in 0.10.0. The weekly budget waits for real figures |
+| G9. Know what the work costs (D-042 to D-044) | The owner sees where the work went and what a useful answer cost. Each project has a weekly budget and nothing starts when it runs out | Spending is in use since 0.10.0. Providers and subscriptions are ready in 0.11.0. The weekly budget waits for real figures |
 
 Order: G1, G5, G8, G7, G9, G3, G4, G6. G7 has to be ready before G4.
 
