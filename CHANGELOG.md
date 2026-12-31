@@ -4,7 +4,7 @@ Every version that has been in use, newest first. Office and its runner share on
 be the [MVP](docs/ROADMAP.md), the second number grows with new features and the third with corrections.
 Each version has a Git tag, such as `v0.9.0`, so it can be looked at or put back.
 
-## 0.11.0 · not in use yet
+## 0.11.0 · 2026-12-31
 
 - A new arrangement with the same colours. Settings, projects, Spending and Questions are split into tabs, each with
   its own address. A computer shows menus, people and details beside the work; a phone shows one thing at a time.
