@@ -20,7 +20,7 @@ This table is the reference for what works today. Older documents describe the f
 | 0 — Feasibility | Claude Code runs headless on the owner's server. Codex support is written and tested with a stand-in, not yet with a real account. Use of a company account is undecided (D-008) |
 | 1 — Read-only proof | **Done**, through Office instead of GitHub: requests go from the phone to the server and answers come back. Agents read a copy of the last commit inside a sandbox |
 | 2 — Controlled MVP | **Not started.** No agent can change a project. Approval of changes is still to be designed |
-| 3 — Pilot | Started: requests record their tokens, Claude accounts have usage limits (D-025), several agents can take turns on a request (D-026), and a project manager with departments is built and tested with a stand-in, not yet with a real account (D-027, D-028). No comparison with manual work yet |
+| 3 — Pilot | Started: requests record their tokens, Claude accounts have usage limits (D-025), several agents can take turns on a request (D-026), and a project manager with departments has answered its first real requests ([results](ROADMAP.md#first-real-tests), D-027, D-028). No comparison with manual work yet |
 | 4 — Product evolution | Office is in use for projects, agents, limits and answers. User stories, sprints and timeline cannot hold real records yet |
 
 ## Phases and exit gates
@@ -40,8 +40,8 @@ The existing static UI is a **demo**, not the read-only proof or a connected web
 
 The goals and their acceptance criteria are in the [roadmap to the MVP](ROADMAP.md).
 
-1. Try the project manager with a real account, on light models first. Compare tokens and quality with a single agent.
-2. Show the branches and history of each project, without changing them (D-030). Then add projects from Office (D-031).
+1. Return to an earlier state from Office, without deleting anything (D-030).
+2. Add projects from Office (D-031).
 3. Make user stories hold real records, so that a request can belong to one.
 4. Prove Codex with a real account.
 5. Design how the owner approves a change before any agent may write, and how to return to an earlier state (Phase 2, D-012, D-016 and D-030).

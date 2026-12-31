@@ -8,8 +8,8 @@
 
 | Goal | Accepted when | State |
 | --- | --- | --- |
-| G1. The project manager works with a real account | Three real requests end well: one answered by the manager, one by Development, one with a hire. A second request on the same files uses fewer tokens. All tests together stay under 100,000 tokens | Built and deployed. Real tests pending |
-| G2. See Git (D-030) | Each project shows its branches, who made each change, what is merged and what is not on GitHub. It uses no tokens and changes nothing | Not started |
+| G1. The project manager works with a real account | Three real requests end well: one answered by the manager, one by Development, one with a hire. A second request on the same files uses fewer tokens. All tests together stay under 100,000 tokens | Almost done. See [the first real tests](#first-real-tests) |
+| G2. See Git (D-030) | Each project shows its branches, who made each change, what is merged and what is not on GitHub. It uses no tokens and changes nothing | Built and tested, not deployed |
 | G3. Go back safely (D-030) | An accepted change can be undone from the phone. Nothing is deleted from the history, uncommitted work is saved first, and undoing can itself be undone | Not started |
 | G4. Agents make changes (D-012, D-016) | An agent works on its own branch. The owner sees the difference and the test results before accepting. Nothing reaches the main branch without that | Not started |
 | G5. Goals inside each project (D-032) | A project holds goals, acceptance criteria and decisions. A request can belong to a goal, agents receive only that goal, and the owner marks each criterion as met | Not started |
@@ -17,6 +17,21 @@
 | G7. Recovery | The database is copied every day and one copy has been restored as a test | Copies are made by hand before each deployment |
 
 Order: G1, G2, G3, G4, G5, G6. G7 has to be ready before G4.
+
+## First real tests
+
+2026-12-31, with Haiku for everyone and this repository as the project. New tokens, without what came from the cache:
+
+| Request | Who worked | Tokens | Result |
+| --- | --- | --- | --- |
+| A question about the code | Manager, Development | 49,600 | Right, with files and lines |
+| Another one about the same files | Manager, Development | 18,000 | Right. It opened one file instead of eight |
+| What the project is for | Manager | 4,300 | Right |
+| A list, hiring an Explorer | Manager, Development, Explorer | 24,900 | The Explorer's list was right. The request was ended before Development's last step, to stay under the maximum |
+
+In total 96,800 tokens, which moved the 5-hour counter of the account from 0% to 3%. Permission to hire and the token maximum both stopped the work as they should.
+
+What they changed: the manager now answers what is already known instead of passing it on, a hired specialist is told that its task is its whole job, notes about how a request was organised are no longer decisions, and the list of files is sent by folder. These changes have only been tested with a stand-in.
 
 ## Decisions for the owner
 

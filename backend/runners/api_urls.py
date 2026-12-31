@@ -8,6 +8,7 @@ urlpatterns = [
     path('pair/', api.pair, name='pair'),
     path('hello/', api.hello, name='hello'),
     path('sync/', api.sync, name='sync'),
+    path('history/', api.history, name='history'),
     path('sign-in/', api.sign_in, name='sign-in'),
     path('claim/', api.claim, name='claim'),
     path('jobs/<uuid:key>/events/', api.events, name='events'),

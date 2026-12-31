@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from runners.glossary import TERMS
-from runners.models import Account, Agent, Change, Entry, Job, JobEvent, Project, Relay, Runner
+from runners.models import Account, Agent, Change, Entry, History, Job, JobEvent, Project, Relay, Runner
 from runners.urls import urlpatterns
 from runners.tests import CARD, Base as RunnerBase
 from runners.templatetags.office import plain, rich
@@ -56,7 +56,9 @@ class WorkspaceTests(RunnerBase):
             self.job(project=managed, relay=relay, step=1, kind='lead', state='done', agent='head',
                      result={'action': 'ask', 'answer': '', 'hires': [], 'decisions': []})
         Entry.objects.create(project=managed, relay=relay, kind='question', author='head', text='Which?')
-        for path in (*SCREENS, f'/runners/projects/{self.project.pk}/', f'/runners/projects/{managed.pk}/', f'/runners/relays/{relay.pk}/',
+        History.objects.create(project=managed, mark='m', seen=timezone.now(), data={
+            'branch': 'x', 'base': 'main', 'base_commit': '', 'remote': '', 'changed': 0, 'more': False, 'branches': [], 'commits': []})
+        for path in (*SCREENS, f'/runners/projects/{self.project.pk}/', f'/runners/projects/{managed.pk}/', f'/runners/projects/{managed.pk}/history/', f'/runners/relays/{relay.pk}/',
                      f'/runners/jobs/{job.pk}/', f'/runners/agents/{self.agent.pk}/'):
             html = self.client.get(path).content.decode()
             ids = re.findall(r'\sid="([^"]+)"', html)

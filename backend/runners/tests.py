@@ -22,6 +22,7 @@ from django.utils import timezone
 from . import api_urls
 from .api import PAIRING, PAIRING_MAX, digest
 from .cards import clean_answer, clean_card, clean_note
+from . import git_history
 from .models import Account, Agent, Change, Entry, Job, JobEvent, Project, Relay, Runner
 from .templatetags.office import plain, rich
 
@@ -757,6 +758,65 @@ class RelayTests(Base):
         for bad in (None, {}, {**self.NOTE, 'files': 'x'}, {**self.NOTE, 'open': [1]}, {**self.NOTE, 'summary': ' '}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 clean_note(bad)
+
+
+@isolated_views
+class HistoryTests(Base):
+    """Branches and changes arrive from the server and are only shown."""
+    A, B, C, D = ('a' * 40, 'b' * 40, 'c' * 40, 'd' * 40)
+
+    def picture(self, **changes):
+        def commit(key, parents, subject, **more):
+            return {'id': key, 'parents': parents, 'time': int(timezone.now().timestamp()) - 9, 'author': 'Sam', 'helpers': [], 'subject': subject, 'unsent': False, **more}
+
+        def branch(name, key, ahead=0, **more):
+            return {'name': name, 'commit': key, 'here': True, 'ahead': ahead, 'behind': 0, 'unsent': 0, 'inside': '', **more}
+        return {'branch': 'new', 'base': 'main', 'base_commit': self.B, 'remote': 'GitHub', 'changed': 2, 'more': False,
+                'branches': [branch('new', self.D, 2, unsent=1), branch('step', self.C, 1, inside='new'), branch('main', self.B), branch('old', self.A)],
+                'commits': [commit(self.D, [self.C], '<b>Last</b>', unsent=True, helpers=['Claude']), commit(self.C, [self.A], 'Step'),
+                            commit(self.B, [self.A], 'Main'), commit(self.A, [], 'First')], **changes}
+
+    def send(self, status=200, project=None, **changes):
+        self.assertEqual(self.call('history', {'project': project or self.project.key, 'mark': 'm1', 'history': self.picture(**changes)}).status_code, status)
+
+    def test_from_the_server_to_the_screen(self):
+        self.client.force_login(self.staff)
+        page = reverse('runners:history', args=[self.project.pk])
+        self.assertContains(self.client.get(page), 'Nothing received yet')
+        reply = self.call('sync', {'version': '0.6.0', 'accounts': [], 'projects': [{'key': self.project.key, 'commit': 'a' * 40}]}).json()
+        self.assertEqual(reply['history'], {self.project.key: ''})
+        self.send()
+        html = self.client.get(page)
+        for words in ('&lt;b&gt;Last&lt;/b&gt;', 'Sam with Claude', 'Not on GitHub', '2 files', 'all of it is in new', 'Included in another branch (1)', 'Already in main (1)', 'Today'):
+            self.assertContains(html, words)
+        self.assertContains(self.client.get(reverse('runners:project', args=[self.project.pk])), 'See branches')
+        reply = self.call('sync', {'version': '0.6.0', 'accounts': [], 'projects': [{'key': self.project.key, 'commit': 'a' * 40}]}).json()
+        self.assertEqual(reply['history'], {self.project.key: 'm1'})
+        self.assertEqual(Client().get(page).status_code, 302)
+
+    def test_only_enabled_projects_and_clean_values(self):
+        commits = self.picture()['commits']
+        for bad in ({'changed': -1}, {'base_commit': 'x' * 40}, {'commits': [{**commits[0], 'parents': ['../x']}]}, {'commits': commits * 40},
+                    {'branches': [{'name': 'a\x00', 'commit': self.A}]}, {'commits': [{**commits[0], 'time': '1'}]}):
+            with self.subTest(bad=str(bad)[:60]):
+                self.send(400, **bad)
+        self.send(400, project='code/other')
+        Project.objects.update(enabled=False)
+        self.send(400)
+        self.assertEqual(self.call('sync', {'version': '0.6.0', 'accounts': [], 'projects': [{'key': self.project.key}]}).json()['history'], {})
+
+    def test_the_lines_join_where_the_work_does(self):
+        rows, _ = git_history.draw(self.picture()['commits'], self.B)
+        self.assertEqual([row['lane'] for row in rows], [1, 1, 0, 0])
+        # The branch comes down beside the main one and ends at the change they share.
+        self.assertEqual([len(row['lines']) for row in rows], [1, 2, 2, 2])
+        joined = [{'id': 'e' * 40, 'parents': [self.B, self.D]}, *self.picture()['commits']]
+        rows, width = git_history.draw(joined, 'e' * 40)
+        self.assertEqual([row['lane'] for row in rows], [0, 1, 1, 0, 0])
+        many = [{'id': f'{n:040x}', 'parents': ['f' * 40]} for n in range(30)]
+        rows, width = git_history.draw(many, '')
+        self.assertLessEqual(width, 100)
+        self.assertEqual(git_history.draw([], ''), ([], git_history.draw([], '')[1]))
 
 
 @isolated_views

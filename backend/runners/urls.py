@@ -7,6 +7,7 @@ app_name = 'runners'
 urlpatterns = [
     path('', views.index, name='index'),
     path('projects/<int:pk>/', views.project, name='project'),
+    path('projects/<int:pk>/history/', views.history, name='history'),
     path('projects/<int:pk>/team/', agent_views.add_team, name='team'),
     path('projects/<int:pk>/request/', views.request_job, name='request'),
     path('projects/<int:pk>/office/', desk_views.set_up, name='set-up'),

@@ -5,10 +5,11 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from dch_runner import agent, claude, cli, codex, jail, projects, providers, setup, signin, worker
+from dch_runner import agent, claude, cli, codex, history, jail, projects, providers, setup, signin, worker
 from dch_runner.config import ConfigError, check_folder
 from dch_runner.office import Office, OfficeError
 
@@ -308,7 +309,7 @@ class JobTests(unittest.TestCase):
     def test_what_is_known_and_decided_travels_apart(self):
         text = agent.write_prompt(job(kind='note', prompt='Why?', task='Read {a}', decided='Use A', comments='Hurry'), ['a.py'], False,
                                   [('a.py', 'the {start}')])
-        for words in ('Do only this:\nRead {a}', 'do not ask again:\nUse A', 'Hurry', 'a.py: the {start}', 'do not open them again'):
+        for words in ('This is your whole job:\nRead {a}', 'do not ask again:\nUse A', 'Hurry', 'a.py: the {start}', 'do not open them again'):
             self.assertIn(words, text)
         for bad in ('x', [1], [{'path': 'a'}], [{'path': 'a', 'blob': 'b', 'about': 'x' * 401}], [{'path': 'a', 'blob': 'b', 'about': ''}] * 401):
             with self.subTest(bad=str(bad)[:40]), self.assertRaises(agent.AgentError):
@@ -325,6 +326,40 @@ class JobTests(unittest.TestCase):
         rows = (('a.py', 'f1', 'One'), ('b.py', 'f2', 'Two'), ('gone.py', 'f3', 'Three'))
         self.assertEqual(worker.still_true(rows, {'a.py': 'f1', 'b.py': 'new'}), ([('a.py', 'One')], ['b.py', 'gone.py']))
         self.assertEqual(worker.still_true(rows, {}), ([], []))  # Git did not answer: keep the notebook.
+
+    def test_history_shows_branches_without_addresses(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path, far = Path(folder, 'project'), Path(folder, 'far.git')
+            repository(path)
+            subprocess.run(['git', 'init', '-q', '--bare', str(far)], check=True)
+            git(path, 'remote', 'add', 'origin', str(far))
+            git(path, 'push', '-q', 'origin', 'main')
+            git(path, 'switch', '-qc', 'one')
+            git(path, 'commit', '-q', '--allow-empty', '-m', 'Two\n\nCo-Authored-By: Helper <secret@example.invalid>')
+            git(path, 'switch', '-qc', 'two')
+            git(path, 'commit', '-q', '--allow-empty', '-m', 'Three')
+            git(path, 'push', '-q', 'origin', 'one')
+            (path / 'new.txt').write_text('x')
+            project = projects.describe('p', path)
+            found, before = history.read(project), history.mark(project)
+            self.assertEqual((found['branch'], found['base'], found['remote'], found['changed'], found['more']), ('two', 'main', 'the remote copy', 1, False))
+            self.assertEqual({row['name']: (row['ahead'], row['behind'], row['unsent'], row['inside'], row['here']) for row in found['branches']},
+                             {'two': (2, 0, 1, '', True), 'one': (1, 0, 0, 'two', True), 'main': (0, 0, 0, '', True)})
+            self.assertEqual([(row['subject'], row['helpers'], row['unsent']) for row in found['commits']],
+                             [('Three', [], True), ('Two', ['Helper'], False), ('uno', [], False)])
+            self.assertNotIn('example.invalid', str(found))
+            self.assertEqual(history.mark(projects.describe('p', path)), before)
+            git(path, 'branch', 'three')
+            self.assertNotEqual(history.mark(projects.describe('p', path)), before)
+            # Office only gets the projects it asked for, and only when it has another picture.
+            sent = []
+            work = SimpleNamespace(office=SimpleNamespace(post=lambda *args: sent.append(args)))
+            mark = history.mark(project)
+            worker.Worker.tell_history(work, {'p': project}, {'p': mark, 'other': ''})
+            worker.Worker.tell_history(work, {'p': project}, None)
+            self.assertEqual(sent, [])
+            worker.Worker.tell_history(work, {'p': project}, {'p': ''})
+            self.assertEqual([(address, body['project'], body['mark']) for address, body in sent], [('history/', 'p', mark)])
 
     def test_git_versions_of_files(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -344,7 +379,8 @@ class JobTests(unittest.TestCase):
 
     def test_large_projects_send_folders_instead_of_files(self):
         files = ['README.md'] + [f'src/part{number % 40}/deep/file{number}.py' for number in range(1500)]
-        self.assertEqual(projects.outline(files[:300]), files[:300])
+        self.assertEqual(projects.outline(['README.md', 'src/a.py', 'b.txt', 'src/b.py']), ['./ README.md, b.txt', 'src/ a.py, b.py'])
+        self.assertEqual(len(projects.outline(files[:300])), 41)
         short = projects.outline(files)
         self.assertEqual((len(short), short[0]), (41, 'README.md'))
         self.assertIn('src/part0/deep/ (38 files)', short)

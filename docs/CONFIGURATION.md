@@ -214,6 +214,19 @@ The runner compares the version Git keeps of each file with the one that was rea
 line is dropped and the file is read again. This uses no model. A project summary does not use the
 notebook: it is always written from the code. Agents can still open any file they need.
 
+### History
+
+Each project shows its branches and latest changes: what is still open, what another branch already
+includes, what the main branch has and what is not on GitHub yet. **See branches** opens the timeline.
+
+- The runner reads this with Git once a minute and sends it when something changed. It uses no model.
+- It only sends projects enabled in Settings, up to 40 branches and 80 changes: names, descriptions
+  and dates. E-mail addresses, file names and the address of the repository stay on the host.
+- It does not connect to GitHub, so what is there is as the server last fetched it.
+- The screen only looks. Going back to an earlier state is not built yet (D-030).
+
+It needs runner 0.6.0 or later.
+
 ### Agents in turns
 
 "Use several agents in turns", in the request form, sends one request to two, three or four agents.

@@ -19,6 +19,7 @@ CODE_LIFETIME = timedelta(minutes=15)  # A provider's device code stops working 
 OLDEST_RUNNER = (0, 2)
 RELAYS_SINCE = (0, 4)
 MANAGER_SINCE = (0, 5)
+HISTORY_SINCE = '0.6.0'
 HIRES = QUESTIONS = 3  # The most of each in one request.
 FRESH = timedelta(minutes=5)  # How long to trust a reading of the plan that says no, or says nothing.
 PERCENT = [MinValueValidator(1), MaxValueValidator(100)]
@@ -275,6 +276,15 @@ class Project(models.Model):
     @property
     def usable(self):
         return bool(self.available and self.enabled and self.commit and not self.runner.outdated)
+
+
+class History(models.Model):
+    """The branches and latest changes of a project, as its server last saw them. It is a picture: Git keeps the truth."""
+
+    project = models.OneToOneField(Project, related_name='history', on_delete=models.CASCADE)
+    mark = models.CharField(max_length=64)
+    data = models.JSONField()
+    seen = models.DateTimeField()
 
 
 class Relay(models.Model):

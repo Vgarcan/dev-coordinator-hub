@@ -35,6 +35,7 @@ The project selector scopes Timeline to one project. Each bar spans the inclusiv
 | Cockpit | Requests in progress, what only the owner can solve, how much of each plan is used and the latest activity. A new installation shows the next setup step instead |
 | Work items, Board | Every request, with filters, search, the answer in place and buttons to stop, repeat or decide |
 | Projects | Enabled projects. Each one has its project manager, what waits for the owner, its work, its departments, its notebook and its summary. Agents the owner calls directly are at the end |
+| History | The branches of a project in three groups and its latest changes as a timeline. The lines are drawn in `runners/git_history.py` |
 | A request to the manager | Who works on it, the plan to approve or the question to answer, the comments, the tokens used and the answer |
 | Agents in turns | One page per shared request: who takes part, each note, the tokens used, the answer and the buttons to continue or end. Lists show it as a single entry |
 | Threads | What was asked and what was answered |

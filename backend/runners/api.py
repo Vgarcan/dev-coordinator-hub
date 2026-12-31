@@ -18,7 +18,7 @@ from django.views.decorators.csrf import csrf_exempt
 
 from . import desk, notebook, relays
 from .cards import brief, clean_answer, clean_card, clean_note
-from .models import CODE_LIFETIME, WINDOWS, Account, Job, JobEvent, Project, Provider, Runner
+from .models import CODE_LIFETIME, WINDOWS, Account, History, Job, JobEvent, Project, Provider, Runner
 from .relays import notes_for, turn
 
 MAX_BODY = 512 * 1024
@@ -221,7 +221,38 @@ def sync(runner, body):
             for name, value in values.items():
                 setattr(item, name, value)
             item.save()
-    return JsonResponse({'ok': True, 'accounts': office_accounts(runner)})
+    return JsonResponse({'ok': True, 'accounts': office_accounts(runner), 'history': {
+        key: mark or '' for key, mark in runner.projects.filter(available=True, enabled=True).values_list('key', 'history__mark')}})
+
+
+@runner_view
+def history(runner, body):
+    """Keep the branches and changes of one enabled project. The runner sends them only when they change."""
+    project = runner.projects.filter(key=text(body, 'project', 200), available=True, enabled=True).first()
+    if not project:
+        raise BadRequest('Unknown project')
+    data = body.get('history')
+    if not isinstance(data, dict):
+        raise BadRequest('Invalid history')
+
+    def commit(row, name='commit', required=True):
+        value = text(row, name, 64, required)
+        if value and not re.fullmatch(r'[0-9a-f]{40,64}', value):
+            raise BadRequest(f'Invalid {name}')
+        return value
+    clean = {
+        'branch': text(data, 'branch', 200, required=False), 'base': text(data, 'base', 200, required=False),
+        'base_commit': commit(data, 'base_commit', required=False), 'remote': text(data, 'remote', 40, required=False),
+        'changed': number(data, 'changed', 1_000_000), 'more': data.get('more') is True,
+        'branches': [{'name': text(row, 'name', 200), 'commit': commit(row), 'here': row.get('here') is True,
+                      'inside': text(row, 'inside', 200, required=False),
+                      **{name: number(row, name, 1_000_000) for name in ('ahead', 'behind', 'unsent')}} for row in rows(data, 'branches', 60)],
+        'commits': [{'id': commit(row, 'id'), 'parents': [commit({'parent': item}, 'parent') for item in rows(row, 'parents', 8)],
+                     'time': number(row, 'time', 2**33), 'author': text(row, 'author', 80, required=False),
+                     'helpers': [text({'helper': item}, 'helper', 60) for item in rows(row, 'helpers', 3)],
+                     'subject': text(row, 'subject', 200, required=False), 'unsent': row.get('unsent') is True} for row in rows(data, 'commits', 120)]}
+    History.objects.update_or_create(project=project, defaults={'mark': text(body, 'mark', 64), 'data': clean, 'seen': timezone.now()})
+    return JsonResponse({'ok': True})
 
 
 def wanted_sign_in(runner):

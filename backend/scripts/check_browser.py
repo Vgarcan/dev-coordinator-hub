@@ -277,7 +277,7 @@ def check(page, url):
 
 
 SCREENS = ('/', '/tasks/', '/tasks/?mode=board', '/conversations/', '/activity/', '/stories/', '/timeline/', '/governance/', '/agent-api/',
-           '/runners/', '/runners/projects/3/', '/runners/agents/', '/runners/agents/1/', '/runners/projects/2/', '/runners/settings/', '/repositories/')
+           '/runners/', '/runners/projects/3/', '/runners/agents/', '/runners/agents/1/', '/runners/projects/2/', '/runners/projects/2/history/', '/runners/settings/', '/repositories/')
 
 
 def visitor(browser, address, session, errors, **options):
@@ -583,6 +583,15 @@ def check_desk(browser, address, session):
     expect(main.locator('#answer td').first).to_have_text('Home')
     expect(main.locator('#answer pre code')).to_contain_text('select_related("author")')
     photo('answer')
+
+    # The branches of the project, with their lines, and the way back to it.
+    page.go_back()
+    main.get_by_role('link', name='See branches').click()
+    expect(main.locator('h1')).to_have_text('History')
+    expect(main.locator('.rn-commits li')).to_have_count(9)
+    main.get_by_text('Included in another branch (1)').click()
+    expect(main.locator('#inside')).to_contain_text('all of it is in weekly-email')
+    photo('history')
 
     # One button gives a project its manager and its department.
     page.goto(address + '/runners/projects/3/')

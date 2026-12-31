@@ -6,7 +6,7 @@ import signal
 import threading
 import time
 
-from . import __version__, agent, checks, jail, projects, providers, signin
+from . import __version__, agent, checks, history, jail, projects, providers, signin
 from .agent import AgentError, Cancelled, NoUsage
 from .config import ConfigError, load
 from .office import Office, OfficeError
@@ -124,11 +124,22 @@ class Worker:
                           'dirty': item.dirty} for item in found.values()],
         })
         self.next_inventory = time.monotonic() + INVENTORY_SECONDS
+        self.tell_history(found, reply.get('history'))
         rows = reply.get('accounts', [])
         if rows != self.web_accounts:
             self.web_accounts = rows
             self.use(self.file)
             self.next_inventory = 0
+
+    def tell_history(self, found, wanted):
+        """Send branches and changes of the projects Office asks for, when they are not the ones it has."""
+        for key, known in wanted.items() if isinstance(wanted, dict) else ():
+            project = found.get(key)
+            if project and project.commit and (current := history.mark(project)) != known:
+                try:
+                    self.office.post('history/', {'project': key, 'mark': current, 'history': history.read(project)})
+                except OfficeError as error:
+                    say(f'History of {key}: {error}')  # The next round tries again.
 
     def attend(self, reply):
         """Start a sign-in requested in Office. It runs beside any job."""

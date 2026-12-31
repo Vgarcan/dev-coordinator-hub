@@ -135,3 +135,25 @@
 .rn-answer blockquote { padding-left:12px; border-left:3px solid var(--dc-line); color:var(--dc-muted); }
 .rn-answer pre code { color:inherit; font-size:inherit; overflow-wrap:normal; }
 .rn-answer hr { width:100%; margin:4px 0; border:0; border-top:1px solid var(--dc-line); }
+/* Branches and changes */
+.rn-now { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px; margin:0; padding:16px; }
+.rn-now dt { color:var(--dc-muted); font-size:13px; }
+.rn-now dd { margin:2px 0 0; font-weight:600; overflow-wrap:anywhere; }
+.rn-day { margin:0; padding:4px 0 8px; color:var(--dc-muted); font-size:13px; font-weight:600; }
+.rn-commits { margin:0; padding:0 16px 0 8px; list-style:none; }
+.rn-commits li { display:flex; gap:10px; }
+.rn-graph { position:relative; flex:0 0 var(--graph); }
+.rn-graph svg { position:absolute; inset:0; width:100%; height:100%; }
+.rn-graph path { fill:none; stroke:var(--lane); stroke-width:2; vector-effect:non-scaling-stroke; }
+.rn-graph i { position:absolute; top:50%; width:11px; height:11px; margin:-5.5px 0 0 -5.5px; border:2px solid var(--dc-surface); border-radius:50%; background:var(--lane); }
+.rn-merge .rn-graph i { background:var(--dc-surface); border-color:var(--lane); }
+.rn-commit { flex:1; min-width:0; padding:10px 0; }
+.rn-commit strong { display:block; font-size:15px; font-weight:600; line-height:1.4; overflow-wrap:anywhere; }
+.rn-merge .rn-commit strong { color:var(--dc-muted); font-weight:500; }
+.rn-commit small { color:var(--dc-muted); font-size:13px; }
+.rn-names { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 4px; }
+.rn-names .dc-tag { max-width:100%; overflow-wrap:anywhere; white-space:normal; }
+.rn-unsent { color:var(--dc-warn); font-weight:600; }
+.lane0 { --lane:#2459bd; } .lane1 { --lane:#b4621b; } .lane2 { --lane:#7d4a9e; } .lane3 { --lane:#2b7f8c; } .lane4 { --lane:#a83f56; } .lane5 { --lane:#6b7688; }
+[data-dc-theme=dark] .lane0 { --lane:#8ab0f5; } [data-dc-theme=dark] .lane1 { --lane:#e2a262; } [data-dc-theme=dark] .lane2 { --lane:#c79be2; }
+[data-dc-theme=dark] .lane3 { --lane:#74c3cf; } [data-dc-theme=dark] .lane4 { --lane:#eb91a4; } [data-dc-theme=dark] .lane5 { --lane:#a7b1c2; }

@@ -93,7 +93,7 @@ def fill(empty):
     from django.contrib.auth.models import User
     from django.contrib.sessions.backends.db import SessionStore
     from django.utils import timezone
-    from runners.models import Account, Agent, Change, Entry, FileNote, Job, JobEvent, Project, Relay, Runner
+    from runners.models import Account, Agent, Change, Entry, FileNote, History, Job, JobEvent, Project, Relay, Runner
     from runners.relays import snapshot
     from runners.roles import DEPARTMENTS, MANAGER, ROLES, model_for
     now = timezone.now()
@@ -104,7 +104,7 @@ def fill(empty):
     session.save()
     if not empty:
         home = Runner.objects.create(
-            name='home', token_sha256='0' * 64, version='0.5.0', last_seen=now + timedelta(days=1), max_minutes=30,
+            name='home', token_sha256='0' * 64, version='0.6.0', last_seen=now + timedelta(days=1), max_minutes=30,
             timeout_minutes=15, checks=[{'name': 'git', 'problem': ''}],
             providers=[{'name': 'claude', 'version': '2.1', 'models': ['opus', 'sonnet', 'haiku'], 'sign_in': False},
                        {'name': 'codex', 'version': '0.180', 'models': ['gpt-6.3-astra', 'gpt-6-luna'], 'sign_in': True}])
@@ -193,6 +193,20 @@ def fill(empty):
         Entry.objects.create(project=blog, relay=table, kind='decision', author='Development', text='Images keep their original size on the server.')
         for path, about in (('blog/views.py', 'Lists recipes; the home page asks once per recipe.'), ('blog/models.py', 'Recipe, Photo and Tag.'), ('README.md', 'How to start and test the blog.')):
             FileNote.objects.create(project=blog, path=path, blob='0' * 40, about=about)
+        def change(number, parents, hours, subject, helpers=(), unsent=False):
+            return {'id': f'{number:x}' * 20, 'parents': [f'{item:x}' * 20 for item in parents], 'time': int((now - timedelta(hours=hours)).timestamp()),
+                    'author': 'Sam', 'helpers': list(helpers), 'subject': subject, 'unsent': unsent}
+
+        def branch(name, number, ahead, behind=0, unsent=0, inside='', here=True):
+            return {'name': name, 'commit': f'{number:x}' * 20, 'here': here, 'ahead': ahead, 'behind': behind, 'unsent': unsent, 'inside': inside}
+        History.objects.create(project=blog, mark='sample', seen=now, data={
+            'branch': 'weekly-email', 'base': 'main', 'base_commit': f'{0xa7:x}' * 20, 'remote': 'GitHub', 'changed': 2, 'more': True,
+            'branches': [branch('weekly-email', 0xa9, 3, 1, unsent=1), branch('email-template', 0xa8, 2, 1, inside='weekly-email'), branch('main', 0xa7, 0),
+                         branch('faster-home', 0xa4, 1, 3, here=False), branch('search-index', 0xa5, 0)],
+            'commits': [change(0xa9, [0xa8], 1, 'Send the email on Fridays', ['Claude Sonnet'], True), change(0xa8, [0xa6], 5, 'Write the email template', ['Claude Haiku']),
+                        change(0xa7, [0xa3, 0xa5], 7, 'Join the search index'), change(0xa6, [0xa3], 26, 'Collect the recipes of the week'),
+                        change(0xa5, [0xa2], 28, 'Add an index to the search', ['Claude Sonnet']), change(0xa4, [0xa2], 30, 'Ask for all recipes at once'),
+                        change(0xa3, [0xa2], 50, 'Correct a date on the home page'), change(0xa2, [0xa1], 75, 'Show the author of each recipe'), change(0xa1, [], 99, 'Start the blog')]})
         running = job(shop, 'Security', 'personal', 'running', timedelta(minutes=1), kind='ask', model='opus', effort='high',
                       prompt='Review the security: exposed keys, permissions and unvalidated input.')
         for number, text in enumerate(('Copy ready (a1b2c3d)', 'Reads README.md', 'Reads shop/permissions.py')):

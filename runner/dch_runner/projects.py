@@ -115,9 +115,13 @@ def tree(root, limit=1500):
 
 
 def outline(files, limit=300):
-    """A map worth its tokens: every file of a small project, or the folders of a large one."""
+    """A map worth its tokens: every file of a small project, by folder, or the folders of a large one."""
     if len(files) <= limit:
-        return files
+        folders = {}
+        for name in files:
+            folder, _, file = name.rpartition('/')
+            folders.setdefault(folder, []).append(file)
+        return [f'{folder or "."}/ {", ".join(names)}' for folder, names in folders.items()]  # Each folder is written once.
     top = [name for name in files if '/' not in name][:50]
     inner = [name.split('/')[:-1] for name in files if '/' in name]
     for depth in (4, 3, 2, 1):
