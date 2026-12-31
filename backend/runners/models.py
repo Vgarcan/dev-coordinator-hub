@@ -51,6 +51,8 @@ class Runner(models.Model):
     max_minutes = models.PositiveSmallIntegerField(default=15)
     providers = models.JSONField(default=list, blank=True)
     checks = models.JSONField(default=list, blank=True)
+    # The folder where it may start projects, and the names of the ones it could link. Empty when its owner chose none.
+    places = models.JSONField(null=True, blank=True)
     sync_wanted = models.BooleanField(default=False)
     last_seen = models.DateTimeField(null=True, blank=True)
     created = models.DateTimeField(auto_now_add=True)
@@ -276,6 +278,46 @@ class Project(models.Model):
     @property
     def usable(self):
         return bool(self.available and self.enabled and self.commit and not self.runner.outdated)
+
+
+class Start(models.Model):
+    """A project the owner asked a server to start, or to link when it already exists there."""
+
+    class Kind(models.TextChoices):
+        NEW = 'new', 'New project'
+        LINK = 'link', 'Existing project'
+
+    class State(models.TextChoices):
+        REQUESTED = 'requested', 'Waiting for the server'
+        SENT = 'sent', 'The server is on it'
+        DONE = 'done', 'Ready'
+        FAILED = 'failed', 'Not done'
+
+    runner = models.ForeignKey(Runner, related_name='starts', on_delete=models.CASCADE)
+    kind = models.CharField(max_length=4, choices=Kind.choices)
+    name = models.CharField(max_length=40)
+    about = models.TextField(blank=True)
+    source = models.CharField(max_length=200, blank=True)  # One of the names the server offered.
+    state = models.CharField(max_length=9, choices=State.choices, default=State.REQUESTED)
+    problem = models.CharField(max_length=300, blank=True)
+    project = models.ForeignKey(Project, null=True, blank=True, on_delete=models.SET_NULL)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created', '-pk']
+
+    @property
+    def key(self):
+        return f'{self.runner.places["folder"]}/{self.name}' if self.runner.places else ''
+
+    @property
+    def is_open(self):
+        return self.state in (self.State.REQUESTED, self.State.SENT)
+
+    @property
+    def silent(self):
+        """The server took it and never said how it went."""
+        return self.state == self.State.SENT and timezone.now() - self.created > timedelta(minutes=5)
 
 
 class History(models.Model):

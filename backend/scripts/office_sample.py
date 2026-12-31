@@ -104,7 +104,7 @@ def fill(empty):
     session.save()
     if not empty:
         home = Runner.objects.create(
-            name='home', token_sha256='0' * 64, version='0.8.0', last_seen=now + timedelta(days=1), max_minutes=30,
+            name='home', token_sha256='0' * 64, version='0.9.0', last_seen=now + timedelta(days=1), max_minutes=30,
             timeout_minutes=15, checks=[{'name': 'git', 'problem': ''}],
             providers=[{'name': 'claude', 'version': '2.1', 'models': ['opus', 'sonnet', 'haiku'], 'sign_in': False},
                        {'name': 'codex', 'version': '0.180', 'models': ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6-luna'], 'sign_in': True}])
@@ -162,7 +162,7 @@ def fill(empty):
             tokens_in=16_000, tokens_cached=9_000, tokens_out=700, used_model='gpt-6-luna', result=NOTES[1])
 
         def answered(action, **values):
-            return {'action': action, 'answer': '', 'question': '', 'options': [], 'suggestion': '', 'department': '', 'hires': [], 'decisions': [], **values}
+            return {'action': action, 'answer': '', 'question': '', 'options': [], 'suggestion': '', 'department': '', 'hires': [], **values}
         for project in (shop, blog):
             manager, head = position(project, MANAGER, 'manager', claude), position(project, DEPARTMENTS['development'], 'head', claude)
         first, lead = ({**snapshot(agent), 'part': part} for agent, part in ((manager, 'manager'), (head, 'lead')))
@@ -182,7 +182,7 @@ def fill(empty):
         turn(table, 1, 'manage', answered('assign', department='Development'), timedelta(minutes=44), 2_100)
         turn(table, 2, 'lead', answered('hire', hires=[{'who': 'Explorer', 'task': 'Find the slow queries'}]), timedelta(minutes=42), 5_400)
         turn(table, 3, 'note', {'summary': 'The home page asks the database once per recipe.', 'files': ['blog/views.py:31'], 'open': []}, timedelta(minutes=39), 8_300)
-        turn(table, 4, 'lead', answered('answer', answer=TABLE, decisions=['Images keep their original size on the server.']), timedelta(minutes=36), 6_200)
+        turn(table, 4, 'lead', answered('answer', answer=TABLE), timedelta(minutes=36), 6_200)
         ask = request('Let readers save their favourite recipes.', [first, lead, lead], hold='question')
         turn(ask, 1, 'manage', answered('assign', department='Development'), timedelta(minutes=16), 2_000)
         turn(ask, 2, 'lead', answered('ask', question='Should readers need an account to save recipes?', options=['Yes, with an account', 'No, keep them on the device'],

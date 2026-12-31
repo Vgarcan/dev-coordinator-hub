@@ -18,7 +18,7 @@ from django.views.decorators.csrf import csrf_exempt
 
 from . import desk, notebook, relays
 from .cards import brief, clean_answer, clean_card, clean_note
-from .models import CODE_LIFETIME, WINDOWS, Account, History, Job, JobEvent, Project, Provider, Runner
+from .models import CODE_LIFETIME, WINDOWS, Account, History, Job, JobEvent, Project, Provider, Runner, Start
 from .relays import notes_for, turn
 
 MAX_BODY = 512 * 1024
@@ -167,6 +167,25 @@ def read_tokens(body):
             'tokens_out': number(data, 'output', 10**12), 'used_model': text(data, 'model', 80, required=False)}
 
 
+def read_places(body):
+    """The folder where this server may start projects, and the ones it could link. Only names."""
+    data = body.get('places')
+    if data is None:
+        return None
+    if not isinstance(data, dict):
+        raise BadRequest('Invalid places')
+    return {'folder': text(data, 'folder', 40), 'existing': [text({'name': item}, 'name', 200) for item in rows(data, 'existing', 200)]}
+
+
+def finish_starts(runner, found):
+    """A project the owner asked for has appeared. They typed their code to ask for it, so it starts enabled."""
+    for item in runner.starts.filter(state=Start.State.SENT):
+        project = found.get(item.key)
+        if project:
+            Project.objects.filter(pk=project.pk).update(enabled=True)
+            Start.objects.filter(pk=item.pk).update(state=Start.State.DONE, project=project)
+
+
 def sync_accounts(runner, reported):
     known = {item.name: item for item in runner.accounts.all()}
     for name, values in reported.items():
@@ -199,7 +218,7 @@ def sync(runner, body):
     if type(minutes) is not int or not 1 <= minutes <= 240:
         raise BadRequest('Invalid max_minutes')
     state = {
-        'version': text(body, 'version', 20), 'max_minutes': minutes, 'sync_wanted': False,
+        'version': text(body, 'version', 20), 'max_minutes': minutes, 'sync_wanted': False, 'places': read_places(body),
         'providers': [{
             'name': text(row, 'name', 20), 'version': text(row, 'version', 40, required=False),
             'models': [text({'model': item}, 'model', 80) for item in rows(row, 'models', 40)],
@@ -211,6 +230,7 @@ def sync(runner, body):
     with transaction.atomic():
         if any(getattr(runner, name) != value for name, value in state.items()):
             Runner.objects.filter(pk=runner.pk).update(**state)
+            runner.places = state['places']
         sync_accounts(runner, accounts)
         known = {item.key: item for item in runner.projects.all()}
         runner.projects.filter(available=True).exclude(key__in=projects).update(available=False)
@@ -221,6 +241,8 @@ def sync(runner, body):
             for name, value in values.items():
                 setattr(item, name, value)
             item.save()
+            known[key] = item
+        finish_starts(runner, {key: known[key] for key in projects})
     return JsonResponse({'ok': True, 'accounts': office_accounts(runner), 'history': {
         key: mark or '' for key, mark in runner.projects.filter(available=True, enabled=True).values_list('key', 'history__mark')}})
 
@@ -267,6 +289,22 @@ def wanted_sign_in(runner):
     return None
 
 
+def wanted_start(runner):
+    """Hand over one requested project, once."""
+    item = runner.starts.filter(state=Start.State.REQUESTED).order_by('created').first() if runner.places else None
+    if item and Start.objects.filter(pk=item.pk, state=Start.State.REQUESTED).update(state=Start.State.SENT):
+        return {'id': item.pk, 'kind': item.kind, 'name': item.name, 'about': item.about, 'source': item.source}
+    return None
+
+
+@runner_view
+def folders(runner, body):
+    """Why a requested project could not be started or linked. When it works, the project appears by itself."""
+    number(body, 'id', 2**60)
+    Start.objects.filter(pk=body['id'], runner=runner, state=Start.State.SENT).update(state=Start.State.FAILED, problem=text(body, 'error', 300))
+    return JsonResponse({'ok': True})
+
+
 @runner_view
 def sign_in(runner, body):
     """Show the provider's link and one-time code to the owner. No credential passes through here."""
@@ -295,7 +333,7 @@ def sign_in(runner, body):
 @runner_view
 def claim(runner, body):
     """Hand over the oldest queued job. A runner works on one job at a time."""
-    reply = {'job': None, 'sync': runner.sync_wanted, 'sign_in': wanted_sign_in(runner)}
+    reply = {'job': None, 'sync': runner.sync_wanted, 'sign_in': wanted_sign_in(runner), 'folder': wanted_start(runner)}
     mine = Job.objects.filter(project__runner=runner)
     desk.wake(runner)
     if not mine.filter(state__in=Job.OPEN).exists():
@@ -345,7 +383,7 @@ def events(runner, body, key):
         entries.append(JobEvent(job=job, seq=seq, text=text(row, 'text', 500)))
     if entries:
         JobEvent.objects.bulk_create(entries, ignore_conflicts=True)
-    return JsonResponse({'cancel': job.cancel_requested, 'sign_in': wanted_sign_in(runner)})
+    return JsonResponse({'cancel': job.cancel_requested, 'sign_in': wanted_sign_in(runner), 'folder': wanted_start(runner)})
 
 
 @runner_view

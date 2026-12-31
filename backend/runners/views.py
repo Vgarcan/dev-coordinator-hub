@@ -79,6 +79,7 @@ def project(request, pk):
         'templates': [(key, role) for key, role in ROLES.items() if key not in taken], 'starting': not taken and not item.runner.manages,
         'accounts': Account.objects.filter(runner=item.runner_id).order_by('-ready', 'name'),
         'goals': list(goals.of(item).filter(state__in=['active', 'planned'])[:6]), 'open_job': open_job, 'picture': History.objects.filter(project=item).first(),
+        'study': bool(manager and manager.account.ready and item.usable and not item.card and not jobs),
         'prompt': previous.prompt if previous and managed else '', 'direct_prompt': previous.prompt if previous and not managed else '',
         'direct': bool(previous and not managed),
         'chosen_agent': previous.agent if previous else jobs[0].agent if jobs else '',

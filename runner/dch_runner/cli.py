@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from . import __version__, checks, jail, projects, providers, setup
+from . import __version__, checks, jail, places, projects, providers, setup
 from .config import ConfigError, default_path, load
 from .office import Office, OfficeError
 from .worker import run
@@ -21,6 +21,13 @@ def scan(path, options):
 def allow(path, options):
     found = setup.add_folder(path, options.folder, options.name)
     print(f'Allowed. Repositories: {", ".join(found) or "none"}. Enable them in Office, in Settings.')
+
+
+def projects_folder(path, options):
+    config = setup.projects_folder(path, options.folder, options.existing)
+    print(f'Office may start projects in {config.places.folder.path}.')
+    if config.places.existing:
+        print(f'It may also link {len(places.existing(config))} projects that already exist.')
 
 
 def pair(path, options):
@@ -102,6 +109,10 @@ def main(argv=None):
     item = commands.add_parser('allow', help='adds a folder Office may see')
     item.add_argument('folder')
     item.add_argument('--name')
+    item = commands.add_parser('projects', help='chooses the folder where Office may start projects')
+    item.add_argument('folder')
+    item.add_argument('--existing', action='append', default=[], metavar='FOLDER',
+                      help='also let Office link the projects this folder already has')
     item = commands.add_parser('login', help='signs in to an account, in this terminal')
     item.add_argument('account')
     commands.add_parser('doctor', help='checks this server')
@@ -114,7 +125,7 @@ def main(argv=None):
     try:
         if options.command == 'run':
             return run(load(path), once=options.once)
-        return {'setup': install, 'pair': pair, 'scan': scan, 'allow': allow, 'login': login,
+        return {'setup': install, 'pair': pair, 'scan': scan, 'allow': allow, 'projects': projects_folder, 'login': login,
                 'doctor': doctor, 'service': service}[options.command](path, options)
     except (ConfigError, OfficeError, jail.JailError) as error:
         print(f'Error: {error}', file=sys.stderr)

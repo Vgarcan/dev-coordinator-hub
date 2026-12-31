@@ -108,6 +108,33 @@ def add_folder(path, folder, name=None):
     return list(projects.discover([item for item in config.folders if item.path == folder]))
 
 
+def projects_folder(path, folder, existing=()):
+    """Choose where Office may start projects. The folder is created and allowed when it is not yet."""
+    folder = Path(folder).expanduser().absolute()
+    try:
+        folder.mkdir(exist_ok=True)
+    except OSError as error:
+        raise ConfigError(f'{folder} could not be created: {error.strerror}.') from None
+    folder = folder.resolve()
+    if (folder / '.git').exists():
+        raise ConfigError(f'{folder} is a project itself. Choose a folder that contains projects.')
+    if not any(item.path == folder for item in load(path).folders):
+        add_folder(path, folder)
+    name = next(item.name for item in load(path).folders if item.path == folder)
+    for item in existing:
+        if not Path(item).expanduser().is_dir():
+            raise ConfigError(f'{item} is not a folder.')
+    before = path.read_text(encoding='utf-8')
+    rest = re.sub(r'(?m)^\[projects\][^\n]*\n(?:(?!\[)[^\n]*(?:\n|\Z))*', '', before)
+    roots = ', '.join(toml_text(Path(item).expanduser().resolve()) for item in existing)
+    write_private(path, f'{rest.rstrip()}\n\n[projects]\nfolder = {toml_text(name)}\nexisting = [{roots}]\n')
+    try:
+        return load(path)
+    except ConfigError:
+        write_private(path, before)
+        raise
+
+
 def choose_folders(path):
     found = list(projects.repositories(Path.home().resolve(), 2))
     print('\nWhat may Office see on this server? The projects you choose will appear disabled in Settings.')
@@ -197,6 +224,13 @@ def setup(path, options, default):
         create(path, url, name, pair(url, name))
     if not load(path).folders:
         choose_folders(path)
+    if not load(path).places:
+        folder = input('\nFolder where Office may start new projects, for example ~/projects (Enter: none): ').strip()
+        if folder:
+            try:
+                projects_folder(path, folder)
+            except ConfigError as error:
+                print(f'  {error}')
     try:
         sign_in(path)
     except (ConfigError, jail.JailError) as error:

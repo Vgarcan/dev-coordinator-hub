@@ -6,7 +6,7 @@ import signal
 import threading
 import time
 
-from . import __version__, agent, checks, history, jail, projects, providers, signin
+from . import __version__, agent, checks, history, jail, places, projects, providers, signin
 from .agent import AgentError, Cancelled, NoUsage
 from .config import ConfigError, load
 from .office import Office, OfficeError
@@ -47,6 +47,7 @@ class Worker:
         self.usage, self.unmetered = {}, set()
         self.providers, self.checks, self.web_accounts = [], [], []
         self.signing_in = {}
+        self.offered = []
         self.use(config)
 
     def use(self, config):
@@ -105,18 +106,20 @@ class Worker:
             self.providers = providers.describe(self.config)
             self.checks = [{'name': agent.plain(name, 120), 'problem': agent.plain(problem)}
                            for name, problem in checks.run(self.file)]
+            self.offered = list(places.existing(self.config))
             self.next_review = time.monotonic() + REVIEW_SECONDS
         for item in self.config.accounts:
             # An account that has just signed in shows its figures at once.
             if self.ready[item.name] and (review or item.name not in self.usage):
                 self.measure(item)
-        found = projects.discover(self.config.folders)
+        found = places.discover(self.config)
         in_file = {item.name for item in self.file.accounts}
         reply = self.office.post('sync/', {
             'version': __version__,
             'max_minutes': self.config.timeout_minutes,
             'providers': self.providers,
             'checks': self.checks,
+            'places': {'folder': self.config.places.folder.name, 'existing': self.offered} if self.config.places else None,
             'accounts': [{'name': item.name, 'provider': item.provider, 'in_file': item.name in in_file,
                           'ready': self.ready[item.name],
                           **({'usage': self.usage[item.name]} if item.name in self.usage else {})}
@@ -143,7 +146,17 @@ class Worker:
                     say(f'History of {key}: {error}')  # The next round tries again.
 
     def attend(self, reply):
-        """Start a sign-in requested in Office. It runs beside any job."""
+        """Do what Office asks beside any job: a new project, a link to an old one or a sign-in."""
+        if isinstance(order := reply.get('folder'), dict):
+            say(f'Project requested from Office: {agent.plain(order.get("name"), 60)}')
+            problem = places.arrange(self.config, order)
+            if problem:
+                try:
+                    self.office.post('folders/', {'id': order.get('id'), 'error': problem})
+                except OfficeError as error:
+                    say(str(error))  # Office says by itself that there was no answer.
+            self.offered = list(places.existing(self.config))
+            self.next_inventory = 0  # The next round shows it, and that tells Office that it is done.
         name = reply.get('sign_in')
         account = next((item for item in self.config.accounts if item.name == name), None)
         busy = self.signing_in.get(name)
@@ -161,7 +174,7 @@ class Worker:
     def execute(self, job, count):
         """Run one job. Office chose names, this host decides what they mean."""
         account = next((item for item in self.config.accounts if item.name == job.account), None)
-        project = projects.discover(self.config.folders).get(job.project)
+        project = places.discover(self.config).get(job.project)
         if not account or not project or not project.commit:
             raise AgentError('not_allowed')
         folder = self.config.state_dir / 'jobs' / job.id

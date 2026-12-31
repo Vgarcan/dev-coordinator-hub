@@ -1,7 +1,7 @@
 """Everything a working installation needs, in the order it is needed."""
 import shutil
 
-from . import jail, projects, providers
+from . import jail, places, projects, providers
 
 
 def run(config):
@@ -22,6 +22,11 @@ def run(config):
         yield f'Account {account.name}', '' if ready else f'run dch-runner login {account.name}'
     for folder in config.folders:
         count = len(list(projects.repositories(folder.path, folder.depth)))
+        if config.places and config.places.folder == folder:
+            count += len(places.links(config))
+            if not count:
+                yield f'Folder {folder.name}: ready for new projects', ''
+                continue
         yield (f'Folder {folder.name}: {count} repositories', '') if count else (
             f'Folder {folder.name}', 'has no git repositories')
     if not config.folders:

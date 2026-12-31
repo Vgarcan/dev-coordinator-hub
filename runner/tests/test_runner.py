@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from dch_runner import agent, claude, cli, codex, history, jail, projects, providers, setup, signin, worker
+from dch_runner import agent, claude, cli, codex, history, jail, places, projects, providers, setup, signin, worker
 from dch_runner.config import ConfigError, check_folder
 from dch_runner.office import Office, OfficeError
 
@@ -296,6 +296,14 @@ class JobTests(unittest.TestCase):
         with self.assertRaises(agent.AgentError):
             job(kind='lead', prompt='x')
 
+    def test_a_proposal_starts_from_the_code(self):
+        for kind in ('lead', 'ask'):
+            item = self.office() if kind == 'lead' else job(kind='ask', prompt='Plan it')
+            text = agent.write_prompt(item, ['a.py'], False, [('a.py', 'x')])
+            self.assertIn('open every file you would change', text)
+            self.assertIn('for example to propose a change', text)
+        self.assertNotIn('decisions', agent.schema(self.office())['properties'])
+
     def test_the_manager_has_no_tools_and_no_map(self):
         text = agent.write_prompt(self.office('manage'), ['secret_name.py'], False)
         self.assertNotIn('secret_name.py', text)
@@ -463,6 +471,88 @@ class WebAccountTests(Case):
         self.assertEqual(config.with_web_accounts(None).accounts, config.accounts)
         self.setup.edit('[programs]', 'web_accounts = false\n[programs]')
         self.assertEqual(len(self.setup.load().with_web_accounts(rows).accounts), 1)
+
+
+class PlacesTests(Case):
+    """Projects that Office starts or links, always inside the folder the owner chose."""
+
+    def setUp(self):
+        super().setUp()
+        self.old = repository(self.setup.root / 'elsewhere/site')
+        self.home = self.setup.root / 'mine'
+        self.config = setup.projects_folder(self.setup.file, self.home, [self.setup.root])
+
+    def order(self, kind='new', **values):
+        return places.arrange(self.config, {'kind': kind, 'name': 'shop', 'about': 'Sells things', 'source': '', **values})
+
+    def test_the_command_creates_the_folder_and_can_be_repeated(self):
+        self.assertTrue(self.home.is_dir())
+        self.assertEqual((self.config.places.folder.name, self.config.places.existing), ('mine', (self.setup.root,)))
+        again = setup.projects_folder(self.setup.file, self.home)
+        self.assertEqual((again.places.existing, len(again.folders), self.setup.file.read_text().count('[projects]')), ((), 2, 1))
+        with self.assertRaisesRegex(ConfigError, 'a project itself'):
+            setup.projects_folder(self.setup.file, self.old)
+        with self.assertRaisesRegex(ConfigError, 'too wide'):
+            setup.projects_folder(self.setup.file, Path.home())
+        self.setup.edit('folder = "mine"', 'folder = "other"')
+        with self.assertRaisesRegex(ConfigError, 'no allowed folder called "other"'):
+            self.setup.load()
+
+    def test_a_new_project_can_be_used_at_once(self):
+        self.assertEqual(self.order(), '')
+        found = places.discover(self.config)['mine/shop']
+        self.assertEqual((found.branch, bool(found.commit), found.dirty), ('main', True, False))
+        self.assertIn('Sells things', (self.home / 'shop/README.md').read_text())
+        self.assertIn('already something called shop', self.order())
+
+    def test_names_that_are_not_names(self):
+        for name in ('../x', 'a/b', '.git', '', None, 'node_modules', 'x' * 41, 'a b'):
+            with self.subTest(name=name):
+                self.assertIn('not valid', self.order(name=name))
+        self.assertIn('does not accept', self.order('delete'))
+        self.assertIn('does not accept', self.order(about='x' * 2001))
+        self.assertEqual(list(self.home.iterdir()), [])
+        self.assertIn('no projects folder', places.arrange(dataclasses.replace(self.config, places=None), {'kind': 'new', 'name': 'a', 'about': ''}))
+
+    def test_a_failure_leaves_nothing_behind(self):
+        with patch.object(places, '_git', side_effect=places.PlaceError('no git')):
+            self.assertEqual(self.order(), 'no git')
+        self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_linking_one_that_already_exists(self):
+        # What Office already sees is not offered, and neither is what holds the runner's own files.
+        self.assertEqual(list(places.existing(self.config)), ['elsewhere/site'])
+        self.assertEqual(self.order('link', source='elsewhere/site'), '')
+        found = places.discover(self.config)
+        self.assertEqual(found['mine/shop'].path, self.old)
+        self.assertEqual(places.existing(self.config), {})
+        for source in ('elsewhere/site', '../..', str(self.old), None):
+            self.assertIn('no longer on the list', self.order('link', name='two', source=source))
+
+    def test_links_never_open_private_folders(self):
+        (self.setup.account / '.git').mkdir()
+        for number, target in enumerate((self.setup.account, self.setup.file.parent, self.setup.root, Path.home(), self.setup.root / 'gone')):
+            (self.home / f'l{number}').symlink_to(target)
+        # A link outside the projects folder is not followed either.
+        (self.setup.code / 'out').symlink_to(self.old)
+        self.assertEqual(list(places.discover(self.config)), ['code/app'])
+
+    def test_office_asks_and_the_next_round_shows_it(self):
+        sent = []
+
+        def post(office, path, body):
+            sent.append((path, body))
+            return {'accounts': []} if path == 'sync/' else {}
+        with patch.object(Office, 'post', post), contextlib.redirect_stdout(io.StringIO()):
+            work = worker.Worker(self.config)
+            work.sync()
+            self.assertEqual(sent[-1][1]['places'], {'folder': 'mine', 'existing': ['elsewhere/site']})
+            work.attend({'folder': {'id': 7, 'kind': 'new', 'name': 'shop', 'about': '', 'source': ''}})
+            self.assertEqual((len(sent), work.next_inventory), (1, 0))
+            work.sync()
+            self.assertIn('mine/shop', [row['key'] for row in sent[-1][1]['projects']])
+            work.attend({'folder': {'id': 8, 'kind': 'new', 'name': 'shop', 'about': '', 'source': ''}})
+            self.assertEqual((sent[-1][0], sent[-1][1]['id']), ('folders/', 8))
 
 
 @unittest.skipUnless(JAIL, 'bubblewrap is not usable here')

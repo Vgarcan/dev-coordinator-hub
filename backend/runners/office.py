@@ -7,7 +7,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.functional import SimpleLazyObject
 
-from . import goals
+from . import copies, goals
 from .glossary import FIXES, rows
 from .models import Account, Agent, Change, Goal, Job, Project, Relay, Runner
 
@@ -121,6 +121,8 @@ def attention(project=None):
                                           runner__token_sha256__isnull=False):
         if account.waiting:
             add('blocked', f'Requests for {account.name} are waiting', account.waiting, 'See limits', settings_page + '#accounts')
+    if copies.late(copied := copies.latest()):
+        add('blocked', 'The daily copy has stopped', f'The last copy of Office is from {copied:%-d %b}.', 'See copies', settings_page + '#copies')
     latest = {}
     for job in scoped(project).filter(created__gte=timezone.now() - timedelta(days=2)).order_by('created'):
         latest[job.project_id] = job

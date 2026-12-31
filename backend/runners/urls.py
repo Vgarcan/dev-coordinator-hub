@@ -1,11 +1,13 @@
 from django.urls import path
 
-from . import agent_views, desk_views, goal_views, settings_views, views
+from . import agent_views, desk_views, goal_views, settings_views, start_views, views
 
 app_name = 'runners'
 
 urlpatterns = [
     path('', views.index, name='index'),
+    path('projects/new/', start_views.index, name='project-new'),
+    path('projects/new/dismiss/<int:pk>/', start_views.dismiss, name='start-dismiss'),
     path('projects/<int:pk>/', views.project, name='project'),
     path('goals/', goal_views.board, name='goals'),
     path('goals/<int:pk>/', goal_views.goal, name='goal'),

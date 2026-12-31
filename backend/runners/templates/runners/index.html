@@ -2,7 +2,7 @@
 {% load office %}
 {% block title %}Projects · {{ site_name }}{% endblock %}
 {% block content %}
-<header class="dc-page-head"><div><h1>Projects</h1><p>The ones you have enabled for your agents.{% why 'project' %}</p></div></header>
+<header class="dc-page-head"><div><h1>Projects</h1><p>The ones you have enabled for your agents.{% why 'project' %}</p></div><a class="dc-button dc-button-primary" href="{% url 'runners:project-new' %}">New project</a></header>
 <div class="dc-stack">
   {% for runner in runners %}{% if not runner.online %}<div class="dc-notice" role="status">{{ runner.name }} is not connected{% if runner.last_seen %}. Last seen {{ runner.last_seen|ago }}{% endif %}. Requests will wait.</div>{% elif runner.paused %}<div class="dc-notice" role="status">{{ runner.name }} is paused.</div>{% endif %}{% endfor %}
   <section class="dc-panel" aria-label="Enabled projects" id="enabled" data-live>

@@ -29,6 +29,13 @@ class Folder:
 
 
 @dataclass(frozen=True)
+class Places:
+    """The folder where Office may start projects, and where it may look for ones that already exist."""
+    folder: Folder
+    existing: tuple
+
+
+@dataclass(frozen=True)
 class Account:
     name: str
     provider: str
@@ -54,6 +61,12 @@ class Config:
     state_dir: Path
     programs: dict
     web_accounts: bool
+    places: Places | None = None
+
+    @property
+    def private(self):
+        """Folders no project may contain or share."""
+        return [Path(os.path.realpath(self.path.parent)), self.state_dir, *(account.home for account in self.accounts)]
 
     def program(self, provider):
         return self.programs.get(provider, provider)
@@ -169,7 +182,7 @@ def load(path=None):
     except tomllib.TOMLDecodeError as error:
         raise ConfigError(f'{path} is not valid TOML: {error}.') from None
     _table(data, 'Configuration', ('name', 'language', 'state_dir', 'office', 'limits', 'sandbox',
-                                    'programs', 'folders', 'accounts'))
+                                    'programs', 'folders', 'accounts', 'projects'))
 
     office = _table(data.get('office', {}), '[office]', ('url', 'token_file', 'poll_seconds', 'web_accounts'))
     url = check_url(_get(office, '[office]', 'url', str))
@@ -210,6 +223,18 @@ def load(path=None):
             depth=_number(row, where, 'depth', 2, 0, 5),
         ))
 
+    places = None
+    if 'projects' in data:
+        table = _table(data['projects'], '[projects]', ('folder', 'existing'))
+        chosen = _get(table, '[projects]', 'folder', str)
+        folder = next((item for item in folders if item.name == chosen), None)
+        if not folder:
+            raise ConfigError(f'[projects]: there is no allowed folder called "{chosen}".')
+        roots = _get(table, '[projects]', 'existing', list, [])
+        if not all(isinstance(item, str) for item in roots):
+            raise ConfigError('[projects]: "existing" must be a list of paths.')
+        places = Places(folder, tuple(_path(item, base) for item in roots))
+
     read_only = _get(sandbox, '[sandbox]', 'read_only', list, [])
     if not all(isinstance(item, str) for item in read_only):
         raise ConfigError('[sandbox]: "read_only" must be a list of paths.')
@@ -227,5 +252,5 @@ def load(path=None):
         timeout_minutes=_number(limits, '[limits]', 'timeout_minutes', 15, 1, 240),
         poll_seconds=_number(office, '[office]', 'poll_seconds', 5, 1, 60),
         bwrap=_get(sandbox, '[sandbox]', 'bwrap', str, 'bwrap'), read_only=extra, state_dir=state_dir,
-        programs=programs, web_accounts=_get(office, '[office]', 'web_accounts', bool, True),
+        programs=programs, web_accounts=_get(office, '[office]', 'web_accounts', bool, True), places=places,
     )

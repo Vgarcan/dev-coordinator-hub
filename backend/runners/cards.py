@@ -79,7 +79,6 @@ def clean_choice(data, actions):
                          for row in _items(data.get('hires'))]
         if not kept['hires']:
             raise ValueError('Expected someone to hire')
-    kept['decisions'] = [_text(item, 300) for item in _items(data.get('decisions') or []) if not isinstance(item, str) or item.strip()][:3]
     return kept
 
 

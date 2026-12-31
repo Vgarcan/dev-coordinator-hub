@@ -45,9 +45,9 @@ if grep -q '"department"' /tmp/schema.json; then
 fi
 if grep -q '"hires"' /tmp/schema.json; then
   # The head of a department hires once and then answers, saying what reached it.
-  case "$prompt" in *"NOTE ONE"*) ;; *) reply 500 50 "{\"action\":\"hire\",\"answer\":\"so far\",\"hires\":[{\"who\":\"Explorer\",\"task\":\"Look at README\"}],$blank,\"decisions\":[],\"learned\":[]}";; esac
+  case "$prompt" in *"NOTE ONE"*) ;; *) reply 500 50 "{\"action\":\"hire\",\"answer\":\"so far\",\"hires\":[{\"who\":\"Explorer\",\"task\":\"Look at README\"}],$blank,\"learned\":[]}";; esac
   case "$prompt" in *"README.md: says hello"*) known=yes;; *) known=no;; esac
-  reply 600 60 "{\"action\":\"answer\",\"answer\":\"final known:$known\",\"hires\":[],$blank,\"decisions\":[\"Keep it small\"],\"learned\":[]}"
+  reply 600 60 "{\"action\":\"answer\",\"answer\":\"final known:$known\",\"hires\":[],$blank,\"learned\":[]}"
 fi
 if grep -q '"open"' /tmp/schema.json; then
   # A note for the next agent. It says whether it could read the earlier ones.

@@ -6,6 +6,10 @@
 <header class="dc-page-head"><div><h1>{{ project.title }}</h1>
   <p>{% if project.folder %}{{ project.folder }} · {% endif %}{{ project.runner.name }} · {{ project.branch|default:"no branch" }}{% if project.commit %} · <code>{{ project.commit|slice:":8" }}</code>{% endif %}</p></div></header>
 <div class="dc-stack">
+  {% if study %}<section class="dc-panel" id="study"><header class="dc-panel-head"><h2>Let them study it first{% why 'summary' %}</h2></header>
+    <form class="dc-panel-inner rn-form" method="post" action="{% url 'runners:request' project.pk %}">{% csrf_token %}
+      <p class="rn-full">{{ manager.name }} reads the project once and proposes a summary. Later requests start from it instead of reading everything again.</p>
+      <button class="dc-button dc-button-primary" name="kind" value="card">Study the project</button></form></section>{% endif %}
   {% if manager %}{% include 'runners/_talk.html' %}{% endif %}
   {% if not manager and accounts and project.usable %}<section class="dc-panel" id="set-up"><header class="dc-panel-head"><h2>Work with a project manager{% why 'manager' %}</h2></header>
     <form class="dc-panel-inner rn-form" method="post" action="{% url 'runners:set-up' project.pk %}">{% csrf_token %}
@@ -31,7 +35,7 @@
   {% if manager %}<section class="dc-panel" id="notebook"><header class="dc-panel-head"><h2>Notebook{% why 'notebook' %}</h2><span class="dc-tag">{{ files_known }} file{{ files_known|pluralize }} known</span></header>
     {% for entry in decisions %}<div class="rn-row"><span class="rn-copy"><strong>{{ entry.text|truncatechars:200 }}</strong><small>{% if entry.answer %}You: {{ entry.answer|truncatechars:200 }} · {% else %}{{ entry.author }} · {% endif %}{{ entry.created|ago }}</small></span>
       <form method="post" action="{% url 'runners:forget' entry.pk %}">{% csrf_token %}<button class="dc-button" data-title="Remove it from the notebook?" data-confirm="Agents will stop taking it into account and may ask you again.">Remove</button></form></div>
-    {% empty %}<p class="dc-empty-state">Your answers and the decisions taken will stay here, so nobody asks twice.</p>{% endfor %}</section>{% endif %}
+    {% empty %}<p class="dc-empty-state">Your answers and your decisions will stay here, so nobody asks twice.</p>{% endfor %}</section>{% endif %}
   {% if picture %}<section class="dc-panel" id="git"><header class="dc-panel-head"><h2>History{% why 'branch' %}</h2><a href="{% url 'runners:history' project.pk %}">See branches →</a></header>
     {% for row in picture.data.commits|slice:":3" %}<div class="rn-row"><span class="rn-copy"><strong>{{ row.subject }}</strong><small>{{ row.author }}{% if row.helpers %} with {{ row.helpers|join:", " }}{% endif %} · <code>{{ row.id|slice:":7" }}</code></small></span>{% if row.unsent %}<span class="dc-tag dc-state-review">Not on {{ picture.data.remote }}</span>{% endif %}</div>{% endfor %}</section>{% endif %}
   <section class="dc-panel"><header class="dc-panel-head"><h2>Project summary{% why 'summary' %}</h2>

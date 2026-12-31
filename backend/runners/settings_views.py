@@ -10,6 +10,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from . import copies
 from .api import PAIRING, PAIRING_SECONDS
 from .confirm import SECONDS, needs_code, unlock, unlocked
 from .models import Account, Change, Job, Project, Provider, Runner
@@ -58,6 +59,7 @@ def index(request):
         'live': any(account.signing_in for account in accounts),
         'unlocked': unlocked(request), 'unlock_minutes': SECONDS // 60,
         'pairing': bool(cache.get(PAIRING)), 'changes': Change.objects.all()[:15],
+        'copied': copies.latest(), 'copies_kept': len(copies.saved()),
         'office_url': request.build_absolute_uri('/').rstrip('/'),
     })
 
@@ -68,7 +70,7 @@ def confirm(request):
     error = unlock(request)
     if error:
         messages.error(request, error)
-    return redirect('runners:settings')
+    return redirect('runners:project-new' if request.POST.get('next') == 'project-new' else 'runners:settings')
 
 
 @staff_member_required

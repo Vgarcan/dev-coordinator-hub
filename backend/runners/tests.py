@@ -1,7 +1,12 @@
 from html.parser import HTMLParser
+import io
 import json
+import os
 from pathlib import Path
+import shutil
+import sqlite3
 import sys
+import tempfile
 import time
 from unittest import skipUnless
 from unittest.mock import patch
@@ -13,17 +18,18 @@ from config.view_tests import isolated_views
 from cryptography.fernet import Fernet
 from django.contrib.auth.models import User
 from django.core.cache import cache, caches
+from django.core.management import CommandError, call_command
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from django.test import Client, LiveServerTestCase, SimpleTestCase, TestCase, override_settings
+from django.test import Client, LiveServerTestCase, SimpleTestCase, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from . import api_urls
 from .api import PAIRING, PAIRING_MAX, digest
 from .cards import clean_answer, clean_card, clean_note
-from . import git_history, goals
-from .models import Account, Agent, Change, Entry, Goal, Job, JobEvent, Project, Relay, Runner
+from . import copies, git_history, goals, office
+from .models import Account, Agent, Change, Entry, Goal, Job, JobEvent, Project, Relay, Runner, Start
 from .templatetags.office import plain, rich
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'runner'))
@@ -221,7 +227,7 @@ class ProtocolTests(Base):
     def test_sign_in_is_handed_over_once_and_shows_only_the_provider(self):
         Account.objects.filter(pk=self.chat.pk).update(sign_in='requested', sign_in_at=timezone.now())
         Runner.objects.update(sync_wanted=True)
-        self.assertEqual(self.call('claim').json(), {'job': None, 'sync': True, 'sign_in': None})
+        self.assertEqual(self.call('claim').json(), {'job': None, 'sync': True, 'sign_in': None, 'folder': None})
         Runner.objects.update(sync_wanted=False)
         self.assertEqual([self.call('claim').json()['sign_in'] for _ in range(2)], ['chat', None])
         good = {'account': 'chat', 'state': 'waiting', 'link': 'https://auth.openai.com/codex/device', 'code': 'ABCD-12345'}
@@ -263,9 +269,9 @@ class ProtocolTests(Base):
     def test_progress_repeats_and_cancellation(self):
         job = self.job(state='running')
         body = {'events': [{'seq': 0, 'text': 'Reads README.md'}]}
-        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': False, 'sign_in': None})
+        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': False, 'sign_in': None, 'folder': None})
         Job.objects.update(cancel_requested=True)
-        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': True, 'sign_in': None})
+        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': True, 'sign_in': None, 'folder': None})
         self.assertEqual(JobEvent.objects.count(), 1)
         self.assertEqual(self.call('events', {'events': [{'seq': True, 'text': 'x'}]}, key=job.pk).status_code, 400)
 
@@ -970,6 +976,102 @@ class HistoryTests(Base):
 
 
 @isolated_views
+class StartTests(Base):
+    """A new project, or a link to an old one, asked for from the web."""
+    PLACES = {'folder': 'mine', 'existing': ['site', 'work/api']}
+
+    def setUp(self):
+        super().setUp()
+        Runner.objects.update(places=self.PLACES, last_seen=timezone.now())
+        self.client.force_login(self.staff)
+        self.page = reverse('runners:project-new')
+
+    def unlock(self):
+        session = self.client.session
+        session['settings_unlocked_until'] = time.time() + 60
+        session.save()
+
+    def ask(self, kind='new', **data):
+        return self.client.post(self.page, {'kind': kind, 'runner': self.runner.pk, 'name': 'shop', **data}, follow=True)
+
+    def sync(self, *keys, places=PLACES):
+        return self.call('sync', {'version': '0.9.0', 'accounts': [], 'places': places,
+                                  'projects': [{'key': key, 'branch': 'main', 'commit': 'c' * 40} for key in ('code/app', *keys)]})
+
+    def test_it_needs_the_phone_code(self):
+        self.assertContains(self.client.get(self.page), 'type the code from your')
+        self.assertContains(self.ask(), 'Type the code from your phone first')
+        self.assertFalse(Start.objects.exists())
+        self.assertEqual(Client().get(self.page).status_code, 302)
+        done = self.client.post(reverse('runners:confirm'), {'code': '1', 'next': 'project-new'})
+        self.assertEqual(done.url, self.page)
+
+    def test_a_new_project_from_the_web_to_the_team(self):
+        self.unlock()
+        self.assertContains(self.ask(about='Sells <b>things</b>'), 'Waiting')
+        self.assertContains(self.ask(), 'already a project called shop')
+        reply = self.call('claim').json()
+        self.assertEqual({**reply['folder'], 'id': 0}, {'id': 0, 'kind': 'new', 'name': 'shop', 'about': 'Sells <b>things</b>', 'source': ''})
+        self.assertIsNone(self.call('claim').json()['folder'])  # It is handed over once.
+        self.sync('mine/other')
+        self.assertContains(self.client.get(self.page), 'In progress')
+        self.sync('mine/other', 'mine/shop')
+        found = Project.objects.get(key='mine/shop')
+        self.assertTrue(found.usable)
+        self.assertFalse(Project.objects.get(key='mine/other').enabled)  # Nobody asked for that one.
+        self.assertContains(self.client.get(self.page), reverse('runners:project', args=[found.pk]))
+        self.assertContains(self.ask(), 'already a project called shop')
+
+    def test_only_a_project_the_server_offered_can_be_linked(self):
+        self.unlock()
+        for source in ('', '/etc', '../site', 'other'):
+            self.assertContains(self.ask('link', source=source), 'Choose one of the projects')
+        self.ask('link', source='work/api', name='')
+        self.assertEqual(self.call('claim').json()['folder']['source'], 'work/api')
+        self.sync('mine/api')
+        self.assertTrue(Project.objects.get(key='mine/api').enabled)
+
+    def test_what_the_server_could_not_do(self):
+        self.unlock()
+        self.ask()
+        key = self.call('claim').json()['folder']['id']
+        self.assertEqual(self.call('folders', {'id': key, 'error': 'There is already something called shop.'}).status_code, 200)
+        self.assertContains(self.client.get(self.page), 'already something called shop')
+        self.sync('mine/shop')
+        self.assertFalse(Project.objects.get(key='mine/shop').enabled)
+        self.client.post(reverse('runners:start-dismiss', args=[key]))
+        self.assertFalse(Start.objects.exists())
+        self.ask(name='two')
+        waiting = Start.objects.get()
+        self.client.post(reverse('runners:start-dismiss', args=[waiting.pk]))
+        self.assertTrue(Start.objects.exists())  # Still on its way.
+        self.call('claim')
+        Start.objects.update(created=timezone.now() - timezone.timedelta(minutes=6))
+        self.assertContains(self.client.get(self.page), 'did not answer')
+
+    def test_bad_names_and_servers_without_a_folder(self):
+        self.unlock()
+        for name in ('', 'a b', '../x', '.git', 'x' * 41):
+            with self.subTest(name=name):
+                self.assertContains(self.ask(name=name), 'without spaces')
+        for bad in ('x', {'folder': 'a'}, {'folder': 'a', 'existing': [3]}, {'folder': 'a', 'existing': ['x'] * 201}):
+            with self.subTest(bad=str(bad)[:30]):
+                self.assertEqual(self.sync(places=bad).status_code, 400)
+        self.sync(places=None)
+        self.assertContains(self.client.get(self.page), 'dch-runner projects ~/projects')
+        self.assertContains(self.ask(), 'cannot start projects')
+
+    def test_the_team_studies_it_first(self):
+        page = reverse('runners:project', args=[self.project.pk])
+        self.assertNotContains(self.client.get(page), 'Study the project')
+        self.client.post(reverse('runners:set-up', args=[self.project.pk]), {'account': self.account.pk})
+        self.assertContains(self.client.get(page), 'Study the project')
+        self.client.post(reverse('runners:request', args=[self.project.pk]), {'kind': 'card'})
+        self.assertEqual(Job.objects.get().kind, 'card')
+        self.assertNotContains(self.client.get(page), 'Study the project')
+
+
+@isolated_views
 class OfficeTests(Base):
     """The owner talks to a project manager, and a department hires what it needs."""
     BLANK = {'answer': '', 'question': '', 'options': [], 'suggestion': '', 'learned': []}
@@ -1046,7 +1148,21 @@ class OfficeTests(Base):
         self.assertContains(self.client.get('/tasks/'), 'All 1<')
         self.assertContains(self.client.get('/conversations/'), 'Development')
         self.assertContains(self.client.get('/activity/'), 'passed it to Development')
-        self.assertContains(self.client.get(self.page), 'Orders keep their history')
+        # Only the owner decides. What a department calls a decision stays in its answer.
+        self.assertFalse(Entry.objects.exists())
+
+    def test_a_department_cannot_decide_for_the_owner(self):
+        relay = self.assigned()
+        old = Entry.objects.create(project=self.project, relay=relay, kind='decision', author='Development', text='Prices never change')
+        self.work('answer', answer='x')
+        self.post('decide', self.project.pk, text='Prices have taxes')
+        for address in (self.page, reverse('runners:decisions')):
+            page = self.client.get(address)
+            self.assertContains(page, 'Prices have taxes', msg_prefix=address)
+            self.assertNotContains(page, 'Prices never change', msg_prefix=address)
+        self.assertEqual(self.post('forget', old.pk).status_code, 404)
+        self.talk('Plan it')
+        self.assertEqual(self.call('claim').json()['job']['decided'], '- Prices have taxes')
 
     def test_the_manager_answers_what_is_known(self):
         self.talk()
@@ -1222,6 +1338,45 @@ class MarkdownTests(SimpleTestCase):
         self.assertEqual([attributes['href'] for _, attributes in found if 'href' in attributes], [
             'https://evil.example/x.png', 'https://ok.example/%22onmouseover=%22x'])
         self.assertIn('&lt;script&gt;', page)
+
+
+class CopyTests(TransactionTestCase):
+    """Copies of the database: checked before the oldest ones go."""
+
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder)
+        patcher = override_settings(BACKUP_DIR=self.folder)
+        patcher.enable()
+        self.addCleanup(patcher.disable)
+
+    def test_a_copy_can_be_read_and_the_oldest_go(self):
+        runner = Runner.objects.create(name='casa')
+        Project.objects.create(runner=runner, key='code/app')
+        for day in range(1, 5):
+            (self.folder / f'office-2026010{day}-000000.sqlite3').write_text('old')
+        (self.folder / 'mine.txt').write_text('keep')
+        call_command('backup', keep=3, stdout=io.StringIO())
+        found = copies.saved()
+        self.assertEqual((len(found), found[1].name), (3, 'office-20260104-000000.sqlite3'))
+        self.assertTrue((self.folder / 'mine.txt').exists())
+        self.assertEqual(found[0].stat().st_mode & 0o777, 0o600)
+        self.assertEqual(sqlite3.connect(found[0]).execute('select key from runners_project').fetchall(), [('code/app',)])
+        self.assertFalse(copies.late(copies.latest()))
+
+    def test_a_failed_copy_removes_nothing(self):
+        (self.folder / 'office-20260101-000000.sqlite3').write_text('old')
+        with patch.object(copies, '_sqlite', side_effect=copies.CopyError('no room')), self.assertRaisesRegex(CommandError, 'no room'):
+            call_command('backup', keep=1)
+        self.assertEqual([item.name for item in self.folder.iterdir()], ['office-20260101-000000.sqlite3'])
+
+    def test_the_owner_hears_when_it_stops(self):
+        old = self.folder / 'office-20260101-000000.sqlite3'
+        old.write_text('old')
+        os.utime(old, (0, 0))
+        self.assertIn('The daily copy has stopped', [row['title'] for row in office.attention()])
+        old.unlink()
+        self.assertEqual(office.attention(), [])
 
 
 class SharedCacheTests(TestCase):

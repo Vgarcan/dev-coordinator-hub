@@ -50,8 +50,8 @@ def known(project, limit=FILE_CHARACTERS):
 
 
 def decisions(project):
-    """What the owner answered and what was decided along the way."""
-    return project.entries.filter(Q(kind=Entry.Kind.DECISION) | Q(kind=Entry.Kind.QUESTION) & ~Q(answer=''))
+    """What the owner answered or wrote down. A department cannot decide for them: old entries of that kind belong to a request."""
+    return project.entries.filter(Q(kind=Entry.Kind.DECISION, relay=None) | Q(kind=Entry.Kind.QUESTION) & ~Q(answer=''))
 
 
 def decided(project, but=None):

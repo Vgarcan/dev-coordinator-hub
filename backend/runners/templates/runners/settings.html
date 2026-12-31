@@ -7,10 +7,7 @@
 <div class="dc-stack">
 
 {% if not unlocked %}
-<section class="dc-panel" aria-label="Unlock"><form class="dc-panel-inner rn-form" method="post" action="{% url 'runners:confirm' %}">{% csrf_token %}
-  <p class="rn-help rn-full">To add servers or accounts and enable projects, type the code from your {% why 'code' 'phone.' %} It lasts {{ unlock_minutes }} minutes.</p>
-  <div class="rn-short"><label for="unlock-code">Code</label><input id="unlock-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="8" required></div>
-  <button class="dc-button dc-button-primary">Unlock</button></form></section>
+{% include 'runners/_unlock.html' with reason='To add servers or accounts and enable projects,' %}
 {% endif %}
 
 <section class="dc-panel" id="servers"><header class="dc-panel-head"><h2>Servers{% why 'server' %}</h2></header>
@@ -33,14 +30,14 @@
   {% endfor %}
   <div class="rn-block" id="add-server"><h3>Add server</h3>
   {% if pairing %}
-    <p>1. In the server's terminal, open a copy of this project and run:</p>
+    <p>1. In the server's terminal, as the user who owns the projects, open a copy of this project and run:</p>
     <code class="rn-code">runner/install.sh --office {{ office_url }} --name home</code>
     <p>2. Type here the code it shows. You have 15 minutes.</p>
     <form class="rn-form" method="post" action="{% url 'runners:pair-code' %}">{% csrf_token %}
       <div class="rn-short"><label for="pair-code">Server code</label><input id="pair-code" name="code" maxlength="12" autocapitalize="characters" autocomplete="off" placeholder="ABCD-EFGH" required></div>
       <button class="dc-button dc-button-primary">Connect</button></form>
   {% else %}
-    <p class="rn-help">One command on the server and a short code to recognise it.</p>
+    <p class="rn-help">It adds one user of a computer, not the whole computer: run one command as the user who owns the projects, and type a short code here to recognise it.</p>
     <form method="post" action="{% url 'runners:pair' %}">{% csrf_token %}<button class="dc-button dc-button-primary" {% if not unlocked %}disabled{% endif %}>Add server</button></form>
   {% endif %}</div>
 </section>
@@ -51,7 +48,7 @@
     {% if project.enabled %}<span class="dc-tag dc-state-ready">Enabled</span><form method="post" action="{% url 'runners:disable' project.pk %}">{% csrf_token %}<button class="dc-button" aria-label="Disable {{ project.key }}" data-title="Disable {{ project.title }}?" data-confirm="Your agents will no longer be able to read it, and any work in progress will stop. Its summary and work items are kept.">Disable</button></form>
     {% else %}<form method="post" action="{% url 'runners:enable' project.pk %}">{% csrf_token %}<button class="dc-button dc-button-primary" aria-label="Enable {{ project.key }}" {% if not unlocked %}disabled{% endif %}>Enable</button></form>{% endif %}</div>
   {% endif %}{% endfor %}{% endfor %}
-  <p class="dc-panel-inner rn-help">Only projects in each server's allowed {% why 'zone' 'folders' %} appear here. To add more, in its terminal: <code>dch-runner allow FOLDER</code></p>
+  <p class="dc-panel-inner rn-help">Only projects in each server's allowed {% why 'zone' 'folders' %} appear here. <a href="{% url 'runners:project-new' %}">Add another project →</a></p>
 </section>
 
 <section class="dc-panel" id="accounts"><header class="dc-panel-head"><h2>Provider accounts{% why 'account' %}</h2></header>
@@ -101,6 +98,10 @@
       <div class="rn-grow"><label for="account-runner">Server</label><select id="account-runner" name="runner">{% for runner in active %}<option value="{{ runner.pk }}">{{ runner.name }}</option>{% endfor %}</select></div>
       <button class="dc-button dc-button-primary" {% if not unlocked %}disabled{% endif %}>Add</button></form></div>{% endif %}
 </section>
+
+<section class="dc-panel" id="copies"><header class="dc-panel-head"><h2>Copies of Office{% why 'copy' %}</h2></header>
+  {% if copied %}<div class="rn-row"><span class="rn-copy"><strong>Last copy {{ copied|ago }}</strong><small>{{ copied|date:"j M Y, H:i" }} · {{ copies_kept }} kept on this computer</small></span></div>
+  {% else %}<p class="dc-panel-inner rn-help">None yet. Schedule a daily one, once, in the terminal of the computer that runs Office: <code>python backend/manage.py backup --daily</code></p>{% endif %}</section>
 
 <section class="dc-panel" id="changes"><header class="dc-panel-head"><h2>Latest changes</h2></header>
   {% for change in changes %}<div class="dc-event"><span class="dc-record-copy"><span>{{ change.text }}</span><small>{{ change.user }} · {{ change.created|date:"j M Y, H:i" }}</small></span></div>

@@ -91,8 +91,6 @@ def advance(job):
     hold, same = '', dict(relay.steps[job.step - 1])
     if job.kind != Job.Kind.NOTE:
         result = job.result
-        Entry.objects.bulk_create(Entry(project_id=relay.project_id, relay=relay, kind=Entry.Kind.DECISION, author=job.agent, text=text)
-                                  for text in result['decisions'])
         if result['action'] == 'ask':
             Entry.objects.create(project_id=relay.project_id, relay=relay, kind=Entry.Kind.QUESTION, author=job.agent,
                                  text=result['question'], options=result['options'], suggestion=result['suggestion'])

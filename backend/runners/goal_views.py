@@ -131,7 +131,7 @@ def questions(request):
 @staff_member_required
 def decisions(request):
     project = selected(request)
-    found = Entry.objects.select_related('project').filter(kind=Entry.Kind.DECISION)
+    found = Entry.objects.select_related('project').filter(kind=Entry.Kind.DECISION, relay=None)
     return render(request, 'runners/decisions.html', {'found': (found.filter(project=project) if project else found)[:100]})
 
 

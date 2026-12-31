@@ -46,6 +46,7 @@ SITE_NAME = os.getenv('DCH_SITE_NAME', '').strip() or 'Dev Office'
 PUBLIC_URL = os.getenv('DCH_PUBLIC_URL', '').strip().rstrip('/')
 PUBLIC_HOST = [urlsplit(PUBLIC_URL).hostname] if urlsplit(PUBLIC_URL).hostname else []
 DATA_DIR = Path(os.getenv('DCH_DATA_DIR', '').strip() or BASE_DIR).expanduser()
+BACKUP_DIR = Path(os.getenv('DCH_BACKUP_DIR', '').strip() or '~/office-backups').expanduser()
 
 
 # Application definition
