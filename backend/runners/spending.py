@@ -62,10 +62,10 @@ def chart(rows, first, today, weekly, height=150):
         column['total'] += job.cost
         column['costs'][family] = column['costs'].get(family, 0) + job.cost
         names.setdefault(family, set()).add(prices.label(job.ran_on))
-    top, every = round_up(max(column['total'] for column in columns)), max(1, round(len(days) / 5))
+    top, every = round_up(max(column['total'] for column in columns)), max(1, round(len(days) / 3))
     names = {family: ' and '.join(sorted(found)) for family, found in names.items()}
     for number, column in enumerate(columns):
-        # Labels count back from today, so the last one is always there.
+        # Labels count back from today, so the last one is always there. Three fit on the narrowest phone.
         column['show'] = len(days) == 7 or (len(days) - 1 - number) % every == 0
         column['parts'] = [{'name': names[family], 'family': family, 'cost': cost} for family, cost in sorted(column['costs'].items())]
         column['bars'], floor = [], height

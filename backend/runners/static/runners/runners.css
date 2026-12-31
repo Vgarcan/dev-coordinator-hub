@@ -216,7 +216,7 @@ i[class^=rn-hue] { display:inline-block; width:10px; height:10px; margin-right:7
 .rn-columns li:hover svg,.rn-columns li:focus svg { filter:brightness(1.12); }
 .rn-columns li:focus-visible { outline:2px solid var(--dc-accent); border-radius:4px; }
 .rn-day { width:0; height:22px; display:flex; justify-content:center; padding-top:6px; color:var(--dc-muted); font-size:12px; white-space:nowrap; }
-.rn-many li:last-child .rn-day { width:100%; justify-content:flex-end; }
+.rn-many li:last-child .rn-day { margin-left:auto; justify-content:flex-end; }
 .rn-read { position:absolute; inset:8px 0 auto; display:flex; flex-wrap:wrap; gap:2px 14px; color:var(--dc-muted); font-size:13px; opacity:0; pointer-events:none; }
 .rn-read strong { color:var(--dc-text); }
 .rn-read em { font-style:normal; }

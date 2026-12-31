@@ -681,8 +681,8 @@ def check_alerts(browser, address, session):
     tools.send('ServiceWorker.deliverPushMessage', {'origin': address, 'registrationId': found[0]['registrationId'], 'data': json.dumps(notice)})
     page.wait_for_function('() => window.notes.length === 2')
     # The sound comes a moment before the notice.
-    page.wait_for_function('async () => (await (await navigator.serviceWorker.ready).getNotifications()).length')
     shown = page.evaluate("""async () => { const own = await navigator.serviceWorker.ready;
+        for (let tries = 0; tries < 50 && !(await own.getNotifications()).length; tries++) await new Promise(next => setTimeout(next, 100));
         return (await own.getNotifications()).map(item => [item.title, item.body, item.silent, item.data.url, new URL(item.icon).pathname]); }""")
     assert shown == [['shop', 'It needs your answer to go on.', True, '/runners/projects/2/', notice['icon']]], shown
     page.evaluate("navigator.serviceWorker.dispatchEvent(new MessageEvent('message', {data: {office: 'open', url: location.origin + '/runners/projects/2/'}}))")
@@ -731,6 +731,16 @@ def check_spending(browser, address, session):
             page.set_viewport_size({'width': width, 'height': 844})
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (theme, width)
             page.screenshot(path=EVIDENCE / f'spending-{theme}-{width}.png', full_page=True)
+    # Dates stay inside the chart and never touch each other.
+    for period in (7, 30, 90):
+        page.goto(f'{address}/runners/spending/?period={period}')
+        for width in (320, 390, 768, 1280):
+            page.set_viewport_size({'width': width, 'height': 844})
+            assert page.evaluate('''() => {
+                const labels = [...document.querySelectorAll('.rn-day')].filter(day => day.textContent.trim()).map(day => {
+                    const text = document.createRange(); text.selectNodeContents(day); return text.getBoundingClientRect() });
+                const edge = document.querySelector('.rn-columns').getBoundingClientRect().right;
+                return labels.length > 2 && labels.every((label, number) => label.right <= (labels[number + 1]?.left - 4 || edge + 1)) }'''), (period, width)
     # One tap says whether an answer was worth it, and the same tap takes it back.
     page.set_viewport_size({'width': 390, 'height': 844})
     page.goto(address + '/tasks/?q=who+can+sign+in')
