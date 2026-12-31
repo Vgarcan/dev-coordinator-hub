@@ -39,7 +39,7 @@ The existing static UI is a **demo**, not the read-only proof or a connected web
 ## Next
 
 1. Try the project manager with a real account, on light models first. Compare tokens and quality with a single agent.
-2. Show the branches and history of each project, without changing them (D-030).
+2. Show the branches and history of each project, without changing them (D-030). Then add projects from Office (D-031).
 3. Make user stories hold real records, so that a request can belong to one.
 4. Prove Codex with a real account.
 5. Design how the owner approves a change before any agent may write, and how to return to an earlier state (Phase 2, D-012, D-016 and D-030).

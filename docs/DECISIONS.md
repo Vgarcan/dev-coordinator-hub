@@ -41,6 +41,7 @@
 | D-028 | Each project keeps a notebook: what the owner answered, what was decided, and a line about each file that was read | **Requested 2026-12-31, pending review** | Agents were reading the same files again minutes later. A line is only used while Git says that file has not changed, which costs no tokens |
 | D-029 | Answers are shown as Markdown, with tables and code. `markdown-it-py` converts them and `nh3` removes anything that is not on a short list of tags | **Requested 2026-12-31, pending review** | `bleach` is no longer maintained. Images and links that are not http or https are left out |
 | D-030 | See the branches and history of each project in Office, and return to an earlier state from there | **Proposed 2026-12-31** | Requested by the owner. Seeing comes first, because it changes nothing. Going back would add a new commit or a branch, never delete history, and would be the first write to a project (D-012, D-016) |
+| D-031 | A New project button in Office: start an empty project with Git, or bring one from GitHub, and a Start Git button for folders without it. Only inside folders the host already allows | **Proposed 2026-12-31** | Requested by the owner. Allowing a new folder stays on the host, so Office cannot widen the zone (D-015). Creating and cloning are writes by the runner, and private repositories need GitHub access on the server |
 
 ## How to change a decision
 
