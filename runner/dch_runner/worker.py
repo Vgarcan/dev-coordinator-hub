@@ -39,6 +39,16 @@ def say(text):
     print(time.strftime('%Y-%m-%d %H:%M:%S ') + text, flush=True)
 
 
+def plan_use(before, after):
+    """How far each counter of the plan moved while the agent worked. One that started again in between says nothing."""
+    first, found = {row['kind']: row for row in before or ()}, {}
+    for row in after or ():
+        old = first.get(row['kind'])
+        if old and old['resets'] and row['resets'] and abs(row['resets'] - old['resets']) < 600 and row['used'] >= old['used']:
+            found[row['kind']] = [old['used'], row['used']]
+    return found or None
+
+
 class Worker:
     def __init__(self, config):
         self.stopping = False
@@ -87,10 +97,12 @@ class Worker:
     def within_limits(self, job):
         """Look again right before spending. Not knowing is not permission."""
         account = next((item for item in self.config.accounts if item.name == job.account), None)
-        if not job.max_used or not account:
+        if not account:
             return True
         self.measure(account)
         windows = self.usage.get(account.name, {}).get('windows')
+        if not job.max_used:
+            return True
         if windows is None:
             return False
         used = {window['kind']: window['used'] for window in windows}
@@ -228,7 +240,8 @@ class Worker:
 
     def work(self, job):
         say(f'Job {job["id"]}: {job["project"]} with {job["account"]}')
-        report = {'state': 'done', 'error': '', 'detail': '', 'commit': '', 'result': None, 'tokens': None, 'stale': []}
+        report = {'state': 'done', 'error': '', 'detail': '', 'commit': '', 'result': None, 'tokens': None, 'stale': [], 'plan': None}
+        before = None
         try:
             checked = agent.read_job(self.config, job)
             if not self.within_limits(checked):
@@ -236,6 +249,7 @@ class Worker:
                 self.next_inventory = 0  # The next round tells Office how much is used.
                 self.office.post(f'jobs/{job["id"]}/hold/', {})
                 return
+            before = self.usage.get(checked.account, {}).get('windows')
             report['result'], report['commit'], report['stale'] = self.execute(checked, lambda tokens: report.update(tokens=tokens))
         except Cancelled:
             report['state'] = 'cancelled'
@@ -246,6 +260,7 @@ class Worker:
                 self.next_review = 0
         if account := next((item for item in self.config.accounts if item.name == job['account']), None):
             self.measure(account)
+            report['plan'] = plan_use(before, self.usage.get(account.name, {}).get('windows'))
         self.deliver(job, report)
         self.next_inventory = 0
 

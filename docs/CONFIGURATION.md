@@ -255,6 +255,23 @@ with the official program without a session and with a stand-in, not yet with a 
 that does not report its counters makes requests wait while it has a maximum: remove the maximum if
 you want to use it.
 
+#### Spending
+
+**Spending** shows where the work went by day, project, agent and model. Office works it out from what each step
+reported, so opening it uses no tokens.
+
+- Amounts are in **Office dollars (D$)**: one million is one real dollar at the provider's public price. You are
+  not billed for them. They make work of different models and providers comparable.
+- Claude's program says what each step would cost, and that figure is kept. For ChatGPT, and when the program does
+  not say, Office uses the table in `backend/runners/prices.py`. Update it when a price changes or a new model
+  appears. A model that is not there is counted apart and never as free.
+- Each step keeps the price of its day, so a later change does not rewrite the past.
+- **What your plans are worth** compares how far an account's counters moved during each step with what that step
+  cost. It needs a runner from 0.10.0 on. Using the same account elsewhere at that moment makes the plan look
+  smaller than it is.
+- **Was it useful?** under an answer is only for you. With it, Spending shows what each useful answer cost,
+  counting the ones that were not.
+
 Each request shows the tokens it read, reused and wrote, as the program reports them. A request that
 was stopped halfway may have no figures.
 

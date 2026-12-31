@@ -1,5 +1,6 @@
 {% if projects %}
 <form class="dc-scope-form" method="get" action="{{ request.path }}" data-dc-filter>
+  {% if period %}<input type="hidden" name="period" value="{{ period }}">{% endif %}
   <div class="dc-filter-field dc-context-select">
     <label for="project-scope">Project</label>
     <select id="project-scope" name="project">

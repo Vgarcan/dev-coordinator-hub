@@ -1,7 +1,7 @@
 """Check the private site and the public demo in a real browser, on loopback.
 
 Requires the Django environment, Playwright for Python and Google Chrome.
-CHROME_PATH selects another Chromium. DCH_ONLY=pages, widths, office, team, desk, alerts or plain runs one part, so they can run side by side.
+CHROME_PATH selects another Chromium. DCH_ONLY=pages, widths, office, team, desk, alerts, spending or plain runs one part, so they can run side by side.
 """
 from contextlib import contextmanager
 from functools import partial
@@ -278,7 +278,7 @@ def check(page, url):
 
 
 SCREENS = ('/', '/tasks/', '/tasks/?mode=board', '/conversations/', '/activity/', '/runners/goals/', '/runners/goals/1/', '/runners/questions/',
-           '/runners/decisions/', '/runners/timeline/', '/governance/',
+           '/runners/decisions/', '/runners/timeline/', '/runners/spending/', '/governance/',
            '/runners/', '/runners/projects/3/', '/runners/agents/', '/runners/agents/1/', '/runners/projects/2/', '/runners/projects/2/history/', '/runners/projects/new/', '/runners/settings/', '/repositories/')
 
 
@@ -323,17 +323,17 @@ def check_office(browser, address, session):
     page.evaluate('window.sameDocument = true')
     main, bottom, dialog = page.locator('#main-content'), page.locator('.dc-bottom-nav'), page.locator('#dc-detail-dialog')
     tiles, posts = page.locator('.dc-tile'), main.locator('.dc-post')
-    expect(tiles).to_have_count(9)
-    expect(page.locator('.dc-tile-icon svg:visible')).to_have_count(9)
+    expect(tiles).to_have_count(10)
+    expect(page.locator('.dc-tile-icon svg:visible')).to_have_count(10)
 
     # Every module is one tap away and the way back is always in the same place.
     for name, title in (('Work items', 'Work items'), ('Board', 'Work items'), ('Projects', 'Projects'), ('Threads', 'Threads'),
                         ('Agents', 'Agents'), ('Questions', 'Questions'), ('Goals', 'Goals'),
-                        ('Decisions', 'Decisions'), ('Timeline', 'Timeline')):
+                        ('Decisions', 'Decisions'), ('Timeline', 'Timeline'), ('Spending', 'Spending')):
         tiles.filter(has=page.get_by_text(name, exact=True)).click()
         expect(main.locator('h1')).to_have_text(title)
         bottom.locator('a').first.click()
-        expect(tiles).to_have_count(9)
+        expect(tiles).to_have_count(10)
 
     # The project chosen in the cockpit stays chosen in the links.
     page.locator('#project-scope').select_option(label='shop')
@@ -691,6 +691,59 @@ def check_alerts(browser, address, session):
     print('Notifications passed')
 
 
+def check_spending(browser, address, session):
+    """See where a month of work went, on a phone and on a computer, and say that an answer was useful."""
+    errors = []
+    page = visitor(browser, address, session, errors, viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
+    main = page.locator('#main-content')
+    page.goto(address)
+    tile = page.locator('.dc-tile').filter(has=page.get_by_text('Spending', exact=True))
+    expect(tile).to_contain_text('this week')
+    tile.click()
+    expect(main.locator('h1')).to_have_text('Spending')
+    columns, reading = main.locator('.rn-columns li'), main.locator('.rn-read')
+    expect(columns).to_have_count(30)
+
+    def shown():
+        return [number for number in range(columns.count()) if reading.nth(number).evaluate('e => getComputedStyle(e).opacity') == '1']
+    # The last day is read until another one is touched.
+    assert shown() == [29], shown()
+    columns.nth(20).tap()
+    assert shown() == [20], shown()
+    # What a column says is what its table says.
+    total, day = reading.nth(20).locator('strong').inner_text(), reading.nth(20).locator('em').inner_text()
+    main.get_by_text('See it as a table').click()
+    expect(main.locator('#days tbody tr').filter(has_text=day)).to_contain_text(total)
+    main.get_by_role('link', name='3 months').click()
+    expect(main.locator('#days h2')).to_have_text('Week by week')
+    # The period stays when the project changes, and the other way round.
+    main.locator('#project-scope').select_option(label='tools')
+    expect(main.locator('#projects')).to_have_count(0)
+    expect(main.locator('.rn-periods [aria-current]')).to_have_text('3 months')
+    main.get_by_role('link', name='7 days').click()
+    expect(main.locator('#project-scope option:checked')).to_have_text('tools')
+    expect(columns).to_have_count(7)
+    page.goto(address + '/runners/spending/')
+    expect(main.locator('#plans')).to_contain_text('1% buys about')
+    for theme in ('light', 'dark'):
+        page.evaluate(f"document.documentElement.dataset.dcTheme = '{theme}'")
+        for width in (320, 390, 768, 1280):
+            page.set_viewport_size({'width': width, 'height': 844})
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (theme, width)
+            page.screenshot(path=EVIDENCE / f'spending-{theme}-{width}.png', full_page=True)
+    # One tap says whether an answer was worth it, and the same tap takes it back.
+    page.set_viewport_size({'width': 390, 'height': 844})
+    page.goto(address + '/tasks/?q=who+can+sign+in')
+    main.locator('.dc-post-main').click()
+    yes = main.get_by_role('button', name='Yes', exact=True)
+    yes.click()
+    expect(yes).to_have_attribute('aria-pressed', 'true')
+    yes.click()
+    expect(yes).to_have_attribute('aria-pressed', 'false')
+    assert not errors, errors
+    print('Spending passed')
+
+
 def check_plain(browser, address, session):
     """The same buttons work with JavaScript turned off."""
     page = visitor(browser, address, session, [], java_script_enabled=False, viewport={'width': 320, 'height': 720})
@@ -715,8 +768,8 @@ if __name__ == '__main__':
                 tab = browser.new_page(has_touch=True, is_mobile=True, device_scale_factor=2)
                 check(tab, url)
                 tab.close()
-        for name, journey in (('widths', check_widths), ('office', check_office), ('team', check_team), ('desk', check_desk), ('alerts', check_alerts), ('plain', check_plain)):
+        for name, journey in (('widths', check_widths), ('office', check_office), ('team', check_team), ('desk', check_desk), ('alerts', check_alerts), ('spending', check_spending), ('plain', check_plain)):
             if only in ('', name):
-                with office() as (address, session):
+                with office(month=name == 'spending') as (address, session):
                     journey(browser, address, session)
         browser.close()

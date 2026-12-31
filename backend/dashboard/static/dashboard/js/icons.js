@@ -1,6 +1,7 @@
 /* Reuse the project's small line icon set across Pages and Django. */
 (() => {
   const glyphs = {
+  "coins": '<ellipse cx="9" cy="7" rx="6" ry="3"/><path d="M3 7v5c0 1.7 2.7 3 6 3s6-1.3 6-3V7"/><path d="M15 10.1c3.4 0 6 1.3 6 3s-2.7 3-6 3-6-1.3-6-3v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"/>',
   "calendar": '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v5m10-5v5M3 11h18m-13 4h5"/>',
   "question": '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.1.9-1.1 1.8m0 3v.1"/>',
   "target": '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',

@@ -7,9 +7,10 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.functional import SimpleLazyObject
 
-from . import copies, goals
+from . import copies, goals, spending
 from .glossary import FIXES, rows
 from .models import Account, Agent, Change, Goal, Job, Project, Relay, Runner
+from .prices import dollars
 
 # Key, words, icon and address of each module. The key also picks its count in the cockpit.
 MODULES = (
@@ -18,7 +19,8 @@ MODULES = (
     ('team', 'Coordination', (('conversations', 'Threads', 'chat', 'dashboard:conversations'),
                               ('agents', 'Agents', 'users', 'runners:agents'), ('questions', 'Questions', 'question', 'runners:questions'))),
     ('plan', 'Planning', (('goals', 'Goals', 'target', 'runners:goals'), ('decisions', 'Decisions', 'check-circle', 'runners:decisions'),
-                          ('timeline', 'Timeline', 'calendar', 'runners:timeline'))),
+                          ('timeline', 'Timeline', 'calendar', 'runners:timeline'),
+                          ('spending', 'Spending', 'coins', 'runners:spending'))),
 )
 SUMMARIES = Q(kind=Job.Kind.CARD, state=Job.State.DONE, accepted=None)
 # What waits for the owner's decision: a proposed summary, or agents that paused after a note.
@@ -55,20 +57,20 @@ def requests(project):
 
 
 def week_total(jobs):
-    """Requests that ran in the last seven days, their tokens and how many did not report them."""
+    """Requests that ran in the last seven days, their tokens, their cost and how many did not report them."""
     return jobs.order_by().filter(started__isnull=False, finished__gte=timezone.now() - timedelta(days=7)).aggregate(
-        requests=Count('pk'), tokens=Sum(F('tokens_in') + F('tokens_out'), default=0), silent=Count('pk', filter=Q(tokens_in=None)))
+        requests=Count('pk'), tokens=Sum(F('tokens_in') + F('tokens_out'), default=0), cost=Sum('cost', default=0), silent=Count('pk', filter=Q(tokens_in=None)))
 
 
 def with_usage(agents, jobs):
-    """Attach to each agent its requests and tokens of the last seven days, and whether it is working now."""
+    """Attach to each agent its requests, tokens and cost of the last seven days, and whether it is working now."""
     week, found = timezone.now() - timedelta(days=7), {}
     ran = Q(started__isnull=False, finished__gte=week)
     for row in jobs.order_by().filter(ran | Q(state=Job.State.RUNNING)).values('project', 'agent').annotate(
-            requests=Count('pk', filter=ran), tokens=Sum(F('tokens_in') + F('tokens_out')),
+            requests=Count('pk', filter=ran), tokens=Sum(F('tokens_in') + F('tokens_out')), cost=Sum('cost'),
             running=Count('pk', filter=Q(state=Job.State.RUNNING))):
         for key in ((row['project'], row['agent']), (None, row['agent'])):
-            total = found.setdefault(key, {'requests': 0, 'tokens': 0, 'running': 0})
+            total = found.setdefault(key, {'requests': 0, 'tokens': 0, 'cost': 0, 'running': 0})
             for name in total:
                 total[name] += row[name] or 0
     agents = list(agents)
@@ -149,7 +151,7 @@ def tiles(project=None):
     """The short line under each module."""
     jobs, agents = requests(project), Agent.objects.count()
     opened, review = jobs.filter(state__in=Job.OPEN).count(), jobs.filter(REVIEW).count()
-    active, waiting = active_projects().count(), goals.questions(project).count()
+    active, waiting, spent = active_projects().count(), goals.questions(project).count(), spending.week(scoped(project))
     active_goals = Goal.objects.filter(state=Goal.State.ACTIVE, **({'project': project} if project else {'project__enabled': True})).count()
     return {
         'opened': opened,
@@ -161,6 +163,7 @@ def tiles(project=None):
         'questions': f'{waiting} for you' if waiting else 'Nothing to answer',
         'goals': f'{active_goals} in progress' if active_goals else 'What you want to reach',
         'decisions': 'What was agreed', 'timeline': 'Branches and changes',
+        'spending': f'{dollars(spent)} this week' if spent else 'Where the work goes',
     }
 
 

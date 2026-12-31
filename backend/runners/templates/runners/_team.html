@@ -1,5 +1,5 @@
 {% load office %}  <section class="dc-panel" id="team"><header class="dc-panel-head"><h2>Team{% why 'team' %}</h2>{% if accounts %}<a href="{% url 'runners:agent-new' %}?project={{ project.pk }}">Create agent →</a>{% endif %}</header>
-    {% if week.requests %}<p class="dc-panel-inner rn-help">Last 7 days here: {% if week.tokens %}{{ week.tokens|short }} tokens in {% endif %}{{ week.requests }} request{{ week.requests|pluralize }}{% if week.silent %} ({{ week.silent }} did not report tokens){% endif %}.{% why 'tokens' %}</p>{% endif %}
+    {% include 'runners/_week.html' with words='Last 7 days here' unit='request' style='dc-panel-inner ' %}
     {% for agent in team %}{% ifchanged agent.project_id %}{% if not agent.project_id %}<p class="rn-group">They help on every project</p>{% endif %}{% endifchanged %}{% include 'runners/_agent.html' %}{% endfor %}
     {% if accounts and templates %}<details class="rn-more" {% if starting %}open{% endif %}><summary>Add from a template</summary>
       <form class="dc-panel-inner rn-form" method="post" action="{% url 'runners:team' project.pk %}">{% csrf_token %}

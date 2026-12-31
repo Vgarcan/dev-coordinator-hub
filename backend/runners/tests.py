@@ -1,4 +1,6 @@
+from datetime import timedelta
 from html.parser import HTMLParser
+from importlib import import_module
 import io
 import json
 import os
@@ -20,6 +22,7 @@ from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
+from django.apps import apps
 from django.contrib.auth.models import User
 from django.core.cache import cache, caches
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -34,7 +37,7 @@ from PIL import Image
 from . import api_urls
 from .api import PAIRING, PAIRING_MAX, digest
 from .cards import clean_answer, clean_card, clean_note
-from . import alerts, copies, faces, git_history, goals, office
+from . import alerts, copies, faces, git_history, goals, office, prices, spending
 from .models import Account, Agent, Change, Device, Entry, Goal, Job, JobEvent, Photo, Project, Relay, Runner, Start
 from .templatetags.office import plain, rich
 
@@ -1330,6 +1333,153 @@ class OfficeTests(Base):
             address = reverse('runners:' + name, args=[key])
             self.assertEqual(Client().post(address).status_code, 302, name)
             self.assertEqual(self.client.get(address).status_code, 405, name)
+
+
+class PriceTests(SimpleTestCase):
+    def test_a_strong_model_costs_what_its_price_says(self):
+        self.assertEqual(prices.cost('claude-haiku-5-5', 38419, 161939, 4905), 7914)
+        self.assertEqual(prices.cost('opus', 38419, 161939, 4905), 284164)
+        self.assertEqual(prices.cost('gpt-5.6-terra', 1000, 0, 100), 3200)
+        for name in ('claude-opus-5-6-20261104', 'Opus', 'claude-opus-5-6[1m]'):
+            self.assertEqual(prices.label(name), 'Opus 5.6')
+        self.assertIsNone(prices.cost('something-new', 1, 1, 1))
+        self.assertIsNone(prices.cost('opus', None, None, None))
+        self.assertEqual((prices.label(''), prices.family('something-new'), prices.family('gpt-6.1-terra')), ('Unknown model', 0, 6))
+
+    def test_every_model_has_a_family_and_a_sensible_price(self):
+        for name, (label, read, reused, written) in prices.PRICES.items():
+            with self.subTest(name=name):
+                self.assertTrue(prices.family(name))
+                self.assertLess(reused, read)
+                self.assertLess(read, written)
+        self.assertLessEqual(set(prices.SHORT.values()), set(prices.PRICES))
+
+    def test_chart_ends_in_a_clean_number(self):
+        self.assertEqual([spending.round_up(value) for value in (0, 7, 950, 1001, 7914, 284164)], [2, 8, 1000, 2000, 8000, 400000])
+
+
+@isolated_views
+class SpendingTests(Base):
+    """What each step cost, where it went and whether it was worth it."""
+
+    def setUp(self):
+        super().setUp()
+        Runner.objects.update(last_seen=timezone.now())
+        self.client.force_login(self.staff)
+        self.page = reverse('runners:spending')
+
+    def finish(self, tokens, **values):
+        job = self.job(kind='ask', prompt='How do orders work?', state='running', started=timezone.now(), **values)
+        answer = self.call('finish', {'state': 'done', 'result': {'answer': 'So'}, **tokens}, key=job.pk)
+        job.refresh_from_db()
+        return answer.status_code, job
+
+    def past(self, days=0, cost=1000, model='claude-haiku-5-5', **values):
+        when = timezone.now() - timedelta(days=days)
+        return self.job(**{'kind': 'ask', 'state': 'done', 'prompt': 'What?', 'agent': 'Ana', 'used_model': model, 'cost': cost, 'tokens_in': 100,
+                           'tokens_cached': 0, 'tokens_out': 100, 'result': {'answer': 'So'}, 'started': when - timedelta(seconds=40), 'finished': when, **values})
+
+    def test_each_step_keeps_its_cost(self):
+        read = {'input': 1000, 'cached': 0, 'output': 100}
+        # The program's own figure wins. Without one, the table answers.
+        self.assertEqual(self.finish({'tokens': {**read, 'model': 'claude-haiku-5-5', 'cost': 777}})[1].cost, 777)
+        self.assertEqual(self.finish({'tokens': {**read, 'model': 'claude-haiku-5-5', 'cost': 0}})[1].cost, 150)
+        self.assertEqual(self.finish({'tokens': read}, model='gpt-5.6-terra')[1].cost, 3200)
+        # Nobody said the model, so it is the one of the account.
+        job = self.finish({'tokens': read})[1]
+        self.assertEqual((job.used_model, job.cost), ('opus', 6000))
+        self.assertIsNone(self.finish({'tokens': {**read, 'model': 'something-new'}})[1].cost)
+        self.assertIsNone(self.finish({})[1].cost)
+        for wrong in (-1, '5', 1.5, True):
+            self.assertEqual(self.finish({'tokens': {**read, 'cost': wrong}})[0], 400)
+            Job.objects.filter(state='running').delete()
+
+    def test_each_step_keeps_how_far_the_plan_moved(self):
+        self.assertEqual(self.finish({'plan': {'session': [3, 9], 'week': [50, 50]}})[1].plan, {'session': [3, 9], 'week': [50, 50]})
+        self.assertIsNone(self.finish({'plan': None})[1].plan)
+        for wrong in ([], {'month': [1, 2]}, {'week': [5, 4]}, {'week': [1]}, {'week': [1, 101]}, {'week': [True, 2]}, {'week': 'x'}):
+            self.assertEqual(self.finish({'plan': wrong})[0], 400)
+            Job.objects.filter(state='running').delete()
+
+    def test_the_page_adds_up(self):
+        other = Project.objects.create(runner=self.runner, key='code/shop', enabled=True)
+        self.past(cost=1000)
+        self.past(days=1, cost=250_000, model='claude-opus-5-6', project=other, agent='Development', prompt='The dear one')
+        self.past(days=2, cost=4000, state='failed')
+        self.past(days=3, cost=None, model='something-new')
+        self.past(days=20, cost=9000, model='gpt-5.6-terra')
+        self.past(days=80, cost=70_000)
+        page = self.client.get(self.page + '?period=7')
+        report = page.context['report']
+        self.assertEqual((report['total'], report['steps'], report['lost'], report['unknown']), (255_000, 4, 4000, 1))
+        self.assertEqual(sum(column['total'] for column in report['chart']['columns']), 255_000)
+        # Work without a price is counted apart, so it does not look free.
+        self.assertEqual([row['name'] for row in report['by_model']], ['Opus 5.6', 'Haiku 5.5'])
+        self.assertEqual((report['requests'], report['average']), (4, 85_000))
+        self.assertContains(page, '1 step is not in these amounts')
+        self.assertContains(page, 'D$255k')
+        self.assertContains(page, 'The dear one')
+        self.assertEqual(self.client.get(self.page).context['report']['total'], 264_000)
+        months = self.client.get(self.page + '?period=90').context['report']
+        self.assertEqual((months['total'], len(months['chart']['columns']) in (13, 14)), (334_000, True))
+        self.assertEqual(self.client.get(self.page + f'?period=7&project={other.pk}').context['report']['total'], 250_000)
+        for odd in ('?period=x', '?period=7&project=x', '?project=99999'):
+            self.assertEqual(self.client.get(self.page + odd).status_code, 200)
+
+    def test_an_empty_office_says_so(self):
+        self.assertContains(self.client.get(self.page), 'No agent has worked in this period')
+        self.past(cost=None, model='something-new')
+        page = self.client.get(self.page)
+        self.assertContains(page, '1 step is not in these amounts')
+        self.assertNotContains(page, 'id="days"')
+
+    def test_steps_of_one_request_count_once(self):
+        relay = Relay.objects.create(project=self.project, prompt='x', requested_by='owner', max_tokens=1000, steps=[])
+        self.past(relay=relay, cost=100)
+        self.past(relay=relay, cost=9000, model='claude-opus-5-6', kind='lead')
+        report = self.client.get(self.page).context['report']
+        self.assertEqual((report['requests'], report['steps'], report['average']), (1, 2, 9100))
+        self.assertEqual([(row['name'], row['cost']) for row in report['models']], [('Opus 5.6', 9100)])
+
+    def test_a_useful_answer_carries_the_cost_of_the_others(self):
+        good, bad, silent = self.past(cost=1000), self.past(cost=5000), self.past(cost=90)
+        mark = lambda job, said: self.client.post(reverse('runners:useful', args=[job.pk]), {'useful': said}, follow=True)
+        self.assertContains(mark(good, 'yes'), 'aria-pressed="true"', count=1)
+        mark(bad, 'no')
+        worth = self.client.get(self.page).context['report']['worth']
+        self.assertEqual(worth, {'marked': 2, 'useful': 1, 'each': 6000})
+        mark(bad, 'no')  # The same again takes the mark away.
+        self.assertIsNone(Job.objects.get(pk=bad.pk).accepted)
+        self.assertEqual(self.client.get(reverse('runners:useful', args=[silent.pk])).status_code, 405)
+        # A summary has its own decision, and unfinished work has no answer.
+        for job in (self.past(kind='card'), self.past(state='failed')):
+            self.assertEqual(mark(job, 'yes').status_code, 404)
+
+    def test_our_own_figure_waits_for_enough_points(self):
+        self.past(cost=20_000, account='personal', plan={'week': [10, 14], 'session': [0, 20]})
+        week, session = spending.plans()[1], spending.plans()[0]
+        self.assertEqual((week['known'], week['points']), (False, 4))
+        self.assertEqual((session['known'], session['point'], session['whole'], session['margin']), (True, 1000, 100_000, 22))
+        self.assertEqual(session['models'], [])
+        self.past(cost=100_000, model='claude-opus-5-6', plan={'session': [20, 45]})
+        session = spending.plans()[0]
+        self.assertEqual((session['points'], session['point']), (45, 2667))
+        self.assertEqual([(row['name'], row['point']) for row in session['models']], [('Opus 5.6', 4000), ('Haiku 5.5', 1000)])
+        page = self.client.get(self.page)
+        self.assertContains(page, '1% buys about <strong>D$2.7k</strong>')
+        self.assertContains(page, 'Still measuring: 4 of 10 points')
+
+    def test_earlier_work_gets_a_price(self):
+        job = self.past(cost=None, tokens_in=1000, tokens_out=100)
+        self.past(cost=None, model='something-new')
+        import_module('runners.migrations.0015_costs').price_earlier_work(apps, None)
+        self.assertEqual(list(Job.objects.exclude(cost=None).values_list('pk', 'cost')), [(job.pk, 150)])
+
+    def test_cost_shows_where_the_work_is(self):
+        job = self.past(cost=7914)
+        for page in (reverse('runners:job', args=[job.pk]), reverse('runners:agents'), reverse('runners:project', args=[self.project.pk]), '/'):
+            with self.subTest(page=page):
+                self.assertContains(self.client.get(page), 'D$7.9k')
 
 
 class VersionTests(SimpleTestCase):

@@ -25,7 +25,7 @@
     {% for job in jobs %}{% include 'dashboard/_job_row.html' %}{% empty %}<p class="dc-empty-state">No work yet.</p>{% endfor %}</section>
   {% if manager %}
   <section class="dc-panel" id="departments"><header class="dc-panel-head"><h2>Departments{% why 'department' %}</h2><a href="{% url 'runners:agent-new' %}?project={{ project.pk }}&amp;post=head">Add a department →</a></header>
-    {% if week.requests %}<p class="dc-panel-inner rn-help">Last 7 days here: {% if week.tokens %}{{ week.tokens|short }} tokens in {% endif %}{{ week.requests }} step{{ week.requests|pluralize }}{% if week.silent %} ({{ week.silent }} did not report tokens){% endif %}.{% why 'tokens' %}</p>{% endif %}
+    {% include 'runners/_week.html' with words='Last 7 days here' unit='step' style='dc-panel-inner ' %}
     {% for agent in departments %}{% include 'runners/_agent.html' %}{% endfor %}
     <form class="dc-panel-inner rn-form" method="post" action="{% url 'runners:limits' project.pk %}">{% csrf_token %}
       <div class="rn-grow"><label for="budget">Most tokens per request</label><select id="budget" name="budget">{% for amount in budgets %}<option value="{{ amount }}" {% if amount == project.budget %}selected{% endif %}>{{ amount|short }}</option>{% endfor %}</select></div>

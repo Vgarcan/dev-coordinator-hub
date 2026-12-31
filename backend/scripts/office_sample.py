@@ -2,6 +2,7 @@
 
     python scripts/office_sample.py            # prints an address that is already signed in
     python scripts/office_sample.py --empty    # the same, as a new installation
+    python scripts/office_sample.py --month    # the same, after a month of work
 
 It uses its own temporary database and drops the sign-in gate, so it only listens on 127.0.0.1.
 """
@@ -11,6 +12,7 @@ from datetime import timedelta
 from io import BytesIO
 import os
 from pathlib import Path
+import random
 import secrets
 import subprocess
 import sys
@@ -103,7 +105,7 @@ def portrait(ground, skin, hair):
     return out.getvalue()
 
 
-def fill(empty):
+def fill(empty, month=False):
     """Runs inside the sample's own process and database."""
     import django
     django.setup()
@@ -111,6 +113,7 @@ def fill(empty):
     from django.contrib.auth.models import User
     from django.contrib.sessions.backends.db import SessionStore
     from django.utils import timezone
+    from runners import prices
     from runners.models import Account, Agent, Change, Criterion, Entry, FileNote, Goal, History, Job, JobEvent, Photo, Project, Relay, Runner
     from runners.faces import square
     from runners.relays import snapshot
@@ -199,7 +202,7 @@ def fill(empty):
         def turn(relay, step, kind, result, age, tokens):
             plan = relay.steps[step - 1]
             return job(blog, plan['agent'], 'personal', 'done', age, kind=kind, relay=relay, step=step, prompt=relay.prompt, model=plan['model'], effort=plan['effort'],
-                       tokens_in=tokens, tokens_cached=tokens // 2, tokens_out=tokens // 20, used_model='claude-' + plan['model'] + '-5-6', result=result)
+                       tokens_in=tokens, tokens_cached=tokens // 2, tokens_out=tokens // 20, used_model={'haiku': 'claude-haiku-5-5', 'sonnet': 'claude-sonnet-5-6'}[plan['model']], result=result)
         table = request('Which pages of the blog are the slowest, and why?', [first, lead, {**hired[0], 'task': 'Find the slow queries'}, lead])
         turn(table, 1, 'manage', answered('assign', department='Development'), timedelta(minutes=44), 2_100)
         turn(table, 2, 'lead', answered('hire', hires=[{'who': 'Explorer', 'task': 'Find the slow queries'}]), timedelta(minutes=42), 5_400)
@@ -247,11 +250,27 @@ def fill(empty):
         for number, text in enumerate(('Copy ready (a1b2c3d)', 'Reads README.md', 'Reads shop/permissions.py')):
             JobEvent.objects.create(job=running, seq=number, text=text)
         Change.objects.create(user='sample', text='Project code/shop enabled.')
+        if month:
+            chance = random.Random(4)  # Always the same month.
+            for number in range(70):
+                project, agent, account, model, effort = chance.choice((
+                    (blog, 'Project manager', 'personal', 'claude-haiku-5-5', .2), (blog, 'Development', 'personal', 'claude-sonnet-5-6', 1), (blog, 'Explorer', 'personal', 'claude-haiku-5-5', 1),
+                    (shop, 'Planner', 'personal', 'claude-sonnet-5-6', 1), (shop, 'Security', 'personal', 'claude-opus-5-6', 1.3), (tools, 'Bruno', 'chat', 'gpt-6-luna', 1), (tools, 'Bruno', 'chat', 'gpt-6.2-sol', 1)))
+                tokens = round(chance.randint(6_000, 40_000) * effort)
+                spent = prices.cost(model, tokens, tokens * 3, tokens // 12)
+                used = chance.randint(5, 60)
+                moved = spent / (45_000 if 'opus' in model else 60_000 if 'claude' in model else 20_000)
+                job(project, agent, account, chance.choices(('done', 'failed'), (9, 1))[0], timedelta(days=chance.random() * 29, hours=6), kind='ask', used_model=model,
+                    prompt=chance.choice(('Where is the discount worked out?', 'Check the form for mistakes.', 'Why does the test of the cart fail?', 'Write the notes of this version.')),
+                    result={'answer': 'It is in `shop/cart.py`.'}, tokens_in=tokens, tokens_cached=tokens * 3, tokens_out=tokens // 12, accepted=chance.choice((True, True, False, None)),
+                    plan={'session': [used, used + int(moved + chance.random())], 'week': [used, used + int(moved / 9 + chance.random())]})
+        for item in Job.objects.filter(tokens_in__isnull=False):
+            Job.objects.filter(pk=item.pk).update(cost=prices.cost(item.ran_on, item.tokens_in, item.tokens_cached, item.tokens_out))
     print('SESSION ' + session.session_key)
 
 
 @contextmanager
-def office(port=0, empty=False):
+def office(port=0, empty=False, month=False):
     """Yield the address and the session cookie of a disposable Dev Office."""
     if not port:
         import socket
@@ -266,7 +285,7 @@ def office(port=0, empty=False):
         def run(*command):
             return subprocess.run([sys.executable, *command], cwd=BACKEND, env=env, check=True, capture_output=True, text=True).stdout
         run('manage.py', 'migrate', '--noinput')
-        session = run(__file__, '--fill', *(['--empty'] if empty else [])).split('SESSION ')[1].strip()
+        session = run(__file__, '--fill', *(['--empty'] if empty else []), *(['--month'] if month else [])).split('SESSION ')[1].strip()
         server = subprocess.Popen([sys.executable, 'manage.py', 'runserver', f'127.0.0.1:{port}', '--noreload'],
                                   cwd=BACKEND, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         address = f'http://127.0.0.1:{port}'
@@ -290,13 +309,14 @@ def office(port=0, empty=False):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--empty', action='store_true', help='as a new installation')
+    parser.add_argument('--month', action='store_true', help='after a month of work')
     parser.add_argument('--port', type=int, default=8790)
     parser.add_argument('--fill', action='store_true', help=argparse.SUPPRESS)
     options = parser.parse_args()
     if options.fill:
-        fill(options.empty)
+        fill(options.empty, options.month)
     else:
-        with office(options.port, options.empty) as (address, session):
+        with office(options.port, options.empty, options.month) as (address, session):
             print(f'{address}\nCookie: sessionid={session}\nCtrl+C to stop')
             try:
                 time.sleep(86400)

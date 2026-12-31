@@ -10,7 +10,7 @@ from django.utils.safestring import mark_safe
 from markdown_it import MarkdownIt
 import nh3
 
-from .. import faces
+from .. import faces, prices
 from ..glossary import TERMS
 
 register = template.Library()
@@ -63,15 +63,15 @@ def ago(moment):
     return date_format(timezone.localtime(moment), 'j M' if moment.year == timezone.now().year else 'j M Y')
 
 
+register.filter('short', prices.short)
+register.filter('dollars', prices.dollars)
+
+
 @register.filter
-def short(number):
-    """A count of tokens that fits anywhere: 950, 12k, 1.2M."""
-    number = int(number or 0)
-    if number < 1000:
-        return str(number)
-    if number < 999_500:
-        return f'{number / 1000:.1f}k' if number < 9950 else f'{number / 1000:.0f}k'
-    return f'{number / 1_000_000:.1f}M'
+def spent(item):
+    """What a step, or the week of an agent, cost. Its tokens when no price is known, and nothing when neither is."""
+    cost, tokens = (item.get('cost'), item.get('tokens')) if isinstance(item, dict) else (item.cost, item.tokens)
+    return prices.dollars(cost) if cost else f'{prices.short(tokens)} tokens' if tokens else ''
 
 
 @register.filter

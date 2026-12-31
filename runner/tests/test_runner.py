@@ -176,6 +176,14 @@ class ProjectTests(Case):
         self.assertFalse(mark.exists())
 
 
+ACCOUNT = type('A', (), {'model': ''})
+
+
+def job(config=None, **values):
+    config = config or type('C', (), {'language': 'English', 'timeout_minutes': 15})
+    return agent.read_job(config, {'id': '0' * 36, 'project': 'code/app', 'account': 'personal', **values})
+
+
 class ClaudeTests(unittest.TestCase):
     def test_outcomes(self):
         ok = {'subtype': 'success', 'is_error': False, 'structured_output': {'summary': 'x'}}
@@ -207,15 +215,6 @@ class ClaudeTests(unittest.TestCase):
         args = claude.arguments(ACCOUNT, job(model='opus', effort='high'))
         self.assertEqual(args[-4:], ['--model', 'opus', '--effort', 'high'])
 
-
-ACCOUNT = type('A', (), {'model': ''})
-
-
-def job(config=None, **values):
-    config = config or type('C', (), {'language': 'English', 'timeout_minutes': 15})
-    return agent.read_job(config, {'id': '0' * 36, 'project': 'code/app', 'account': 'personal', **values})
-
-
     def test_plan_windows(self):
         report = {'rate_limits': {'limits': [
             {'kind': 'session', 'percent': 31.2, 'resets_at': '2026-12-31T03:00:00+00:00'},
@@ -233,6 +232,23 @@ def job(config=None, **values):
         self.assertEqual(claude.tokens(message), {'input': 16, 'cached': 100, 'output': 9, 'model': 'claude-big'})
         for silent in ({'type': 'assistant'}, {'type': 'result'}, {'type': 'result', 'modelUsage': {}}):
             self.assertIsNone(claude.tokens(silent))
+
+    def test_cost_is_told_only_when_all_of_it_is_known(self):
+        rows = [{'costUSD': .0079, 'costBasis': 'list'}, {'costUSD': .5}]
+        self.assertEqual(claude.cost(rows), {'cost': 507900})
+        for odd in ({'costUSD': None}, {}, {'costUSD': -1}, {'costUSD': True}, {'costUSD': float('nan')}, {'costUSD': 1, 'costBasis': 'unknown'}):
+            self.assertEqual(claude.cost([*rows, odd]), {})
+
+    def test_the_plan_is_compared_with_itself(self):
+        row = lambda kind, used, resets=1_800_000_000: {'kind': kind, 'used': used, 'resets': resets}
+        moved = worker.plan_use([row('session', 3), row('week', 50)], [row('session', 9, 1_800_000_060), row('week', 50)])
+        self.assertEqual(moved, {'session': [3, 9], 'week': [50, 50]})
+        # The five hours started again, or nobody said when they end.
+        self.assertIsNone(worker.plan_use([row('session', 90)], [row('session', 2, 1_800_018_000)]))
+        self.assertIsNone(worker.plan_use([row('session', 9)], [row('session', 2)]))
+        self.assertIsNone(worker.plan_use([row('week', 1, None)], [row('week', 2, None)]))
+        self.assertIsNone(worker.plan_use(None, [row('week', 2)]))
+        self.assertIsNone(worker.plan_use([row('week', 1)], None))
 
 
 class JobTests(unittest.TestCase):
@@ -605,8 +621,8 @@ class JailTests(Case):
 
     def test_the_maximum_is_checked_right_before_spending(self):
         work = worker.Worker(self.setup.load())
-        self.assertTrue(work.within_limits(job()))
-        self.assertFalse(work.usage)
+        self.assertTrue(work.within_limits(job()))  # Without a maximum it is only noted down.
+        self.assertIsNone(work.usage['personal']['windows'])
         self.assertFalse(work.within_limits(job(max_used={'week': 80})))  # The plan said nothing.
         (self.setup.account / 'used').write_text('32 26\n')
         for top, allowed in (({'session': 33}, True), ({'session': 32}, False), ({'session': 90, 'week': 26}, False)):

@@ -1,0 +1,1 @@
+{% load office %}{% if week.requests %}<p class="{{ style }}rn-help">{{ words }}: {% if week.cost %}{{ week.cost|dollars }} in {% elif week.tokens %}{{ week.tokens|short }} tokens in {% endif %}{{ week.requests }} {{ unit }}{{ week.requests|pluralize }}{% if week.silent %} ({{ week.silent }} did not report tokens){% endif %}.{% why 'dollars' %}</p>{% endif %}

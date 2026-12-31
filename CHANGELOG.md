@@ -4,6 +4,15 @@ Every version that has been in use, newest first. Office and its runner share on
 be the [MVP](docs/ROADMAP.md), the second number grows with new features and the third with corrections.
 Each version has a Git tag, such as `v0.9.0`, so it can be looked at or put back.
 
+## 0.10.0 · 2026-12-31
+
+- Spending: where the work went by day, project, agent and model, in Office dollars. No model takes part in it.
+- Each step keeps what it cost at that day's public prices, and pages show that instead of tokens.
+- Say with one tap whether an answer was useful, and see what each useful answer really cost.
+- Office works out what each account's plan is worth, from how its counters move with each step.
+
+Database changes: `0015`. It also prices the work done before.
+
 ## 0.9.0 · 2026-12-31
 
 - Start an empty project from Office, or link one that already exists on the server, inside one projects folder.

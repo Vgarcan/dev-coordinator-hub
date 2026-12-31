@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import agent_views, alert_views, desk_views, goal_views, settings_views, start_views, views
+from . import agent_views, alert_views, desk_views, goal_views, settings_views, spending_views, start_views, views
 
 app_name = 'runners'
 
@@ -36,6 +36,8 @@ urlpatterns = [
     path('jobs/<uuid:key>/', views.job, name='job'),
     path('jobs/<uuid:key>/cancel/', views.cancel, name='cancel'),
     path('jobs/<uuid:key>/review/', views.review, name='review'),
+    path('jobs/<uuid:key>/useful/', spending_views.useful, name='useful'),
+    path('spending/', spending_views.index, name='spending'),
     path('agents/', agent_views.index, name='agents'),
     path('agents/new/', agent_views.edit, name='agent-new'),
     path('agents/<int:pk>/', agent_views.edit, name='agent'),

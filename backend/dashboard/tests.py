@@ -15,7 +15,7 @@ from runners.tests import CARD, Base as RunnerBase
 from runners.templatetags.office import plain, rich
 
 SCREENS = ('/', '/tasks/', '/tasks/?mode=board', '/conversations/', '/activity/', '/runners/goals/', '/runners/questions/',
-           '/runners/decisions/', '/runners/timeline/',
+           '/runners/decisions/', '/runners/timeline/', '/runners/spending/',
            '/governance/', '/repositories/', '/runners/', '/runners/agents/', '/runners/agents/new/', '/runners/settings/')
 
 
@@ -46,6 +46,7 @@ class WorkspaceTests(RunnerBase):
 
     def test_screens_share_the_shell_and_every_button_points_to_something(self):
         job = self.job(state='done', result=CARD, agent='Ana')
+        self.job(kind='ask', state='done', result={'answer': 'x'}, cost=5, started=timezone.now(), finished=timezone.now())
         used, managed = set(), self.other()
         for post in ('manager', 'head'):
             Agent.objects.create(project=managed, name=post, post=post, purpose=post, account=self.account)
@@ -108,7 +109,7 @@ class WorkspaceTests(RunnerBase):
         for text in ('1 in progress', '1 to review', '3 enabled', 'casa is not responding', 'Summary of dos ready',
                      'Connect the chat account', 'The request on tres failed', 'Ana: working'):
             self.assertContains(page, text)
-        self.assertContains(page, 'class="dc-tile"', count=9)
+        self.assertContains(page, 'class="dc-tile"', count=10)
 
     def test_a_later_success_clears_the_warning(self):
         self.job(state='failed', error='limit')

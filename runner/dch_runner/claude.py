@@ -134,4 +134,12 @@ def tokens(message):
         return sum(row[name] for row in rows.values() for name in names if type(row.get(name)) is int)
     return {'input': total('inputTokens', 'cacheCreationInputTokens'), 'cached': total('cacheReadInputTokens'),
             'output': total('outputTokens'),
-            'model': plain(max(rows, key=lambda name: rows[name].get('outputTokens') or 0), 80)}
+            'model': plain(max(rows, key=lambda name: rows[name].get('outputTokens') or 0), 80), **cost(rows.values())}
+
+
+def cost(rows):
+    """What the program says it would cost at public prices, in millionths of a dollar. Nothing if it does not know them all."""
+    said = [row.get('costUSD') for row in rows if row.get('costBasis') != 'unknown']
+    if len(said) != len(rows) or any(type(value) not in (int, float) or not 0 <= value < 10**5 for value in said):
+        return {}
+    return {'cost': round(sum(said) * 1_000_000)}

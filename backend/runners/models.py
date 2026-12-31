@@ -465,6 +465,11 @@ class Relay(models.Model):
         return total['tokens'], total['silent']
 
     @property
+    def cost(self):
+        """In Office dollars, or None when no step has a known price."""
+        return self.jobs.order_by().aggregate(total=Sum('cost'))['total']
+
+    @property
     def next_step(self):
         """The one that would work now: the following agent, or the same one if it did not finish."""
         return min(self.last.step + (self.last.state == Job.State.DONE), len(self.steps))
@@ -538,7 +543,12 @@ class Job(models.Model):
     tokens_cached = models.PositiveBigIntegerField(null=True, blank=True)
     tokens_out = models.PositiveBigIntegerField(null=True, blank=True)
     used_model = models.CharField(max_length=80, blank=True)
+    # In Office dollars at the price of that day. See prices.py. Empty when the model has no known price.
+    cost = models.PositiveBigIntegerField(null=True, blank=True)
+    # How much of the account's plan was used before and after, for each of its counters.
+    plan = models.JSONField(null=True, blank=True)
     result = models.JSONField(null=True, blank=True)
+    # Whether the owner kept the summary, or found the answer useful.
     accepted = models.BooleanField(null=True)
     cancel_requested = models.BooleanField(default=False)
     created = models.DateTimeField(auto_now_add=True)
@@ -572,6 +582,11 @@ class Job(models.Model):
     @property
     def to_review(self):
         return self.kind == self.Kind.CARD and self.state == self.State.DONE and self.accepted is None
+
+    @property
+    def ran_on(self):
+        """The model that did the work, as its program said, or the one that was asked for."""
+        return self.used_model or self.model
 
     @property
     def title(self):

@@ -16,7 +16,7 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
-from . import alerts, desk, notebook, relays
+from . import alerts, desk, notebook, prices, relays
 from .cards import brief, clean_answer, clean_card, clean_note
 from .models import CODE_LIFETIME, WINDOWS, Account, History, Job, JobEvent, Project, Provider, Runner, Start
 from .relays import notes_for, turn
@@ -165,6 +165,31 @@ def read_tokens(body):
         raise BadRequest('Invalid tokens')
     return {'tokens_in': number(data, 'input', 10**12), 'tokens_cached': number(data, 'cached', 10**12),
             'tokens_out': number(data, 'output', 10**12), 'used_model': text(data, 'model', 80, required=False)}
+
+
+def read_plan(body):
+    """How much of the plan was used before and after the work, by counter. It lets the site work out what a model takes from it."""
+    data = body.get('plan')
+    if data is None:
+        return None
+    if not isinstance(data, dict) or not set(data) <= set(WINDOWS):
+        raise BadRequest('Invalid plan')
+    found = {}
+    for kind, pair in data.items():
+        if not isinstance(pair, list) or len(pair) != 2 or any(type(value) is not int or not 0 <= value <= 100 for value in pair) or pair[1] < pair[0]:
+            raise BadRequest('Invalid plan')
+        found[kind] = pair
+    return found or None
+
+
+def read_cost(job, body, tokens):
+    """The model that worked and what it cost at public prices: what its program says, or what the table gives."""
+    if not tokens:
+        return {}
+    model = tokens['used_model'] or job.model or Account.objects.filter(
+        runner=job.project.runner_id, name=job.account).values_list('model', flat=True).first() or ''
+    said = number(body['tokens'], 'cost', 10**12) if 'cost' in body['tokens'] else 0
+    return {'used_model': model, 'cost': said or prices.cost(model, tokens['tokens_in'], tokens['tokens_cached'], tokens['tokens_out'])}
 
 
 def read_places(body):
@@ -411,8 +436,10 @@ def finish(runner, body, key):
         raise BadRequest('Invalid error')
     clean = {Job.Kind.ASK: clean_answer, Job.Kind.NOTE: clean_note, Job.Kind.CARD: clean_card}.get(job.kind, lambda data: desk.clean(job, data))
     result = clean(body.get('result')) if state == Job.State.DONE else None
+    tokens = read_tokens(body)
     values = {'state': state, 'error': error, 'detail': text(body, 'detail', 300, required=False), 'result': result,
-              'finished': timezone.now(), 'commit': text(body, 'commit', 64, required=False), **read_tokens(body)}
+              'finished': timezone.now(), 'commit': text(body, 'commit', 64, required=False), 'plan': read_plan(body), **tokens,
+              **read_cost(job, body, tokens)}
     with transaction.atomic():
         changed = Job.objects.filter(pk=job.pk, state=Job.State.RUNNING).update(**values)
         if changed:

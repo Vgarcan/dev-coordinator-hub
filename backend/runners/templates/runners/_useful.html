@@ -1,0 +1,2 @@
+{% load office %}<form class="dc-panel-inner rn-useful" id="useful" method="post" action="{% url 'runners:useful' job.pk %}#useful">{% csrf_token %}<span>Was it useful?{% why 'useful' %}</span>
+  <button class="dc-button" name="useful" value="yes" aria-pressed="{% if job.accepted %}true{% else %}false{% endif %}">Yes</button><button class="dc-button" name="useful" value="no" aria-pressed="{% if job.accepted is False %}true{% else %}false{% endif %}">No</button></form>
