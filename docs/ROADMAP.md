@@ -15,7 +15,7 @@
 | G5. Goals inside each project (D-032) | A project holds goals, acceptance criteria and decisions. A request can belong to a goal, agents receive only that goal, and the owner marks each criterion as met | In use since 2026-12-31. The owner still has to mark a criterion from the phone |
 | G6. Add projects from Office (D-031) | A new project and one that already exists on the server can be added from any browser, only inside the projects folder | Built, not deployed. GitHub is left for later |
 | G7. Recovery | The database is copied every day and one copy has been restored as a test | Restored once as a test on 2026-12-31, into a separate database: every table had the same rows. The daily copy is built, not deployed |
-| G8. Several accounts (D-034) | One Claude and one ChatGPT account work in the same project, each with its own maximum. The owner sees who uses each one and moves agents between them from the phone | In use since 2026-12-31 for Claude. ChatGPT needs a real sign-in |
+| G8. Several accounts (D-034) | One Claude and one ChatGPT account work in the same project, each with its own maximum. The owner sees who uses each one and moves agents between them from the phone | In use since 2026-12-31 for Claude. ChatGPT is signed in and reports its counters, but no agent has worked with it yet |
 
 Order: G1, G5, G8, G7, G3, G4, G6. G7 has to be ready before G4.
 
