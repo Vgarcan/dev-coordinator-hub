@@ -676,12 +676,15 @@ def check_alerts(browser, address, session):
     tools.send('ServiceWorker.enable')
     page.wait_for_function('() => navigator.serviceWorker.controller')
     page.evaluate('window.notes = []')
-    notice = {'title': 'shop', 'body': 'It needs your answer to go on.', 'url': '/runners/projects/2/', 'tag': 'project-1', 'tone': 'two'}
+    notice = {'title': 'shop', 'body': 'It needs your answer to go on.', 'url': '/runners/projects/2/', 'tag': 'project-1', 'tone': 'two',
+              'icon': '/static/runners/icon-512.png'}
     tools.send('ServiceWorker.deliverPushMessage', {'origin': address, 'registrationId': found[0]['registrationId'], 'data': json.dumps(notice)})
     page.wait_for_function('() => window.notes.length === 2')
+    # The sound comes a moment before the notice.
+    page.wait_for_function('async () => (await (await navigator.serviceWorker.ready).getNotifications()).length')
     shown = page.evaluate("""async () => { const own = await navigator.serviceWorker.ready;
-        return (await own.getNotifications()).map(item => [item.title, item.body, item.silent, item.data.url]); }""")
-    assert shown == [['shop', 'It needs your answer to go on.', True, '/runners/projects/2/']], shown
+        return (await own.getNotifications()).map(item => [item.title, item.body, item.silent, item.data.url, new URL(item.icon).pathname]); }""")
+    assert shown == [['shop', 'It needs your answer to go on.', True, '/runners/projects/2/', notice['icon']]], shown
     page.evaluate("navigator.serviceWorker.dispatchEvent(new MessageEvent('message', {data: {office: 'open', url: location.origin + '/runners/projects/2/'}}))")
     expect(page.locator('h1')).to_have_text('cooking-blog')
     assert not errors, errors
