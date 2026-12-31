@@ -4,11 +4,13 @@ from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.db import transaction
 from django.db.models import F, Q
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
-from .models import Account, Agent, Job, Project
+from . import faces
+from .models import Account, Agent, Job, Photo, Project
 from .office import active_projects, week_total, with_usage
 from .roles import ROLES, model_for, same_kind
 from .settings_views import MODEL, back, model_choices, note
@@ -142,8 +144,29 @@ def edit(request, pk=None):
         note(request, f'Agent {saved.name} {"updated" if pk else "created"}.')
         return redirect('runners:agents')
     return render(request, 'runners/agent_form.html', {
-        'form': form, 'agent': agent, 'models': model_choices(),
+        'form': form, 'agent': agent, 'models': model_choices(), 'has_photo': bool(agent) and Photo.objects.filter(agent=agent).exists(),
     })
+
+
+@staff_member_required
+def photo(request, pk):
+    """The picture itself. Sending the form changes it or takes it away."""
+    agent = get_object_or_404(Agent, pk=pk)
+    if request.method != 'POST':
+        found = get_object_or_404(Photo, agent=agent)
+        return HttpResponse(bytes(found.image), content_type='image/jpeg')
+    if 'remove' in request.POST:
+        Photo.objects.filter(agent=agent).delete()
+        note(request, f'Photo of {agent.name} removed.')
+    elif 'photo' not in request.FILES:
+        messages.error(request, 'Choose a picture first.')
+    else:
+        try:
+            faces.save(agent, request.FILES['photo'])
+            note(request, f'Photo of {agent.name} changed.')
+        except faces.PhotoError as error:
+            messages.error(request, str(error))
+    return redirect(reverse('runners:agent', args=[pk]) + '#photo')
 
 
 @staff_member_required

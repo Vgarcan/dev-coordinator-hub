@@ -182,3 +182,11 @@
 .rn-tone { width:100%; display:grid!important; grid-template-columns:minmax(0,1fr) minmax(110px,170px) auto; gap:10px; align-items:center; }
 .rn-tone .rn-check span { overflow-wrap:anywhere; }
 @media (max-width:520px) { .rn-tone { grid-template-columns:minmax(0,1fr) auto; } .rn-tone .rn-check { grid-column:1 / -1; } }
+
+/* Who is speaking: a photo, or the initial of an agent without one. */
+.rn-face { display:grid; place-items:center; flex:0 0 34px; width:34px; height:34px; border-radius:50%; background:var(--dc-raised); border:1px solid var(--dc-line); color:var(--dc-accent); font-size:14px; font-weight:700; line-height:1; }
+.rn-face-big { flex-basis:88px; width:88px; height:88px; font-size:32px; }
+.rn-photo { object-fit:cover; padding:0; }
+img.dc-record-icon,img.dc-monogram { width:auto; aspect-ratio:1; }
+.rn-turn > .rn-copy { flex:1; }
+.rn-who { display:flex; align-items:center; gap:10px; }

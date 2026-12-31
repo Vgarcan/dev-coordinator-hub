@@ -12,7 +12,13 @@
   <p class="rn-help rn-full">Leave the model empty to use the account's. Names depend on the provider.</p>
   <button class="dc-button dc-button-primary">{% if agent %}Save{% else %}Create agent{% endif %}</button>
 </form></section>
-{% if agent %}<section class="dc-panel"><div class="rn-row"><span class="rn-copy"><strong>Delete this agent</strong><small>Its earlier work is kept.</small></span>
+{% if agent %}<section class="dc-panel" id="photo"><header class="dc-panel-head"><h2>Photo</h2></header>
+  <form class="dc-panel-inner rn-form" method="post" enctype="multipart/form-data" action="{% url 'runners:agent-photo' agent.pk %}">{% csrf_token %}
+    {% face agent.name agent.project_id 'rn-face rn-face-big' %}
+    <div class="rn-grow"><label for="photo-file">Picture</label><input id="photo-file" name="photo" type="file" accept="image/jpeg,image/png,image/webp"></div>
+    <button class="dc-button dc-button-primary">Save photo</button>{% if has_photo %}<button class="dc-button" name="remove" value="1">Remove photo</button>{% endif %}
+    <p class="rn-help rn-full">You will see it wherever {{ agent.name }} works or writes to you. Only a small square is kept, without the place or date of the original.</p></form></section>
+<section class="dc-panel"><div class="rn-row"><span class="rn-copy"><strong>Delete this agent</strong><small>Its earlier work is kept.</small></span>
   <form method="post" action="{% url 'runners:agent-delete' agent.pk %}">{% csrf_token %}<button class="dc-button" data-title="Delete {{ agent.name }}?" data-confirm="Its name, instructions and model are lost. This cannot be undone. Its work is kept.">Delete</button></form></div></section>{% endif %}
 </div>
 {% endblock %}

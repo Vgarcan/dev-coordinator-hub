@@ -86,8 +86,8 @@ def attention(project=None):
     """Things only the owner can solve, most important first."""
     found = []
 
-    def add(state, title, text, action, url):
-        found.append({'state': state, 'title': title, 'text': text, 'action': action, 'url': url})
+    def add(state, title, text, action, url, who='', where=None):
+        found.append({'state': state, 'title': title, 'text': text, 'action': action, 'url': url, 'who': who, 'project': where})
 
     settings_page = reverse('runners:settings')
     for runner in Runner.objects.exclude(token_sha256=None):
@@ -109,7 +109,8 @@ def attention(project=None):
             (f'{question.author} asks you about {relay.project.title}', question.text, 'Answer') if question else
             (f'{relay.last.agent} on {relay.project.title} wants to hire {" and ".join(step["agent"] for step in relay.plan)}', 'It needs your permission.', 'Decide')
             if relay.plan else (f'Agents on {relay.project.title} are waiting for you', relay.get_hold_display(), 'Read and decide'))
-        add('waiting_approval', title, text, action, reverse('runners:relay', args=[relay.pk]) + '#decide')
+        add('waiting_approval', title, text, action, reverse('runners:relay', args=[relay.pk]) + '#decide',
+            question.author if question else relay.last.agent, relay.project_id)
     for question in goals.questions(project).filter(relay=None)[:3]:
         add('waiting_approval', f'{question.project.title} needs a decision from you', question.text, 'Answer', reverse('runners:questions') + f'#question-{question.pk}')
     for account in Account.objects.filter(ready=False, runner__token_sha256__isnull=False).prefetch_related('agents'):

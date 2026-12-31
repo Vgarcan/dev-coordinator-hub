@@ -1,5 +1,5 @@
 {% load office %}<div class="rn-ask" id="plan-{{ relay.pk }}">
-  <p><strong>{{ relay.last.agent }} wants to hire</strong>{% why 'hire' %}</p>
+  <p class="rn-who">{% face relay.last.agent relay.project_id %}<span><strong>{{ relay.last.agent }} wants to hire</strong>{% why 'hire' %}</span></p>
   <ul class="rn-plan">{% for step in relay.plan %}<li><strong>{{ step.agent }}</strong>{% if step.model %} <span class="dc-tag">{{ step.model }}</span>{% endif %}<p>{{ step.task }}</p></li>{% endfor %}</ul>
   <div class="dc-filter-actions"><form method="post" action="{% url 'runners:relay-continue' relay.pk %}">{% csrf_token %}<button class="dc-button dc-button-primary">Go ahead</button></form>
     <form method="post" action="{% url 'runners:relay-end' relay.pk %}">{% csrf_token %}<button class="dc-button" data-title="End here?" data-confirm="Nobody else will work on this and there will be no answer. What was learned is kept.">End here</button></form></div>

@@ -229,6 +229,12 @@ their work, from a light Explorer to a strong Security reviewer. The templates a
 `backend/runners/roles.py`. A template's model is only used when the account's program lists it.
 Tapping a suggestion such as "Security" picks the agent made for it.
 
+### Photos
+
+Open an agent and choose a picture under **Photo**: JPEG, PNG or WebP, up to 15 MB. You see it wherever that
+agent works or writes to you, and in its notices. Office cuts a square of 192 pixels, keeps only that and
+forgets the original, with its place and date. An agent without a photo shows its initial.
+
 ### Usage and limits
 
 Settings and the cockpit show how much of each plan is used, in its 5-hour and weekly counters. The

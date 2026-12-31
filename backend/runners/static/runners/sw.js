@@ -14,7 +14,7 @@ self.addEventListener('push', event => {
     seen.forEach(page => page.postMessage({office: 'alert', tone: data.tone}));
     await self.registration.showNotification(data.title || 'Dev Office', {
       body: data.body || 'Something needs you.', tag: data.tag || 'office', renotify: true, silent: seen.length > 0 || data.tone === 'none',
-      icon: '/static/runners/icon-192.png', data: {url: data.url || '/'}});
+      icon: data.icon || '/static/runners/icon-192.png', data: {url: data.url || '/'}});
   })());
 });
 

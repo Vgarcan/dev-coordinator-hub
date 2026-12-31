@@ -1,5 +1,5 @@
 {% load office %}<div class="rn-ask" id="question-{{ question.pk }}">
-  <p><strong>{{ question.author }} asks</strong></p>
+  <p class="rn-who">{% face question.author question.project_id %}<strong>{{ question.author }} asks</strong></p>
   <div class="rn-answer">{{ question.text|rich }}</div>
   <form class="rn-form" method="post" action="{% url 'runners:answer' question.pk %}">{% csrf_token %}
     {% if question.options %}<div class="rn-full rn-options">{% for option in question.options %}<button class="dc-button" name="option" value="{{ option }}">{{ option }}</button>{% endfor %}</div>{% endif %}

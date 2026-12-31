@@ -8,6 +8,7 @@ It uses its own temporary database and drops the sign-in gate, so it only listen
 import argparse
 from contextlib import contextmanager
 from datetime import timedelta
+from io import BytesIO
 import os
 from pathlib import Path
 import secrets
@@ -85,6 +86,23 @@ PLAN = '''Three small steps, each one easy to check:
 **To decide:** may a customer cancel after paying? This plan assumes not.'''
 
 
+def portrait(ground, skin, hair):
+    """A drawn face, so that the sample shows nobody real."""
+    from PIL import Image, ImageDraw
+    picture = Image.new('RGB', (400, 400), ground)
+    draw = ImageDraw.Draw(picture)
+    draw.ellipse((60, 290, 340, 560), fill=hair)
+    draw.rectangle((170, 220, 230, 310), fill=skin)
+    draw.ellipse((112, 60, 288, 250), fill=hair)
+    draw.ellipse((130, 92, 270, 272), fill=skin)
+    for x in (172, 228):
+        draw.ellipse((x - 9, 165, x + 9, 183), fill='#22304a')
+    draw.arc((170, 185, 230, 235), 20, 160, fill='#22304a', width=7)
+    out = BytesIO()
+    picture.save(out, 'PNG')
+    return out.getvalue()
+
+
 def fill(empty):
     """Runs inside the sample's own process and database."""
     import django
@@ -93,7 +111,8 @@ def fill(empty):
     from django.contrib.auth.models import User
     from django.contrib.sessions.backends.db import SessionStore
     from django.utils import timezone
-    from runners.models import Account, Agent, Change, Criterion, Entry, FileNote, Goal, History, Job, JobEvent, Project, Relay, Runner
+    from runners.models import Account, Agent, Change, Criterion, Entry, FileNote, Goal, History, Job, JobEvent, Photo, Project, Relay, Runner
+    from runners.faces import square
     from runners.relays import snapshot
     from runners.roles import DEPARTMENTS, MANAGER, ROLES, model_for
     now = timezone.now()
@@ -166,6 +185,8 @@ def fill(empty):
             return {'action': action, 'answer': '', 'question': '', 'options': [], 'suggestion': '', 'department': '', 'hires': [], **values}
         for project in (shop, blog):
             manager, head = position(project, MANAGER, 'manager', claude), position(project, DEPARTMENTS['development'], 'head', claude)
+            for agent, colours in ((manager, ('#cfe0f7', '#f0c6a0', '#5b3a29')), (head, ('#f3dcc3', '#a86f4b', '#1d1a1f'))):
+                Photo.objects.create(agent=agent, image=square(BytesIO(portrait(*colours))), mark=agent.post)
         first, lead = ({**snapshot(agent), 'part': part} for agent, part in ((manager, 'manager'), (head, 'lead')))
         hired = [{'agent': name, 'account': 'personal', 'model': model, 'effort': ROLES[key].effort, 'instructions': '', 'part': 'worker', 'task': task}
                  for name, model, key, task in (('Explorer', 'haiku', 'explorer', 'Find every place that sends or schedules an email'),

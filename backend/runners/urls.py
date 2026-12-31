@@ -39,6 +39,7 @@ urlpatterns = [
     path('agents/', agent_views.index, name='agents'),
     path('agents/new/', agent_views.edit, name='agent-new'),
     path('agents/<int:pk>/', agent_views.edit, name='agent'),
+    path('agents/<int:pk>/photo/', agent_views.photo, name='agent-photo'),
     path('agents/<int:pk>/delete/', agent_views.delete, name='agent-delete'),
     path('settings/', settings_views.index, name='settings'),
     path('settings/alerts/', alert_views.projects, name='alerts'),

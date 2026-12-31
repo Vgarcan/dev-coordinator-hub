@@ -22,18 +22,20 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from django.contrib.auth.models import User
 from django.core.cache import cache, caches
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import CommandError, call_command
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.test import Client, LiveServerTestCase, SimpleTestCase, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
+from PIL import Image
 
 from . import api_urls
 from .api import PAIRING, PAIRING_MAX, digest
 from .cards import clean_answer, clean_card, clean_note
-from . import alerts, copies, git_history, goals, office
-from .models import Account, Agent, Change, Device, Entry, Goal, Job, JobEvent, Project, Relay, Runner, Start
+from . import alerts, copies, faces, git_history, goals, office
+from .models import Account, Agent, Change, Device, Entry, Goal, Job, JobEvent, Photo, Project, Relay, Runner, Start
 from .templatetags.office import plain, rich
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'runner'))
@@ -1486,6 +1488,92 @@ class AlertTests(Base):
         with patch.object(alerts, 'build_opener', return_value=Answer(410)):
             self.assertContains(self.client.post(reverse('runners:device-test', args=[device.pk]), follow=True), 'has turned notifications off')
         self.assertFalse(Device.objects.exists())
+
+
+@isolated_views
+class PhotoTests(Base):
+    """An agent's photo: what is kept of it, and where it shows."""
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.staff)
+        self.link = reverse('runners:agent-photo', args=[self.agent.pk])
+
+    def picture(self, size=(600, 900), kind='JPEG', mode='RGB', color='#cc3344', **options):
+        out = io.BytesIO()
+        Image.new(mode, size, color).save(out, kind, **options)
+        return out.getvalue()
+
+    def send(self, data, **values):
+        return self.client.post(self.link, {'photo': SimpleUploadedFile('me.jpg', data), **values}, follow=True)
+
+    def test_only_a_small_clean_square_is_kept(self):
+        exif = Image.Exif()
+        exif[0x0112], exif[0x010E] = 6, 'Taken at home'  # On its side, with a description.
+        exif.get_ifd(0x8825)[1] = 'N'
+        half = Image.new('RGB', (900, 600), 'red')
+        half.paste('blue', (0, 0, 450, 600))
+        out = io.BytesIO()
+        half.save(out, 'JPEG', exif=exif)
+        self.assertContains(self.send(out.getvalue()), 'changed')
+        page = self.client.get(self.link)
+        self.assertEqual(page['Content-Type'], 'image/jpeg')
+        kept = Image.open(io.BytesIO(page.content))
+        self.assertEqual((kept.format, kept.size, len(kept.getexif())), ('JPEG', (192, 192), 0))
+        self.assertNotIn(b'Taken at home', page.content)
+        # Turned the right way up: what was on the left is now at the top.
+        self.assertGreater(kept.getpixel((96, 10))[2], 200)
+        self.assertGreater(kept.getpixel((96, 180))[0], 200)
+        self.send(self.picture(kind='PNG', mode='RGBA', color=(0, 0, 0, 0)))
+        self.assertEqual(Image.open(io.BytesIO(self.client.get(self.link).content)).getpixel((5, 5)), (255, 255, 255))
+        self.assertEqual(Photo.objects.count(), 1)
+
+    def test_other_files_are_refused(self):
+        for data, words in ((b'<svg xmlns="http://www.w3.org/2000/svg"/>', 'not a picture'), (self.picture()[:300], 'not a picture'),
+                            (self.picture(kind='GIF'), 'not a picture'), (self.picture((9000, 9000), 'PNG', '1', 1), 'too many pixels')):
+            self.assertContains(self.send(data), words)
+        with patch('runners.faces.MOST_BYTES', 10):
+            self.assertContains(self.send(self.picture()), 'too big')
+        self.assertContains(self.client.post(self.link, follow=True), 'Choose a picture first')
+        self.assertFalse(Photo.objects.exists())
+        self.assertEqual(self.client.get(self.link).status_code, 404)
+
+    def test_only_the_owner_sees_or_changes_it(self):
+        self.send(self.picture())
+        self.assertEqual(Client().get(self.link).status_code, 302)
+        self.assertEqual(Client().post(self.link, {'remove': 1}).status_code, 302)
+        strict = Client(enforce_csrf_checks=True)
+        strict.force_login(self.staff)
+        self.assertEqual(strict.post(self.link, {'remove': 1}).status_code, 403)
+        self.assertTrue(Photo.objects.exists())
+
+    def test_it_shows_wherever_the_agent_speaks(self):
+        self.send(self.picture())
+        image = f'src="{self.link}?v={Photo.objects.get().mark}"'
+        job = self.job(kind='ask', agent=self.agent.name, prompt='Why?', state='done', finished=timezone.now(), result={'answer': 'So.'})
+        for page in (reverse('runners:agents'), reverse('runners:agent', args=[self.agent.pk]), reverse('runners:job', args=[job.pk]),
+                     reverse('dashboard:tasks'), reverse('dashboard:conversations')):
+            self.assertContains(self.client.get(page), image)
+        # One query brings every photo, however many times they show.
+        self.job(kind='ask', agent=self.agent.name, prompt='And?', state='done', finished=timezone.now(), result={'answer': 'So.'})
+        with CaptureQueriesContext(connection) as queries:
+            self.client.get(reverse('dashboard:tasks'))
+        self.assertEqual(sum('runners_photo' in row['sql'] for row in queries), 1)
+        self.assertContains(self.client.post(self.link, {'remove': 1}, follow=True), 'removed')
+        self.assertNotContains(self.client.get(reverse('runners:agents')), self.link)
+
+    def test_a_name_finds_the_agent_of_its_project_first(self):
+        photos = {(1, 'Ana'): 'hers', (None, 'Ana'): 'shared', (None, 'Leo'): 'his'}
+        self.assertEqual([faces.find(photos, *who) for who in ((1, 'Ana'), (2, 'Ana'), (2, 'Leo'), (2, 'Eva'))], ['hers', 'shared', 'his', None])
+
+    def test_a_notice_carries_the_photo_of_who_calls(self):
+        Device.objects.create(user=self.staff, name='Phone', endpoint='https://fcm.googleapis.com/x', p256dh='a', auth='b')
+        self.send(self.picture())
+        sent = []
+        with patch.object(alerts, '_later', lambda devices, data: sent.append(data['icon'])):
+            alerts.tell(self.project, 'Hello', '/', self.agent.name)
+            alerts.tell(self.project, 'Hello', '/', 'Someone else')
+        self.assertEqual(sent, [f'{self.link}?v={Photo.objects.get().mark}', ''])
 
 
 class CopyTests(TransactionTestCase):

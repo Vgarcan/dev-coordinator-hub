@@ -7,7 +7,7 @@
   <details class="dc-record"><summary><i class="dc-record-icon" data-glyph="chat"></i><span class="dc-record-copy"><strong>{{ job.title|truncatechars:110 }}</strong><small>{{ job.project.title }}{% if job.agent %} · {{ job.agent }}{% endif %} · {{ job.created|ago }}</small></span><span class="dc-chevron" aria-hidden="true">›</span></summary>
     <article class="dc-record-detail">
       <div class="dc-message"><header><strong>You</strong><time>{{ job.created|date:"j M, H:i" }}</time></header>{{ job.prompt|linebreaks }}</div>
-      <div class="dc-message rn-answer"><header><strong>{{ job.agent|default:"Agent" }}</strong><time>{{ job.finished|date:"H:i" }}</time></header>{{ job.result.answer|rich }}</div>
+      <div class="dc-message rn-answer"><header><strong class="rn-who">{% if job.agent %}{% face job.agent job.project_id %}{% endif %}{{ job.agent|default:"Agent" }}</strong><time>{{ job.finished|date:"H:i" }}</time></header>{{ job.result.answer|rich }}</div>
       <a class="dc-button" href="{{ job.url }}">Open work item</a></article></details>
 {% empty %}<div class="dc-empty-state"><h2>No threads yet</h2><p>When an agent answers a request it will appear here.</p></div>{% endfor %}</section>
 {% include 'partials/_pages.html' %}

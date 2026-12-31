@@ -228,6 +228,14 @@ class Agent(models.Model):
         return self.model or self.account.model
 
 
+class Photo(models.Model):
+    """The face of an agent. A small picture made by this site, kept here so that the daily copy includes it."""
+
+    agent = models.OneToOneField(Agent, related_name='photo', on_delete=models.CASCADE)
+    image = models.BinaryField()
+    mark = models.CharField(max_length=12)  # Changes with the picture, so browsers ask for the new one.
+
+
 class Change(models.Model):
     """Who changed which setting, and when."""
 

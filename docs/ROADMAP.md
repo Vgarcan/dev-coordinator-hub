@@ -87,4 +87,4 @@ What they changed: the manager now answers what is already known instead of pass
 
 ## After the MVP
 
-Page previews, photos for agents, files of a project (D-037), secrets that agents can use (D-038), projects from GitHub, more departments, skills and plugins, automatic deployment.
+Page previews, agents' photos created with ChatGPT (D-040), files of a project (D-037), secrets that agents can use (D-038), projects from GitHub, more departments, skills and plugins, automatic deployment.

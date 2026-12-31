@@ -2,6 +2,7 @@
 import re
 
 from django import template
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.formats import date_format
 from django.utils.html import format_html
@@ -9,6 +10,7 @@ from django.utils.safestring import mark_safe
 from markdown_it import MarkdownIt
 import nh3
 
+from .. import faces
 from ..glossary import TERMS
 
 register = template.Library()
@@ -28,6 +30,22 @@ def why(key, word=''):
     button = format_html('<button type="button" class="why" popovertarget="help-{}" aria-label="Explain: {}">?</button>',
                          key, TERMS[key][0])
     return format_html('<span class="nowrap">{}{}</span>', word, button) if word else button
+
+
+@register.simple_tag(takes_context=True)
+def face(context, name, project, style='rn-face', words=''):
+    """The photo of who is speaking, or their initial. The name is always written next to it, so readers skip it."""
+    request = context.get('request')
+    photos = getattr(request, 'agent_photos', None)
+    if photos is None:
+        photos = faces.known()
+        if request:
+            request.agent_photos = photos  # One query for the whole page.
+    found = faces.find(photos, project, name)
+    if found:
+        return format_html('<img class="{} rn-photo" src="{}?v={}" alt="" width="36" height="36">', style,
+                           reverse('runners:agent-photo', args=[found[0]]), found[1])
+    return format_html('<span class="{}" aria-hidden="true">{}</span>', style, words or (name or '?')[:1].upper())
 
 
 @register.filter

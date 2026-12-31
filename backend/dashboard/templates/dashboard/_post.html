@@ -1,7 +1,7 @@
 {% load office %}<article class="dc-post dc-panel" data-item="{{ job.pk }}">
   <a class="dc-post-main" href="{{ job.url }}">
     <span class="dc-byline">
-      <span class="dc-monogram" aria-hidden="true">{{ job.project.initials }}</span>
+      {% face job.agent job.project_id 'dc-monogram' job.project.initials %}
       <span class="dc-source">{{ job.project.title }}<small>{% if job.agent %}{{ job.agent }} · {% endif %}{% if job.relay_id and not job.relay.managed %}{{ job.place|lower }} · {% endif %}{{ job.created|ago }}</small></span>
       <span class="dc-tag dc-state-{{ job.tag }}">{{ job.status }}</span>
     </span>

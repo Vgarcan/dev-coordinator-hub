@@ -20,7 +20,9 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from django.conf import settings
 from django.db import connection
+from django.urls import reverse
 
+from . import faces
 from .models import Device, Job, Relay
 
 # The services of the usual browsers. Office sends nothing anywhere else, whatever a browser says.
@@ -137,11 +139,17 @@ def _later(devices, data):
     threading.Thread(target=_deliver, args=(devices, data), daemon=True).start()
 
 
-def tell(project, words, url):
+def _icon(project, who):
+    """The photo of who calls. The browser asks this site for it, so it is only seen while signed in."""
+    found = faces.find(faces.known(), project.pk, who)
+    return f'{reverse("runners:agent-photo", args=[found[0]])}?v={found[1]}' if found else ''
+
+
+def tell(project, words, url, who=''):
     """Send it without making anybody wait."""
     devices = list(Device.objects.filter(user__is_active=True)) if project.alerts else []
     if devices:
-        _later(devices, {'title': project.title, 'body': words, 'url': url, 'tag': f'project-{project.pk}', 'tone': project.tone})
+        _later(devices, {'title': project.title, 'body': words, 'url': url, 'tag': f'project-{project.pk}', 'tone': project.tone, 'icon': _icon(project, who)})
 
 
 def after(job):
@@ -159,4 +167,4 @@ def after(job):
             return
     elif job.kind == Job.Kind.CARD:
         words = 'The summary is ready for you to review.'
-    tell(job.project, words, url)
+    tell(job.project, words, url, job.agent)
