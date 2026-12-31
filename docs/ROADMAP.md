@@ -12,19 +12,32 @@
 | G2. See Git (D-030) | Each project shows its branches, who made each change, what is merged and what is not on GitHub. It uses no tokens and changes nothing | In use since 2026-12-31 |
 | G3. Go back safely (D-030) | An accepted change can be undone from the phone. Nothing is deleted from the history, uncommitted work is saved first, and undoing can itself be undone | Not started |
 | G4. Agents make changes (D-012, D-016) | An agent works on its own branch. The owner sees the difference and the test results before accepting. Nothing reaches the main branch without that | Not started |
-| G5. Goals inside each project (D-032) | A project holds goals, acceptance criteria and decisions. A request can belong to a goal, agents receive only that goal, and the owner marks each criterion as met | Built and tested, not deployed |
+| G5. Goals inside each project (D-032) | A project holds goals, acceptance criteria and decisions. A request can belong to a goal, agents receive only that goal, and the owner marks each criterion as met | In use since 2026-12-31. The owner still has to mark a criterion from the phone |
 | G6. Add projects from Office (D-031) | An empty project and one from GitHub can be added from the phone, only inside allowed folders | Not started |
 | G7. Recovery | The database is copied every day and one copy has been restored as a test | Copies are made by hand before each deployment |
-| G8. Several accounts (D-034) | One Claude and one ChatGPT account work in the same project, each with its own maximum. The owner sees who uses each one and moves agents between them from the phone | Built and tested without a ChatGPT session. Needs a real sign-in |
+| G8. Several accounts (D-034) | One Claude and one ChatGPT account work in the same project, each with its own maximum. The owner sees who uses each one and moves agents between them from the phone | In use since 2026-12-31 for Claude. ChatGPT needs a real sign-in |
 
 Order: G1, G5, G8, G7, G3, G4, G6. G7 has to be ready before G4.
 
 ## Practice project
 
 Results are measured on a small online shop for an invented sports rehabilitation clinic. It exists only
-to compare agents, models and accounts, and will not be published. It breaks five of the rules its own
-README sets. An exam that agents never see gives the points: four requests that only read, and one that
-corrects the code once agents can write (G4). Every round starts from the same commit.
+to compare agents, models and accounts, and will not be published. It breaks four of the five rules its
+own README sets, and it also accepts quantities below one. An exam that agents never see gives the
+points: four requests that only read, and one that corrects the code once agents can write (G4). Every
+round starts from the same commit and an empty notebook.
+
+First round, 2026-12-31, with Haiku for everyone. New tokens, without what came from the cache:
+
+| Request | Who worked | Tokens | Result |
+| --- | --- | --- | --- |
+| How it stops selling more units than there are | Manager, Development | 10,979 | Right, with files and lines. It also saw that quantities below one are accepted |
+| Which README rules the code breaks | Manager, Development | 11,218 | All four, and nothing invented |
+| Can a customer see the order of someone else | Manager | 3,083 | Right, from the notebook, without opening a file |
+| Plan how old orders keep their price | Manager, Development | 6,465 | Complete. It planned without opening the code, so it proposed one change that already exists, and it saved a decision nobody had taken |
+
+In total 31,745 tokens of the 100,000 approved. To improve: a plan should open the files it changes, and
+only the owner's answers should become decisions.
 
 ## First real tests
 
