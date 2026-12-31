@@ -65,6 +65,7 @@ A phone has one column. From 861 pixels each page takes one of these shapes, wri
 | Menu beside one part at a time | `rn-side` | Settings |
 | The work and, beside it, what helps to understand it | `rn-split` | A project, a request, a goal, History, Decisions |
 | The list and what is open | `rn-mail` | Threads |
+| A table that is one card for each row on a phone (`data-name` is the title of each figure) | `rn-fits` | Subscriptions |
 | Cards in columns that are rows on a phone | `rn-cards`, `rn-board`, `rn-two` | Projects, Agents, Goals, Questions |
 
 The tabs of a long page come from `runners/tabs.py`. Each one is an address (`?tab=team`), so it can be saved, survives

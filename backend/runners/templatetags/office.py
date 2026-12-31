@@ -10,7 +10,7 @@ from django.utils.safestring import mark_safe
 from markdown_it import MarkdownIt
 import nh3
 
-from .. import faces, prices
+from .. import budgets, faces, prices
 from ..glossary import TERMS
 
 register = template.Library()
@@ -66,6 +66,7 @@ def ago(moment):
 register.filter('short', prices.short)
 register.filter('dollars', prices.dollars)
 register.filter('real', prices.real)
+register.filter('typed', budgets.typed)
 
 
 @register.filter

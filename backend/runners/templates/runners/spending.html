@@ -22,6 +22,8 @@
     <div><dt>Each useful answer{% why 'useful' %}</dt><dd>{% if report.worth.each is not None %}{{ report.worth.each|dollars }}{% else %}–{% endif %}</dd><dd class="rn-help">{% if report.worth.marked %}{{ report.worth.useful }} of {{ report.worth.marked }} marked{% else %}None marked yet{% endif %}</dd></div>
   </dl>
   {% if report.unknown %}<p class="dc-notice">{{ report.unknown }} step{{ report.unknown|pluralize:" is,s are" }} not in these amounts: the program did not say how much was used, or the model has no price here yet.</p>{% endif %}
+  {% if weeks %}<section class="dc-panel" id="weeks"><header class="dc-panel-head"><h2>This week{% why 'budget' %}</h2></header>
+    <div class="rn-weeks">{% for row in weeks %}<a class="rn-block" href="{% url 'runners:project' row.project.pk %}#budget"><strong>{{ row.project.title }}</strong>{% include 'runners/_budget.html' %}</a>{% endfor %}</div></section>{% endif %}
   {% if report.total %}<section class="dc-panel" id="days"><header class="dc-panel-head"><h2>{% if period == '90' %}Week by week{% else %}Day by day{% endif %}</h2></header>
     <div class="dc-panel-inner">{% if report.chart.legend|length > 1 %}<ul class="rn-legend">{% for item in report.chart.legend %}<li><i class="rn-hue{{ item.family }}"></i>{{ item.name }}</li>{% endfor %}</ul>{% endif %}
       <div class="rn-chart"><div class="rn-ticks" aria-hidden="true">{% for tick in report.chart.ticks %}<span>{{ tick|short }}</span>{% endfor %}</div>

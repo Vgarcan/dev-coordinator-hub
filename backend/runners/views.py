@@ -12,7 +12,7 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from . import desk, git_history, goals, lists, notebook, relays, tabs
+from . import budgets, desk, git_history, goals, lists, notebook, relays, tabs
 from .glossary import IDEAS
 from .models import HISTORY_SINCE, Account, Agent, History, Job, Project, Relay, Runner
 from .office import active_projects, next_review, requests, waiting_relays, week_total, with_usage
@@ -40,9 +40,11 @@ def back(request, name, *args):
 @staff_member_required
 def index(request):
     projects = list(active_projects())
+    weeks = budgets.of(projects)
     opened = {job.project_id: job for job in Job.objects.filter(state__in=Job.OPEN)}
     for item in projects:
         item.open_job = opened.get(item.pk)
+        item.week = weeks[item.pk]
     return render(request, 'runners/index.html', {
         'projects': projects, 'waiting': Project.objects.filter(enabled=False, available=True).count(),
         'runners': Runner.objects.exclude(token_sha256=None),
@@ -73,7 +75,7 @@ def project(request, pk):
     departments = with_usage([manager, *desk.heads(item)], item.jobs) if manager else []
     tab = 'team' if manager and direct else tabs.chosen(request, dict(list(tabs.PROJECT.items())[:-1]))
     return render(request, 'runners/project.html', {
-        'tab': tab, 'tabs': tabs.of_project(item, tab),
+        'tab': tab, 'tabs': tabs.of_project(item, tab), 'allowance': budgets.of([item])[item.pk], 'before': budgets.before(item),
         'project': item, 'jobs': jobs, 'team': team, 'week': week_total(item.jobs), 'ideas': IDEAS,
         'agents': agents, 'recipes': recipes, 'again': again, 'usual': relays.usual(item), 'budgets': relays.BUDGETS,
         'budget': again.max_tokens if again else relays.BUDGETS[1],

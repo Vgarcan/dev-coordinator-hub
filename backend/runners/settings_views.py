@@ -19,6 +19,7 @@ from .models import Account, Change, Job, Project, Provider, Runner
 from .templatetags.office import ago
 
 NAME = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}')
+SERVER = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,39}')  # The same as when it connects.
 MODEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:\[\]/-]{0,79}')
 USUAL_MAXIMUM = 80  # A new account keeps a fifth of its plan for its owner. See D-009.
 LANGUAGE = re.compile(r'[^\W\d_][\w ()-]{0,39}')
@@ -132,9 +133,15 @@ def update_runner(request, pk):
             minutes.isascii() and minutes.isdigit() and 1 <= int(minutes[:4]) <= runner.max_minutes)):
         messages.error(request, f'Check the language and the minutes (1 to {runner.max_minutes}).')
         return back('servers')
+    name = request.POST.get('name', runner.name).strip()
+    if not SERVER.fullmatch(name) or Runner.objects.filter(name=name).exclude(pk=pk).exists():
+        messages.error(request, 'Choose another name: letters, numbers, dots and hyphens, and not the name of another server.')
+        return back('servers')
     paused = request.POST.get('paused') == 'on'
-    Runner.objects.filter(pk=pk).update(language=language, timeout_minutes=minutes or None, paused=paused)
-    note(request, f'{runner.name}: {"paused" if paused else "active"}, '
+    Runner.objects.filter(pk=pk).update(name=name, language=language, timeout_minutes=minutes or None, paused=paused)
+    if name != runner.name:
+        note(request, f'Server {runner.name} is now called {name}.')
+    note(request, f'{name}: {"paused" if paused else "active"}, '
                   f'{minutes or runner.max_minutes} min per request, language: {language or "the server's"}.')
     return back('servers')
 

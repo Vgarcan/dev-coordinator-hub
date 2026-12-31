@@ -5,9 +5,10 @@ from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404, redirect
 from django.views.decorators.http import require_POST
 
-from . import desk, notebook
+from . import budgets, desk, notebook
 from .agent_views import name_taken
 from .models import Account, Agent, Entry, Job, Project, Relay
+from .prices import dollars
 from .relays import BUDGETS
 from .roles import DEPARTMENTS, MANAGER, model_for
 from .settings_views import note
@@ -101,6 +102,30 @@ def limits(request, pk):
     Project.objects.filter(pk=pk).update(budget=int(top), ask_first=ask)
     note(request, f'{project.title}: up to {int(top):,} tokens per request, {"asks before hiring" if ask else "hires without asking"}.')
     return redirect(project_page(pk, 'team'))
+
+
+@staff_member_required
+@require_POST
+def budget(request, pk):
+    """What the project may spend each week, or a bit more for this week only."""
+    project, page = get_object_or_404(Project, pk=pk), project_page(pk, 'overview') + '#budget'
+    action, words = request.POST.get('do', ''), request.POST.get('amount', '').strip()
+    value = budgets.amount(words)
+    if action == 'back' and project.weekly:
+        with transaction.atomic():
+            budgets.give(pk, 0)
+            note(request, f'{project.title}: nothing extra for this week.')
+    elif action == 'extra' and value and project.weekly:
+        with transaction.atomic():
+            budgets.give(pk, value)
+            note(request, f'{project.title}: {dollars(value)} more, only for this week.')
+    elif action == 'each' and (value or not words):
+        with transaction.atomic():
+            Project.objects.filter(pk=pk).update(weekly=value, **({} if value else {'extra': 0, 'extra_week': None}))
+            note(request, f'{project.title}: {f"{dollars(value)} each week" if value else "no weekly budget"}.')
+    else:
+        messages.error(request, 'Set the weekly budget first.' if action == 'extra' and not project.weekly else 'Write an amount such as 500k or 1.5M.')
+    return redirect(page)
 
 
 @staff_member_required

@@ -61,6 +61,10 @@ TERMS = {
     'relay': ('Agents in turns', 'Several agents work on the same request, one after another. Each one leaves a short note, and the next starts from it instead of reading everything again. The last one writes your answer.',
               'It uses the allowance of every agent in it. The maximum is checked between agents, so the one working can go over it before it ends.',
               'You can stop it at any time. The notes already written are kept.'),
+    'budget': ('Weekly budget', 'What a project may spend each week, in Office dollars. It starts again every Monday.',
+               'When it is used up, new work waits. It goes on by itself on Monday, or as soon as you add to it. '
+               'A step that has already started is allowed to finish, so it can go slightly over. The maximum of each account stays above it.',
+               'Yes. Change it, add something for this week only, or leave it empty at any time.'),
     'maximum': ('Your maximum', 'How much of your plan the agents may use. Plans have two counters: one restarts every 5 hours and the other every week.',
                 'When a counter reaches your maximum, new requests wait and start by themselves when it restarts. '
                 'One that has already started is allowed to finish, so it can go slightly over. What you use outside this site counts too.',

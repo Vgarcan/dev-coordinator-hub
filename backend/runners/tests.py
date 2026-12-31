@@ -37,7 +37,7 @@ from PIL import Image
 from . import api_urls
 from .api import PAIRING, PAIRING_MAX, digest
 from .cards import clean_answer, clean_card, clean_note
-from . import alerts, copies, faces, git_history, goals, office, prices, spending
+from . import alerts, budgets, copies, faces, git_history, goals, office, prices, spending
 from .models import Account, Agent, Change, Device, Entry, Goal, Job, JobEvent, Photo, Project, Relay, Runner, Start
 from .templatetags.office import plain, rich
 
@@ -485,6 +485,15 @@ class ScreenTests(Base):
         for tab in ('team', 'knowledge'):
             self.assertEqual(self.client.get(self.page, {'tab': tab}).context['tab'], tab)
         self.assertEqual(self.client.get(self.page).context['tab'], 'overview')
+
+    def test_a_server_can_change_its_name(self):
+        Runner.objects.create(name='other')
+        for wrong in ('', 'two words', '<b>', 'other', 'x' * 41):
+            self.assertContains(self.post('runner', self.runner.pk, name=wrong), 'Choose another name')
+        self.assertContains(self.post('runner', self.runner.pk, name='Box-16.home'), 'Server casa is now called Box-16.home.')
+        self.runner.refresh_from_db()
+        self.assertEqual(self.runner.name, 'Box-16.home')
+        self.assertEqual(self.call('claim').status_code, 200)  # It is known by its token, not by its name.
 
     def test_sign_in_from_the_page(self):
         self.unlock()
@@ -1544,6 +1553,125 @@ class SpendingTests(Base):
         for page in (reverse('runners:job', args=[job.pk]), reverse('runners:agents'), reverse('runners:project', args=[self.project.pk]), '/'):
             with self.subTest(page=page):
                 self.assertContains(self.client.get(page), 'D$7.9k')
+
+
+@isolated_views
+class BudgetTests(Base):
+    """What a project may spend each week, and what happens when nothing is left."""
+
+    def setUp(self):
+        super().setUp()
+        Runner.objects.update(version='0.9.0', last_seen=timezone.now())
+        self.client.force_login(self.staff)
+        self.page = reverse('runners:project', args=[self.project.pk])
+
+    def save(self, do, amount=''):
+        answer = self.client.post(reverse('runners:budget', args=[self.project.pk]), {'do': do, 'amount': amount}, follow=True)
+        self.project.refresh_from_db()
+        return answer
+
+    def spend(self, cost, when=None, **values):
+        when = when or timezone.now()
+        return self.job(**{'kind': 'ask', 'state': 'done', 'prompt': 'What?', 'cost': cost, 'tokens_in': 1, 'tokens_out': 1,
+                           'result': {'answer': 'So'}, 'started': when, 'finished': when, **values})
+
+    def claimed(self):
+        return self.call('claim').json()['job']
+
+    def test_what_a_person_types(self):
+        for words, value in (('500k', 500_000), ('1.5M', 1_500_000), ('1,5 m', 1_500_000), ('D$ 250,000', 250_000), ('250.000', 250_000), ('1.000.000', 1_000_000), ('75', 75)):
+            self.assertEqual(budgets.amount(words), value, words)
+        for words in ('', '0', '-5', 'lots', '1.5', '2000M', '1,00', '1,000.000', '5kk', '١٠'):
+            self.assertIsNone(budgets.amount(words), words)
+        for value in (500_000, 1_500_000, 1_250_000, 1_234_567, 999, 7_500):
+            self.assertEqual(budgets.amount(budgets.typed(value)), value)
+
+    def test_the_owner_sets_it_and_takes_it_away(self):
+        self.assertContains(self.client.get(self.page), 'any amount is a guess')
+        self.spend(4000, budgets.starts(budgets.monday(1)))
+        self.spend(8000, budgets.starts(budgets.monday(2)))
+        self.assertContains(self.client.get(self.page), 'it spent D$3.0k a week, and D$8.0k in the busiest one')
+        self.assertContains(self.save('extra', '5k'), 'Set the weekly budget first')
+        self.assertContains(self.save('each', '500k'), 'D$500k')
+        self.assertEqual(self.project.weekly, 500_000)
+        self.assertContains(self.client.get(self.page), 'value="500k"')
+        for wrong in ('a lot', '0', '-1'):
+            self.assertContains(self.save('each', wrong), 'Write an amount')
+        self.save('other', '5k')
+        self.assertEqual(self.project.weekly, 500_000)
+        self.save('extra', '5k')
+        self.save('each')
+        self.assertEqual((self.project.weekly, self.project.extra, self.project.extra_week), (None, 0, None))
+        self.assertTrue(Change.objects.filter(text='app: no weekly budget.').exists())
+        self.assertEqual(Client().post(reverse('runners:budget', args=[self.project.pk])).status_code, 302)
+        self.assertEqual(self.client.get(reverse('runners:budget', args=[self.project.pk])).status_code, 405)
+
+    def test_only_this_week_counts(self):
+        Project.objects.update(weekly=1000)
+        self.spend(5000, budgets.starts(budgets.monday()) - timedelta(seconds=1))
+        self.spend(300, budgets.starts(budgets.monday()))
+        self.spend(None)
+        row = budgets.of([Project.objects.get()])[self.project.pk]
+        self.assertEqual((row['spent'], row['left'], row['percent'], row['unknown'], row['over']), (300, 700, 30, 1, False))
+        self.assertContains(self.client.get(self.page), '1 step has no known price')
+
+    def test_work_waits_and_goes_on_when_the_owner_adds_to_it(self):
+        Project.objects.update(weekly=1000)
+        self.spend(1000)
+        job = self.job(kind='ask', prompt='Now?')
+        self.assertIsNone(self.claimed())
+        self.assertIn('app has used D$1.0k of the D$1.0k it had for this week', Job.objects.get(pk=job.pk).waiting)
+        self.assertContains(self.client.get(job.url), self.page + '#budget')
+        self.assertContains(self.client.get(reverse('dashboard:home')), 'app has used its budget of this week')
+        self.assertContains(self.save('extra', '500'), 'D$500 of it only for this week')
+        self.assertNotContains(self.client.get(reverse('dashboard:home')), 'has used its budget')
+        self.assertEqual(self.claimed()['id'], str(job.pk))
+
+    def test_what_was_added_last_week_is_gone(self):
+        Project.objects.update(weekly=1000, extra=9000, extra_week=budgets.monday(1))
+        self.spend(1000)
+        self.job(kind='ask', prompt='Now?')
+        self.assertIsNone(self.claimed())
+        self.save('extra', '500')
+        self.save('extra', '200')
+        self.assertEqual((self.project.extra, self.project.extra_week), (700, budgets.monday()))
+        self.save('back')
+        self.assertEqual((self.project.extra, self.project.weekly), (0, 1000))
+        self.assertIsNone(self.claimed())
+
+    def test_other_projects_go_ahead(self):
+        Project.objects.update(weekly=1000)
+        self.spend(2000)
+        self.job(kind='ask', prompt='Waits')
+        free = self.job(kind='ask', prompt='Goes', project=Project.objects.create(runner=self.runner, key='code/shop', commit='b' * 40, enabled=True))
+        self.assertEqual(self.claimed()['id'], str(free.pk))
+
+    def test_the_maximum_of_the_account_stays_above(self):
+        Project.objects.update(weekly=1_000_000)
+        Account.objects.filter(pk=self.account.pk).update(max_week=80, usage_at=timezone.now(), usage=[{'kind': 'week', 'used': 85, 'resets': None}])
+        job = self.job(kind='ask', prompt='Now?')
+        self.assertIsNone(self.claimed())
+        self.assertEqual(job.held['fix'], 'Change the maximum')
+
+    def test_a_request_stops_between_two_agents_and_the_owner_hears_it_once(self):
+        second = Agent.objects.create(name='Eva', account=self.account, project=self.project, role='planner', effort='low')
+        Project.objects.update(weekly=1000)
+        self.client.post(reverse('runners:request', args=[self.project.pk]), {
+            'kind': 'relay', 'prompt': 'How?', 'max_tokens': '100000', 'step1': self.agent.pk, 'step2': second.pk})
+        with patch.object(alerts, 'tell') as tell, self.captureOnCommitCallbacks(execute=True):
+            self.call('finish', {'state': 'done', 'result': RelayTests.NOTE, 'tokens': {'input': 10, 'cached': 0, 'output': 10, 'cost': 1500}}, key=self.claimed()['id'])
+        (_, words, url, _), = [call.args for call in tell.call_args_list]
+        self.assertEqual((words, url), ('Its weekly budget is used up. The work waits for you.', self.page + '#budget'))
+        self.assertIsNone(self.claimed())
+        self.assertContains(self.client.get(Relay.objects.get().last.url), 'Add to the budget')
+        self.save('extra', '1k')
+        self.assertEqual(self.claimed()['kind'], 'ask')
+
+    def test_spending_shows_every_budget(self):
+        Project.objects.update(weekly=1000)
+        self.spend(850)
+        self.assertContains(self.client.get(reverse('runners:spending')), 'D$150 left')
+        self.assertContains(self.client.get(reverse('runners:index')), 'D$850 of D$1.0k this week')
 
 
 @isolated_views

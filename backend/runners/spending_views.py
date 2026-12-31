@@ -3,9 +3,9 @@ from django.contrib.admin.views.decorators import staff_member_required
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.http import require_POST
 
-from . import prices, spending, tabs
+from . import budgets, prices, spending, tabs
 from .models import Job
-from .office import scoped, selected
+from .office import active_projects, scoped, selected
 from .views import back
 
 
@@ -17,6 +17,9 @@ def index(request):
     project, period, tab = selected(request), request.GET.get('period', ''), tabs.chosen(request, TABS)
     period = period if period in spending.PERIODS else '30'
     found = {'subscriptions': spending.subscriptions(period)} if tab == 'subscriptions' else {'report': spending.report(scoped(project), period)}
+    if tab == 'overview':
+        weeks = budgets.of([project] if project else active_projects()).values()
+        found['weeks'] = sorted((row for row in weeks if row['top'] or row['spent']), key=lambda row: (-row['percent'], -row['spent']))
     return render(request, 'runners/spending.html', {
         **found, 'tab': tab, 'period': period, 'periods': spending.PERIODS.items(), 'as_of': prices.AS_OF, 'plan_days': spending.PLAN_DAYS,
         'tabs': tabs.row(request.path, TABS, tab, period=request.GET.get('period') and period, project=project and project.pk)})

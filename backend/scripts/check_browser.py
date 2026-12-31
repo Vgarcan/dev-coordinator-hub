@@ -718,7 +718,7 @@ def check_spending(browser, address, session):
     main = page.locator('#main-content')
     page.goto(address)
     tile = page.locator('.dc-tile').filter(has=page.get_by_text('Spending', exact=True))
-    expect(tile).to_contain_text('this week')
+    expect(tile).to_contain_text('in 7 days')
     tile.click()
     expect(main.locator('h1')).to_have_text('Spending')
     columns, reading = main.locator('.rn-columns li'), main.locator('.rn-read')
@@ -760,6 +760,29 @@ def check_spending(browser, address, session):
             page.screenshot(path=EVIDENCE / f'spending-{part}-{width}.png', full_page=True)
     page.goto(address + '/runners/spending/')
     expect(main.locator('#providers')).to_contain_text('ChatGPT')
+    # The subscriptions fit at every width: a table on a computer, cards on a phone. Nothing hides on the right.
+    page.goto(address + '/runners/spending/?tab=subscriptions')
+    for width in (320, 390, 768, 861, 1024, 1280):
+        page.set_viewport_size({'width': width, 'height': 844})
+        assert main.locator('#side').evaluate('''panel => { const edge = panel.getBoundingClientRect().right;
+            return [...panel.querySelectorAll('td, th')].filter(cell => cell.closest('tbody')).every(cell => cell.getBoundingClientRect().right <= edge + 1 && cell.scrollWidth <= cell.clientWidth + 1) }'''), width
+    page.set_viewport_size({'width': 390, 'height': 844})
+    # A project gets a weekly budget, uses it up, and gets a bit more for this week only.
+    page.goto(address + '/runners/spending/')
+    main.locator('#weeks a').filter(has_text='shop').click()
+    budget = main.locator('#budget')
+    expect(budget.locator('progress')).to_be_visible()
+    budget.get_by_text('Change the weekly budget').click()
+    budget.get_by_label('Each week, D$').fill('10')
+    budget.get_by_role('button', name='Save').click()
+    expect(budget).to_contain_text('Used up')
+    budget.get_by_label('Extra this week').fill('5M')
+    budget.get_by_role('button', name='Add', exact=True).click()
+    expect(budget).to_contain_text('of it only for this week')
+    expect(budget).not_to_contain_text('Used up')
+    budget.get_by_role('button', name='Take back D$5.0M').click()
+    expect(budget).to_contain_text('Used up')
+    page.goto(address + '/runners/spending/')
     for theme in ('light', 'dark'):
         page.evaluate(f"document.documentElement.dataset.dcTheme = '{theme}'")
         for width in (320, 390, 768, 1280):

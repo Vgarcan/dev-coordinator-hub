@@ -10,7 +10,8 @@
       <a class="dc-panel dc-event dc-act" href="{% url 'runners:project' project.pk %}">
         <i class="dc-record-icon" data-glyph="folder-git" aria-hidden="true"></i>
         <span class="dc-record-copy"><strong>{{ project.title }}</strong>
-          <small>{% if project.folder %}{{ project.folder }} · {% endif %}{{ project.runner.name }} · {{ project.branch|default:"no branch" }}{% if project.dirty %} · uncommitted changes{% endif %} · {% if project.card %}with summary{% else %}no summary{% endif %}</small></span>
+          <small>{% if project.folder %}{{ project.folder }} · {% endif %}{{ project.runner.name }} · {{ project.branch|default:"no branch" }}{% if project.dirty %} · uncommitted changes{% endif %} · {% if project.card %}with summary{% else %}no summary{% endif %}</small>
+          <small>{{ project.week.spent|dollars }}{% if project.week.top %} of {{ project.week.top|dollars }}{% endif %} this week{% if project.week.over %} · used up{% endif %}</small></span>
         {% if project.open_job %}<span class="dc-tag dc-state-{{ project.open_job.tag }}">{{ project.open_job.status }}</span>{% else %}<span class="dc-tag dc-state-ready">New request</span>{% endif %}</a>
     {% empty %}<p class="dc-panel dc-empty-state">{% if waiting %}None is enabled.{% elif runners %}Your server does not offer any project yet.{% else %}Connect a server first.{% endif %}</p>{% endfor %}
   </section>

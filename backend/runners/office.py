@@ -8,7 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.functional import SimpleLazyObject
 
-from . import copies, goals, spending
+from . import budgets, copies, goals, spending
 from .glossary import FIXES, rows
 from .models import Account, Agent, Change, Goal, Job, Project, Relay, Runner
 from .prices import dollars
@@ -144,6 +144,10 @@ def attention(project=None):
                                           runner__token_sha256__isnull=False):
         if account.waiting:
             add('blocked', f'Requests for {account.name} are waiting', account.waiting, 'See limits', settings_page + '?tab=accounts')
+    for row in budgets.of(active_projects().filter(weekly__isnull=False, **({'pk': project.pk} if project else {}))).values():
+        if row['over']:
+            add('blocked', f'{row["project"].title} has used its budget of this week', f'{dollars(row["spent"])} of {dollars(row["top"])}. New work waits until {row["renews"]}.',
+                'See budget', reverse('runners:project', args=[row['project'].pk]) + '#budget')
     if copies.late(copied := copies.latest()):
         add('blocked', 'The daily copy has stopped', f'The last copy of Office is from {copied:%-d %b}.', 'See copies', settings_page + '?tab=copies')
     latest = {}
@@ -189,7 +193,7 @@ def tiles(project=None):
         'questions': f'{waiting:,} for you' if waiting else 'Nothing to answer',
         'goals': f'{active_goals} in progress' if active_goals else 'What you want to reach',
         'decisions': 'What was agreed', 'timeline': 'Branches and changes',
-        'spending': f'{dollars(spent)} this week' if spent else 'Where the work goes',
+        'spending': f'{dollars(spent)} in 7 days' if spent else 'Where the work goes',
     }
 
 

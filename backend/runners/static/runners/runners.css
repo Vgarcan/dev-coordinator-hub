@@ -230,12 +230,38 @@ i[class^=rn-hue] { display:inline-block; width:10px; height:10px; margin-right:7
 .rn-bar .rn-copy { flex:1; min-width:0; }
 .rn-bar b,.dc-act b { font-size:14px; white-space:nowrap; }
 .rn-bar svg { display:block; border-radius:0 4px 4px 0; background:var(--dc-raised); }
+.rn-budget { display:grid; gap:8px; }
+.rn-budget p { display:flex; align-items:center; gap:8px; margin:0; font-size:15px; }
+.rn-budget p strong { font-size:22px; font-variant-numeric:tabular-nums; }
+.rn-budget p .dc-tag { margin-left:auto; }
+.rn-budget progress { width:100%; height:8px; appearance:none; border:0; border-radius:8px; overflow:hidden; background:var(--dc-hover); accent-color:var(--dc-blue); }
+.rn-budget progress::-webkit-progress-bar { background:var(--dc-hover); }
+.rn-budget progress::-webkit-progress-value { background:var(--dc-accent); border-radius:8px; }
+.rn-budget progress::-moz-progress-bar { background:var(--dc-accent); border-radius:8px; }
+.rn-budget.rn-near progress::-webkit-progress-value,.rn-budget.rn-over progress::-webkit-progress-value { background:var(--dc-warn); }
+.rn-budget.rn-near progress::-moz-progress-bar,.rn-budget.rn-over progress::-moz-progress-bar { background:var(--dc-warn); }
+.rn-budget small { color:var(--dc-muted); font-size:13px; }
+.rn-weeks { display:grid; }
+.rn-weeks .rn-block { color:inherit; text-decoration:none; }
+.rn-weeks .rn-block:hover { background:var(--dc-hover); }
 .rn-scroll { overflow-x:auto; }
 .rn-table { width:100%; border-collapse:collapse; font-size:14px; font-variant-numeric:tabular-nums; }
 .rn-table th,.rn-table td { padding:10px 16px; border-bottom:1px solid var(--dc-line); text-align:right; white-space:nowrap; }
 .rn-table th:first-child { text-align:left; font-weight:600; }
 .rn-table thead th { color:var(--dc-muted); font-size:13px; font-weight:600; }
 .rn-table tbody tr:last-child > * { border-bottom:0; }
+/* A table that always fits. On a phone each row is a card, with the title of each figure beside it. */
+.rn-fits th,.rn-fits td { padding:10px 12px; }
+.rn-fits th:first-child { padding-left:16px; white-space:normal; overflow-wrap:anywhere; }
+@media (max-width:860px) {
+  .rn-fits,.rn-fits tbody,.rn-fits tr { display:block; }
+  .rn-fits thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .rn-fits tr { display:grid; grid-template-columns:1fr 1fr; gap:10px 16px; padding:14px 16px; border-bottom:1px solid var(--dc-line); }
+  .rn-fits tr:last-child { border-bottom:0; }
+  .rn-fits tbody tr > * { display:grid; gap:2px; padding:0; border:0; text-align:left; font-size:15px; }
+  .rn-fits tbody tr > th:first-child { grid-column:1 / -1; padding:0; }
+  .rn-fits td::before { content:attr(data-name); color:var(--dc-muted); font-size:12.5px; }
+}
 @media (max-width:640px) { .rn-chart:not(.rn-plain) { padding-top:96px; } .rn-table th,.rn-table td { padding:10px 9px; } .rn-table th:first-child { padding-left:16px; } }
 .rn-useful { display:flex; flex-wrap:wrap; align-items:center; gap:10px; border-top:1px solid var(--dc-line); }
 .rn-useful span { color:var(--dc-muted); font-size:14px; }
@@ -307,6 +333,8 @@ input[type=file]::file-selector-button { margin:0 12px 0 0; padding:5px 12px; bo
   .rn-split { grid-template-columns:minmax(0,1fr) minmax(300px,364px); gap:24px; align-items:start; }
   .rn-split > :only-child { grid-column:1 / -1; }
   .rn-split > .rn-first { order:-1; }
+  .rn-weeks { grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); }
+  .rn-weeks .rn-block { align-content:start; border-bottom:0; box-shadow:0 0 0 .5px var(--dc-line); }
   .rn-even { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; }
   .rn-halves { grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:32px; }
   .rn-ends { display:flex; align-items:flex-end; justify-content:space-between; gap:20px; }

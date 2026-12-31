@@ -27,6 +27,7 @@ urlpatterns = [
     path('projects/<int:pk>/office/', desk_views.set_up, name='set-up'),
     path('projects/<int:pk>/talk/', desk_views.talk, name='talk'),
     path('projects/<int:pk>/limits/', desk_views.limits, name='limits'),
+    path('projects/<int:pk>/weekly/', desk_views.budget, name='budget'),
     path('questions/<int:pk>/', desk_views.answer, name='answer'),
     path('notebook/<int:pk>/forget/', desk_views.forget, name='forget'),
     path('relays/<uuid:key>/', views.relay, name='relay'),

@@ -4,6 +4,16 @@ Every version that has been in use, newest first. Office and its runner share on
 be the [MVP](docs/ROADMAP.md), the second number grows with new features and the third with corrections.
 Each version has a Git tag, such as `v0.9.0`, so it can be looked at or put back.
 
+## 0.12.0 · 2026-12-31
+
+- A weekly budget for each project, in Office dollars. It starts again every Monday, and you can add to it for one week
+  only. When it is used up, new work of that project waits and the others carry on.
+- What each project has spent since Monday is on its page, in the list of projects and in Spending.
+- The table of subscriptions fits on a computer, and on a phone each subscription is a card.
+- A server can change its name in Settings.
+
+Database changes: `0017`, the weekly budget of each project.
+
 ## 0.11.0 · 2026-12-31
 
 - A new arrangement with the same colours. Settings, projects, Spending and Questions are split into tabs, each with

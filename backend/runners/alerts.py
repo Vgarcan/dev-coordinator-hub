@@ -22,7 +22,7 @@ from django.conf import settings
 from django.db import connection
 from django.urls import reverse
 
-from . import faces
+from . import budgets, faces
 from .models import Device, Job, Relay
 
 # The services of the usual browsers. Office sends nothing anywhere else, whatever a browser says.
@@ -164,7 +164,9 @@ def after(job):
         if relay.state == 'waiting':
             words, url = WORDS[relay.hold], url + '#decide'
         elif relay.state != 'done':
-            return
+            if not budgets.why(job.project):
+                return
+            words, url = 'Its weekly budget is used up. The work waits for you.', reverse('runners:project', args=[job.project_id]) + '#budget'
     elif job.kind == Job.Kind.CARD:
         words = 'The summary is ready for you to review.'
     tell(job.project, words, url, job.agent)

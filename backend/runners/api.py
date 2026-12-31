@@ -16,7 +16,7 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
-from . import alerts, desk, notebook, prices, relays
+from . import alerts, budgets, desk, notebook, prices, relays
 from .cards import brief, clean_answer, clean_card, clean_note
 from .models import CODE_LIFETIME, WINDOWS, Account, History, Job, JobEvent, Project, Provider, Runner, Start
 from .relays import notes_for, turn
@@ -372,10 +372,10 @@ def claim(runner, body):
             for job in mine.filter(pk__in=lost).select_related('project'):
                 transaction.on_commit(partial(alerts.after, job))
         accounts = {item.name: item for item in runner.accounts.all()}
-        # Work for an account at its maximum stays in the queue. The rest goes ahead.
+        # Work for an account at its maximum, or for a project without budget, stays in the queue. The rest goes ahead.
         job = None if runner.paused else mine.filter(state=Job.State.QUEUED, project__enabled=True).exclude(
             account__in=[name for name, item in accounts.items() if item.waiting],
-        ).select_related('project', 'relay').order_by('created').first()
+        ).exclude(project__in=budgets.over(runner.projects.all())).select_related('project', 'relay').order_by('created').first()
         if not job or not Job.objects.filter(pk=job.pk, state=Job.State.QUEUED).update(
                 state=Job.State.RUNNING, started=now):
             return JsonResponse(reply)

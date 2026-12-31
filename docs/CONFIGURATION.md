@@ -149,7 +149,7 @@ ones it finds and their versions.
 
 | Option | Default | Use |
 | --- | --- | --- |
-| `name` | required | Name of this server |
+| `name` | required | Name it connects with. Office can change the one it shows, in Settings, under Servers |
 | `language` | `"English"` | Language of the answers unless Settings says otherwise |
 | `state_dir` | `~/.local/state/dch-runner` | Temporary copies and lock |
 | `[office] url` | required | HTTPS address of Office |
@@ -268,6 +268,19 @@ step reported, so opening it uses no tokens. **Compare** puts the models side by
 - Each step keeps the price of its day, so a later change does not rewrite the past.
 - **Was it useful?** under an answer is only for you. With it, Spending shows what each useful answer cost,
   counting the ones that were not.
+
+**Weekly budget**: each project can have one, in Office dollars. Set it in **This week**, on the project's page. The page
+shows what the project spent in its last four weeks, to help you choose. Amounts can be written as `500k` or `1.5M`.
+
+- A week goes from Monday to Sunday, in the time zone of the site (`DCH_TIME_ZONE`).
+- When it is used up, new work of that project waits and the cockpit says so. Other projects carry on. It goes on by
+  itself on Monday, or as soon as you add to it.
+- What you add under **Extra this week** is gone on Monday. The weekly amount stays as it was.
+- Office checks it before each step starts, so a request shared by several agents stops between two of them. A step that
+  has already started is allowed to finish, so a week can go slightly over.
+- A step without a known price is not in the amount. The page says how many there are.
+- The maximum of each account stays above it: a project with budget left still waits when its account is at its maximum.
+- It starts empty, and a project without a budget is not limited by it.
 
 **Subscriptions**, the third tab, is about each account, whatever the project:
 

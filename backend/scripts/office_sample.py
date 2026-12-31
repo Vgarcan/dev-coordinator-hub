@@ -113,7 +113,7 @@ def fill(empty, month=False):
     from django.contrib.auth.models import User
     from django.contrib.sessions.backends.db import SessionStore
     from django.utils import timezone
-    from runners import prices
+    from runners import budgets, prices
     from runners.models import Account, Agent, Change, Criterion, Entry, FileNote, Goal, History, Job, JobEvent, Photo, Project, Relay, Runner
     from runners.faces import square
     from runners.relays import snapshot
@@ -266,6 +266,9 @@ def fill(empty, month=False):
                     plan={'session': [used, used + int(moved + chance.random())], 'week': [used, used + int(moved / 9 + chance.random())]})
         for item in Job.objects.filter(tokens_in__isnull=False):
             Job.objects.filter(pk=item.pk).update(cost=prices.cost(item.ran_on, item.tokens_in, item.tokens_cached, item.tokens_out))
+        if month:  # One with room, one nearly used and one without a budget.
+            for project, part in ((shop, .45), (blog, .88)):
+                Project.objects.filter(pk=project.pk).update(weekly=round(budgets.of([project])[project.pk]['spent'] / part, -4) or 500_000)
     print('SESSION ' + session.session_key)
 
 

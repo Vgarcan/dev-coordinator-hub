@@ -18,6 +18,7 @@
     {% for check in runner.problems %}<p class="dc-error"><strong>{{ check.name }}:</strong> {{ check.problem }}</p>{% empty %}{% if runner.checks %}<p class="rn-help">All checks passed.</p>{% endif %}{% endfor %}
     {% if runner.token_sha256 %}
     <div class="rn-ends"><form class="rn-form" method="post" action="{% url 'runners:runner' runner.pk %}">{% csrf_token %}
+      <div class="rn-full"><label for="runner-name-{{ runner.pk }}">Name</label><input id="runner-name-{{ runner.pk }}" name="name" maxlength="40" value="{{ runner.name }}" required></div>
       <div class="rn-short"><span><label for="minutes-{{ runner.pk }}">Minutes</label>{% why 'minutes' %}</span><input id="minutes-{{ runner.pk }}" name="timeout_minutes" type="number" min="1" max="{{ runner.max_minutes }}" value="{{ runner.timeout_minutes|default_if_none:'' }}" placeholder="{{ runner.max_minutes }}"></div>
       <div class="rn-short"><span><label for="language-{{ runner.pk }}">Language</label></span><input id="language-{{ runner.pk }}" name="language" maxlength="40" value="{{ runner.language }}" placeholder="English"></div>
       <span class="rn-pair"><label class="rn-check"><input type="checkbox" name="paused" {% if runner.paused %}checked{% endif %}> Paused</label>{% why 'pause' %}</span>

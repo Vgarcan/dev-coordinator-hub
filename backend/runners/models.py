@@ -272,6 +272,10 @@ class Project(models.Model):
     # What its departments may do without asking.
     budget = models.PositiveIntegerField(default=100_000)
     ask_first = models.BooleanField(default=True)
+    # What it may spend each week, in Office dollars, and what the owner added for one week only. See budgets.py.
+    weekly = models.PositiveIntegerField(null=True, blank=True)
+    extra = models.PositiveIntegerField(default=0)
+    extra_week = models.DateField(null=True, blank=True)  # The Monday of that week.
     # Whether it may call the owner, and how it sounds while the site is open.
     alerts = models.BooleanField(default=True)
     tone = models.CharField(max_length=6, choices=Tone.choices, default=Tone.SOFT)
@@ -572,13 +576,20 @@ class Job(models.Model):
         """Read for the first time plus written. What came from the cache costs much less, so it is shown apart."""
         return None if self.tokens_in is None else self.tokens_in + (self.tokens_out or 0)
 
+    @cached_property
+    def held(self):
+        """Why it stays in the queue when the owner's own limits are the reason, and where to change them."""
+        from . import budgets
+        if self.state != self.State.QUEUED:
+            return None
+        if words := budgets.why(self.project):
+            return {'words': words, 'fix': 'Add to the budget', 'url': reverse('runners:project', args=[self.project_id]) + '#budget'}
+        account = Account.objects.filter(runner=self.project.runner_id, name=self.account).first()
+        return {'words': account.waiting, 'fix': 'Change the maximum', 'url': reverse('runners:settings') + '?tab=accounts'} if account and account.waiting else None
+
     @property
     def waiting(self):
-        """Why it stays in the queue, when the owner's maximum is the reason."""
-        if self.state != self.State.QUEUED:
-            return ''
-        account = Account.objects.filter(runner=self.project.runner_id, name=self.account).first()
-        return account.waiting if account else ''
+        return self.held['words'] if self.held else ''
 
     @property
     def to_review(self):
