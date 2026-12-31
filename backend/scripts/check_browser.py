@@ -1,11 +1,12 @@
 """Check the private site and the public demo in a real browser, on loopback.
 
 Requires the Django environment, Playwright for Python and Google Chrome.
-CHROME_PATH selects another Chromium. DCH_ONLY=pages, widths, office, team, desk or plain runs one part, so they can run side by side.
+CHROME_PATH selects another Chromium. DCH_ONLY=pages, widths, office, team, desk, alerts or plain runs one part, so they can run side by side.
 """
 from contextlib import contextmanager
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
 import os
 from pathlib import Path
 import re
@@ -278,7 +279,7 @@ def check(page, url):
 
 SCREENS = ('/', '/tasks/', '/tasks/?mode=board', '/conversations/', '/activity/', '/runners/goals/', '/runners/goals/1/', '/runners/questions/',
            '/runners/decisions/', '/runners/timeline/', '/governance/',
-           '/runners/', '/runners/projects/3/', '/runners/agents/', '/runners/agents/1/', '/runners/projects/2/', '/runners/projects/2/history/', '/runners/settings/', '/repositories/')
+           '/runners/', '/runners/projects/3/', '/runners/agents/', '/runners/agents/1/', '/runners/projects/2/', '/runners/projects/2/history/', '/runners/projects/new/', '/runners/settings/', '/repositories/')
 
 
 def visitor(browser, address, session, errors, **options):
@@ -651,6 +652,42 @@ def check_desk(browser, address, session):
     print('Project manager journey passed')
 
 
+def check_alerts(browser, address, session):
+    """A notice reaches the browser: it is shown, the open page plays its sound and tapping leads to the request."""
+    errors = []
+    page = visitor(browser, address, session, errors, viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True, permissions=['notifications'])
+    page.goto(address + '/runners/settings/')
+    main = page.locator('#main-content')
+    expect(main.locator('[data-alerts-state]')).to_have_text('Off in this browser.')
+    expect(main.get_by_role('button', name='Turn on in this browser')).to_be_visible()
+    # Sounds: each one makes its notes, and the choice is kept.
+    page.evaluate("""() => { window.notes = []; const start = OscillatorNode.prototype.start;
+        OscillatorNode.prototype.start = function(at) { window.notes.push(Math.round(this.frequency.value)); return start.call(this, at); }; }""")
+    main.get_by_label('Sound of shop', exact=True).select_option('Bell')
+    main.get_by_role('button', name='Listen to the sound of shop').click()
+    assert page.evaluate('window.notes') == [1047, 2093], page.evaluate('window.notes')
+    main.locator('.rn-tones').get_by_role('button', name='Save').click()
+    expect(main.get_by_role('status')).to_have_text('Notifications saved.')
+    expect(main.get_by_label('Sound of shop', exact=True)).to_have_value('bell')
+    # The browser's service cannot be used from here, so the notice is delivered by the browser's own tools.
+    page.evaluate("navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then(() => 1)")
+    tools, found = page.context.new_cdp_session(page), []
+    tools.on('ServiceWorker.workerRegistrationUpdated', lambda event: found.extend(event['registrations']))
+    tools.send('ServiceWorker.enable')
+    page.wait_for_function('() => navigator.serviceWorker.controller')
+    page.evaluate('window.notes = []')
+    notice = {'title': 'shop', 'body': 'It needs your answer to go on.', 'url': '/runners/projects/2/', 'tag': 'project-1', 'tone': 'two'}
+    tools.send('ServiceWorker.deliverPushMessage', {'origin': address, 'registrationId': found[0]['registrationId'], 'data': json.dumps(notice)})
+    page.wait_for_function('() => window.notes.length === 2')
+    shown = page.evaluate("""async () => { const own = await navigator.serviceWorker.ready;
+        return (await own.getNotifications()).map(item => [item.title, item.body, item.silent, item.data.url]); }""")
+    assert shown == [['shop', 'It needs your answer to go on.', True, '/runners/projects/2/']], shown
+    page.evaluate("navigator.serviceWorker.dispatchEvent(new MessageEvent('message', {data: {office: 'open', url: location.origin + '/runners/projects/2/'}}))")
+    expect(page.locator('h1')).to_have_text('cooking-blog')
+    assert not errors, errors
+    print('Notifications passed')
+
+
 def check_plain(browser, address, session):
     """The same buttons work with JavaScript turned off."""
     page = visitor(browser, address, session, [], java_script_enabled=False, viewport={'width': 320, 'height': 720})
@@ -675,7 +712,7 @@ if __name__ == '__main__':
                 tab = browser.new_page(has_touch=True, is_mobile=True, device_scale_factor=2)
                 check(tab, url)
                 tab.close()
-        for name, journey in (('widths', check_widths), ('office', check_office), ('team', check_team), ('desk', check_desk), ('plain', check_plain)):
+        for name, journey in (('widths', check_widths), ('office', check_office), ('team', check_team), ('desk', check_desk), ('alerts', check_alerts), ('plain', check_plain)):
             if only in ('', name):
                 with office() as (address, session):
                     journey(browser, address, session)

@@ -3,7 +3,7 @@
 {% block title %}Settings · {{ site_name }}{% endblock %}
 {% block content %}
 <header class="dc-page-head"><div><h1>Settings</h1><p>Servers, projects and accounts for your agents.</p></div>
-  <nav class="rn-nav" aria-label="Sections"><a class="dc-button" href="#servers">Servers</a><a class="dc-button" href="#projects">Projects</a><a class="dc-button" href="#accounts">Accounts</a></nav></header>
+  <nav class="rn-nav" aria-label="Sections"><a class="dc-button" href="#servers">Servers</a><a class="dc-button" href="#projects">Projects</a><a class="dc-button" href="#accounts">Accounts</a><a class="dc-button" href="#alerts">Notifications</a></nav></header>
 <div class="dc-stack">
 
 {% if not unlocked %}
@@ -98,6 +98,20 @@
       <div class="rn-grow"><label for="account-runner">Server</label><select id="account-runner" name="runner">{% for runner in active %}<option value="{{ runner.pk }}">{{ runner.name }}</option>{% endfor %}</select></div>
       <button class="dc-button dc-button-primary" {% if not unlocked %}disabled{% endif %}>Add</button></form></div>{% endif %}
 </section>
+
+<section class="dc-panel" id="alerts"><header class="dc-panel-head"><h2>Notifications{% why 'alert' %}</h2></header>
+  <form class="dc-panel-inner rn-form" method="post" action="{% url 'runners:device-add' %}" data-key="{{ push_key }}">{% csrf_token %}
+    <input type="hidden" name="endpoint"><input type="hidden" name="p256dh"><input type="hidden" name="auth">
+    <p class="rn-full" data-alerts-state aria-live="polite">Turning them on needs JavaScript.</p>
+    <button type="button" class="dc-button dc-button-primary" data-alerts-on hidden>Turn on in this browser</button></form>
+  {% for device in devices %}<div class="rn-row"><span class="rn-copy"><strong>{{ device.name }} <span class="dc-tag" data-device="{{ device.mark }}" hidden>This browser</span></strong><small>{% if device.problem %}{{ device.problem }}{% else %}Since {{ device.created|date:"j M Y" }}{% endif %}</small></span>
+    <form method="post" action="{% url 'runners:device-test' device.pk %}">{% csrf_token %}<button class="dc-button" aria-label="Send a test to {{ device.name }}">Test</button></form>
+    <form method="post" action="{% url 'runners:device-remove' device.pk %}">{% csrf_token %}<button class="dc-button" aria-label="Remove {{ device.name }}">Remove</button></form></div>{% endfor %}
+  {% if alert_projects %}<form class="dc-panel-inner rn-form rn-tones" method="post" action="{% url 'runners:alerts' %}">{% csrf_token %}
+    {% for project in alert_projects %}<div class="rn-tone"><label class="rn-check"><input type="checkbox" name="alerts-{{ project.pk }}" {% if project.alerts %}checked{% endif %}><span>{{ project.title }}</span></label>
+      <select id="tone-{{ project.pk }}" name="tone-{{ project.pk }}" aria-label="Sound of {{ project.title }}">{% for value, label in tones %}<option value="{{ value }}" {% if value == project.tone %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      <button type="button" class="dc-button" data-tone-play="tone-{{ project.pk }}" aria-label="Listen to the sound of {{ project.title }}" hidden>Listen</button></div>{% endfor %}
+    <button class="dc-button">Save</button></form>{% endif %}</section>
 
 <section class="dc-panel" id="copies"><header class="dc-panel-head"><h2>Copies of Office{% why 'copy' %}</h2></header>
   {% if copied %}<div class="rn-row"><span class="rn-copy"><strong>Last copy {{ copied|ago }}</strong><small>{{ copied|date:"j M Y, H:i" }} · {{ copies_kept }} kept on this computer</small></span></div>

@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import agent_views, desk_views, goal_views, settings_views, start_views, views
+from . import agent_views, alert_views, desk_views, goal_views, settings_views, start_views, views
 
 app_name = 'runners'
 
@@ -41,6 +41,10 @@ urlpatterns = [
     path('agents/<int:pk>/', agent_views.edit, name='agent'),
     path('agents/<int:pk>/delete/', agent_views.delete, name='agent-delete'),
     path('settings/', settings_views.index, name='settings'),
+    path('settings/alerts/', alert_views.projects, name='alerts'),
+    path('settings/alerts/devices/', alert_views.add, name='device-add'),
+    path('settings/alerts/devices/<int:pk>/remove/', alert_views.remove, name='device-remove'),
+    path('settings/alerts/devices/<int:pk>/test/', alert_views.test, name='device-test'),
     path('settings/confirm/', settings_views.confirm, name='confirm'),
     path('settings/pair/', settings_views.open_pairing, name='pair'),
     path('settings/pair/code/', settings_views.finish_pairing, name='pair-code'),

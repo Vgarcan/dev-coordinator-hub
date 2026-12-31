@@ -8,7 +8,7 @@ import json
 import re
 import secrets
 from datetime import datetime, timedelta, timezone as zones
-from functools import wraps
+from functools import partial, wraps
 
 from django.core.cache import cache
 from django.db import transaction
@@ -16,7 +16,7 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
-from . import desk, notebook, relays
+from . import alerts, desk, notebook, relays
 from .cards import brief, clean_answer, clean_card, clean_note
 from .models import CODE_LIFETIME, WINDOWS, Account, History, Job, JobEvent, Project, Provider, Runner, Start
 from .relays import notes_for, turn
@@ -341,8 +341,11 @@ def claim(runner, body):
     now = timezone.now()
     with transaction.atomic():
         # Asking for work means nothing is running there any more. Never retry on its behalf.
-        mine.filter(state=Job.State.RUNNING).update(
-            state=Job.State.FAILED, error=Job.Error.INTERRUPTED, finished=now)
+        lost = list(mine.filter(state=Job.State.RUNNING).values_list('pk', flat=True))
+        if lost:
+            mine.filter(pk__in=lost).update(state=Job.State.FAILED, error=Job.Error.INTERRUPTED, finished=now)
+            for job in mine.filter(pk__in=lost).select_related('project'):
+                transaction.on_commit(partial(alerts.after, job))
         accounts = {item.name: item for item in runner.accounts.all()}
         # Work for an account at its maximum stays in the queue. The rest goes ahead.
         job = None if runner.paused else mine.filter(state=Job.State.QUEUED, project__enabled=True).exclude(
@@ -417,6 +420,8 @@ def finish(runner, body, key):
         if changed and job.relay_id:
             job.refresh_from_db()
             (desk if job.relay.managed else relays).advance(job)
+    if changed:
+        alerts.after(Job.objects.select_related('project').get(pk=job.pk))
     if not changed and job.state != state:
         return JsonResponse({'error': 'Job already closed'}, status=409)
     return JsonResponse({'ok': True})

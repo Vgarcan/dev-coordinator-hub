@@ -55,11 +55,12 @@ class WorkspaceTests(RunnerBase):
             relay = Relay.objects.create(project=managed, prompt=hold, requested_by='x', managed=True, max_tokens=50_000, hold=hold,
                                          steps=[step, {**step, 'part': 'worker', 'task': 'Look'}, step])
             self.job(project=managed, relay=relay, step=1, kind='lead', state='done', agent='head',
-                     result={'action': 'ask', 'answer': '', 'hires': [], 'decisions': []})
+                     result={'action': 'ask', 'answer': '', 'hires': []})
         Entry.objects.create(project=managed, relay=relay, kind='question', author='head', text='Which?')
         History.objects.create(project=managed, mark='m', seen=timezone.now(), data={
             'branch': 'x', 'base': 'main', 'base_commit': '', 'remote': '', 'changed': 0, 'more': False, 'branches': [], 'commits': []})
-        for path in (*SCREENS, f'/runners/projects/{self.project.pk}/', f'/runners/projects/{managed.pk}/', f'/runners/projects/{managed.pk}/history/', f'/runners/relays/{relay.pk}/',
+        Runner.objects.update(places={'folder': 'mine', 'existing': ['site']})
+        for path in (*SCREENS, '/runners/projects/new/', f'/runners/projects/{self.project.pk}/', f'/runners/projects/{managed.pk}/', f'/runners/projects/{managed.pk}/history/', f'/runners/relays/{relay.pk}/',
                      f'/runners/jobs/{job.pk}/', f'/runners/agents/{self.agent.pk}/'):
             html = self.client.get(path).content.decode()
             ids = re.findall(r'\sid="([^"]+)"', html)

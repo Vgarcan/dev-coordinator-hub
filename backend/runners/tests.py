@@ -10,12 +10,16 @@ import tempfile
 import time
 from unittest import skipUnless
 from unittest.mock import patch
+from urllib.error import HTTPError
 from uuid import uuid4
 
 from allauth.mfa.models import Authenticator
 from allauth.mfa.totp.internal.auth import TOTP, format_hotp_value, generate_totp_secret, hotp_value
 from config.view_tests import isolated_views
 from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from django.contrib.auth.models import User
 from django.core.cache import cache, caches
 from django.core.management import CommandError, call_command
@@ -28,8 +32,8 @@ from django.utils import timezone
 from . import api_urls
 from .api import PAIRING, PAIRING_MAX, digest
 from .cards import clean_answer, clean_card, clean_note
-from . import copies, git_history, goals, office
-from .models import Account, Agent, Change, Entry, Goal, Job, JobEvent, Project, Relay, Runner, Start
+from . import alerts, copies, git_history, goals, office
+from .models import Account, Agent, Change, Device, Entry, Goal, Job, JobEvent, Project, Relay, Runner, Start
 from .templatetags.office import plain, rich
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'runner'))
@@ -79,7 +83,7 @@ class ProtocolTests(Base):
     def test_token_opens_nothing_else(self):
         for path in ('/', '/runners/', '/runners/settings/', '/runners/agents/', '/admin/', '/runners/goals/'):
             page = self.client.get(path, secure=True, headers={'Authorization': 'Bearer ' + TOKEN})
-            self.assertEqual(page.url, '/accounts/login/')
+            self.assertEqual(page.url.partition('?')[0], '/accounts/login/')
 
     def test_plain_http_is_redirected_without_answering(self):
         self.assertEqual(self.client.post('/runner/v1/hello/', headers={'Authorization': 'Bearer ' + TOKEN}).status_code, 301)
@@ -1338,6 +1342,140 @@ class MarkdownTests(SimpleTestCase):
         self.assertEqual([attributes['href'] for _, attributes in found if 'href' in attributes], [
             'https://evil.example/x.png', 'https://ok.example/%22onmouseover=%22x'])
         self.assertIn('&lt;script&gt;', page)
+
+
+class PushTests(SimpleTestCase):
+    """The messages themselves, against the example the standard publishes."""
+
+    def test_the_example_of_the_standard(self):
+        # RFC 8291, appendix A.
+        ephemeral = ec.derive_private_key(int.from_bytes(alerts.decode('yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw')), alerts.CURVE)
+        message = alerts.encrypt(b'When I grow up, I want to be a watermelon',
+                                 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', 'BTBZMqHH6r4Tts7J_aSIgg',
+                                 alerts.decode('DGv6ra1nlYgDCS1FRnbzlw'), ephemeral)
+        self.assertEqual(alerts.encode(message), 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN')
+
+    def test_the_signature_can_be_checked_with_the_public_key(self):
+        value = alerts.authorization('https://fcm.googleapis.com/fcm/send/abc')
+        token, key = value.removeprefix('vapid t=').split(', k=')
+        text, _, signature = token.rpartition('.')
+        raw = alerts.decode(signature)
+        public = ec.EllipticCurvePublicKey.from_encoded_point(alerts.CURVE, alerts.decode(key))
+        public.verify(encode_dss_signature(int.from_bytes(raw[:32]), int.from_bytes(raw[32:])), text.encode(), ec.ECDSA(hashes.SHA256()))
+        body = json.loads(alerts.decode(text.split('.')[1]))
+        self.assertEqual((body['aud'], key), ('https://fcm.googleapis.com', alerts.public_key()))
+        self.assertTrue(0 < body['exp'] - time.time() <= 24 * 3600)
+        with override_settings(SECRET_KEY='another'):
+            self.assertNotEqual(alerts.public_key(), key)
+
+    def test_only_the_services_of_the_browsers(self):
+        for address in ('https://fcm.googleapis.com/x', 'https://jmt17.google.com/fcm/send/x', 'https://updates.push.services.mozilla.com/x', 'https://web.push.apple.com/x', 'https://wns2-par02p.notify.windows.com/w'):
+            self.assertTrue(alerts.known_service(address), address)
+        for address in ('http://fcm.googleapis.com/x', 'https://fcm.googleapis.com.example.com/x', 'https://127.0.0.1/x', 'https://a@fcm.googleapis.com/x',
+                        'https://fcm.googleapis.com:8443/x', 'https://notify.windows.com.evil.example/', 'https://xnotify.windows.com/', 'file:///etc/passwd', ''):
+            self.assertFalse(alerts.known_service(address), address)
+
+
+@isolated_views
+class AlertTests(Base):
+    """Who hears about what, and when it is the owner's turn."""
+    KEYS = {'endpoint': 'https://fcm.googleapis.com/fcm/send/abc', 'p256dh': 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', 'auth': 'BTBZMqHH6r4Tts7J_aSIgg'}
+
+    def setUp(self):
+        super().setUp()
+        Runner.objects.update(version='0.9.0', last_seen=timezone.now())
+        self.client.force_login(self.staff)
+        self.sent = []
+        patcher = patch.object(alerts, '_later', lambda devices, data: self.sent.append((len(devices), data)))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def add(self, **values):
+        return self.client.post(reverse('runners:device-add'), {**self.KEYS, **values}, follow=True,
+                                headers={'User-Agent': 'Mozilla/5.0 (Linux; Android 16) Chrome/140 Mobile Safari/537'})
+
+    def finish(self, job, state='done', **values):
+        self.call('claim')
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.call('finish', {'state': state, **values}, key=job.pk).status_code, 200)
+
+    def test_a_device_is_added_once_and_can_leave(self):
+        self.assertContains(self.add(), 'Chrome on Android')
+        self.add()
+        device = Device.objects.get()
+        for bad, words in (({'endpoint': 'https://example.com/x'}, 'does not know: example.com'), ({'p256dh': 'x'}, 'does not understand'), ({'auth': '<b>'}, 'does not understand')):
+            self.assertContains(self.add(**bad), words)
+        self.assertEqual(Device.objects.count(), 1)
+        self.client.post(reverse('runners:device-remove', args=[device.pk]))
+        self.assertFalse(Device.objects.exists())
+        for name, args in (('device-add', []), ('device-remove', [1]), ('device-test', [1]), ('alerts', [])):
+            self.assertEqual(Client().post(reverse('runners:' + name, args=args)).status_code, 302)
+            self.assertEqual(self.client.get(reverse('runners:' + name, args=args)).status_code, 405)
+        self.assertIn('javascript', self.client.get('/sw.js')['Content-Type'])
+        self.assertEqual(Client().get('/sw.js').status_code, 302)
+
+    def test_what_is_told_never_carries_the_content(self):
+        self.add()
+        job = self.job(kind='ask', prompt='The secret plan', account='personal', state='queued')
+        self.finish(job, result={'answer': 'A secret answer'})
+        (devices, data), = self.sent
+        self.assertEqual((devices, data['title'], data['body'], data['url'], data['tone']), (1, 'app', 'The answer is ready.', job.url, 'soft'))
+        self.assertNotIn('secret', json.dumps(data))
+
+    def test_only_when_it_is_the_owners_turn(self):
+        self.add()
+        self.finish(self.job(), result=CARD)
+        self.finish(self.job(kind='ask', prompt='x'), state='failed', error='agent')
+        self.finish(self.job(kind='ask', prompt='x'), state='cancelled')
+        self.job(state='running', started=timezone.now())
+        with self.captureOnCommitCallbacks(execute=True):
+            self.call('claim')  # The server came back without finishing it.
+        self.assertEqual([data['body'] for _, data in self.sent],
+                         ['The summary is ready for you to review.', 'The request failed. Look at what to do.', 'The request failed. Look at what to do.'])
+        self.sent.clear()
+        Project.objects.update(alerts=False)
+        self.finish(self.job(kind='ask', prompt='x'), result={'answer': 'x'})
+        self.assertEqual(self.sent, [])
+
+    def test_a_question_is_told_and_a_handover_is_not(self):
+        self.add()
+        self.client.post(reverse('runners:set-up', args=[self.project.pk]), {'account': self.account.pk})
+        self.client.post(reverse('runners:talk', args=[self.project.pk]), {'prompt': 'Cancel orders'})
+        blank = {'answer': '', 'question': '', 'options': [], 'suggestion': '', 'learned': []}
+        tokens = {'input': 10, 'cached': 0, 'output': 1}
+        self.finish(Job.objects.first(), tokens=tokens, result={**blank, 'action': 'assign', 'department': 'Development'})
+        self.assertEqual(self.sent, [])
+        self.finish(Job.objects.first(), tokens=tokens, result={**blank, 'action': 'ask', 'question': 'Which?'})
+        (_, data), = self.sent
+        self.assertEqual((data['body'], data['url']), ('It needs your answer to go on.', Job.objects.first().url + '#decide'))
+
+    def test_the_sound_of_each_project(self):
+        self.client.post(reverse('runners:alerts'), {f'tone-{self.project.pk}': 'bell', f'alerts-{self.project.pk}': 'on'})
+        self.project.refresh_from_db()
+        self.assertEqual((self.project.tone, self.project.alerts), ('bell', True))
+        self.client.post(reverse('runners:alerts'), {f'tone-{self.project.pk}': 'loud'})
+        self.client.post(reverse('runners:alerts'), {f'tone-{self.project.pk}': 'none'})
+        self.project.refresh_from_db()
+        self.assertEqual((self.project.tone, self.project.alerts), ('none', False))
+
+    def test_a_browser_that_left_is_forgotten_and_a_fault_is_shown(self):
+        self.add()
+        device = Device.objects.get()
+
+        class Answer:
+            def __init__(self, code):
+                self.code = code
+
+            def open(self, request, timeout):
+                self.request = request
+                raise HTTPError(request.full_url, self.code, '', {}, None)
+        with patch.object(alerts, 'build_opener', return_value=(service := Answer(500))):
+            self.assertContains(self.client.post(reverse('runners:device-test', args=[device.pk]), follow=True), 'answered 500')
+        self.assertEqual((service.request.get_header('Content-encoding'), service.request.get_header('Urgency')), ('aes128gcm', 'high'))
+        self.assertContains(self.client.get(reverse('runners:settings')), 'answered 500')
+        with patch.object(alerts, 'build_opener', return_value=Answer(410)):
+            self.assertContains(self.client.post(reverse('runners:device-test', args=[device.pk]), follow=True), 'has turned notifications off')
+        self.assertFalse(Device.objects.exists())
 
 
 class CopyTests(TransactionTestCase):

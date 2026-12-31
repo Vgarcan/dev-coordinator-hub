@@ -46,6 +46,8 @@ SITE_NAME = os.getenv('DCH_SITE_NAME', '').strip() or 'Dev Office'
 PUBLIC_URL = os.getenv('DCH_PUBLIC_URL', '').strip().rstrip('/')
 PUBLIC_HOST = [urlsplit(PUBLIC_URL).hostname] if urlsplit(PUBLIC_URL).hostname else []
 DATA_DIR = Path(os.getenv('DCH_DATA_DIR', '').strip() or BASE_DIR).expanduser()
+# Browsers' notification services ask for a way to reach the sender. It is a neutral one unless you set yours.
+PUSH_CONTACT = os.getenv('DCH_PUSH_CONTACT', '').strip() or 'mailto:push@example.com'
 BACKUP_DIR = Path(os.getenv('DCH_BACKUP_DIR', '').strip() or '~/office-backups').expanduser()
 
 
@@ -183,6 +185,8 @@ STORAGES = {
     'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
     'staticfiles': {'BACKEND': 'whitenoise.storage.CompressedStaticFilesStorage'},
 }
+
+WHITENOISE_MIMETYPES = {'.webmanifest': 'application/manifest+json'}
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field

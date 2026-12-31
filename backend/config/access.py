@@ -83,7 +83,11 @@ class AdminGate(MiddlewareMixin):
             return None
         user = request.user
         if not user.is_authenticated:
-            return redirect('account_login')
+            login = redirect('account_login')
+            if request.method == 'GET' and request.resolver_match.namespace == 'runners':
+                # A notice opens one request. Signing in should lead to it, not to the first page.
+                login['Location'] += '?' + urlencode({'next': request.get_full_path()})
+            return login
         if not is_admin(user):
             return HttpResponseForbidden()
         records = get_authentication_records(request, user)

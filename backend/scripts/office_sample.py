@@ -106,6 +106,7 @@ def fill(empty):
         home = Runner.objects.create(
             name='home', token_sha256='0' * 64, version='0.9.0', last_seen=now + timedelta(days=1), max_minutes=30,
             timeout_minutes=15, checks=[{'name': 'git', 'problem': ''}],
+            places={'folder': 'projects', 'existing': ['old-website', 'work/invoices', 'work/newsletter']},
             providers=[{'name': 'claude', 'version': '2.1', 'models': ['opus', 'sonnet', 'haiku'], 'sign_in': False},
                        {'name': 'codex', 'version': '0.180', 'models': ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6-luna'], 'sign_in': True}])
         Runner.objects.create(name='workshop', token_sha256='1' * 64, version='0.3.0', last_seen=now - timedelta(hours=5),

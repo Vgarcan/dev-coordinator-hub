@@ -177,3 +177,8 @@
 .rn-used h3 { margin:0; font-size:14px; }
 .rn-used p { margin:0; line-height:1.6; }
 .rn-steps { margin:0 0 12px; padding-left:20px; color:var(--dc-muted); font-size:14px; line-height:1.6; }
+/* The sound of each project. */
+.rn-tones { display:grid; gap:10px; justify-items:start; }
+.rn-tone { width:100%; display:grid!important; grid-template-columns:minmax(0,1fr) minmax(110px,170px) auto; gap:10px; align-items:center; }
+.rn-tone .rn-check span { overflow-wrap:anywhere; }
+@media (max-width:520px) { .rn-tone { grid-template-columns:minmax(0,1fr) auto; } .rn-tone .rn-check { grid-column:1 / -1; } }

@@ -20,6 +20,8 @@ from django.views.generic import RedirectView
 from django.contrib import admin
 from django.urls import include, path
 
+from runners.alert_views import worker as alert_worker
+
 urlpatterns = [
     path("accounts/login/", LoginView.as_view(), name="account_login"),
     path("accounts/logout/", LogoutView.as_view(), name="account_logout"),
@@ -30,6 +32,7 @@ urlpatterns = [
     path('repositories/', include('repositories.urls')),
     path('runner/v1/', include('runners.api_urls')),
     path('runners/', include('runners.urls')),
+    path('sw.js', alert_worker, name='alert-worker'),
     # App routing lives with its app, keeping the generated project URLconf simple.
     path('', include('dashboard.urls')),
 ]

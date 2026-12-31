@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone as zones
 from uuid import uuid4
 
+from django.conf import settings
 from django.core.cache import cache
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
@@ -241,6 +242,14 @@ class Change(models.Model):
 class Project(models.Model):
     """A repository inside the zone the host allows. Paths stay on the host."""
 
+    class Tone(models.TextChoices):
+        SOFT = 'soft', 'Soft'
+        BELL = 'bell', 'Bell'
+        TWO = 'two', 'Two notes'
+        LOW = 'low', 'Low'
+        BRIGHT = 'bright', 'Bright'
+        NONE = 'none', 'No sound'
+
     runner = models.ForeignKey(Runner, related_name='projects', on_delete=models.CASCADE)
     key = models.CharField(max_length=200)
     branch = models.CharField(max_length=200, blank=True)
@@ -254,6 +263,9 @@ class Project(models.Model):
     # What its departments may do without asking.
     budget = models.PositiveIntegerField(default=100_000)
     ask_first = models.BooleanField(default=True)
+    # Whether it may call the owner, and how it sounds while the site is open.
+    alerts = models.BooleanField(default=True)
+    tone = models.CharField(max_length=6, choices=Tone.choices, default=Tone.SOFT)
 
     class Meta:
         ordering = ['key']
@@ -278,6 +290,18 @@ class Project(models.Model):
     @property
     def usable(self):
         return bool(self.available and self.enabled and self.commit and not self.runner.outdated)
+
+
+class Device(models.Model):
+    """A browser that receives notices. Its address and keys come from the browser, and only serve to send to it."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, related_name='devices', on_delete=models.CASCADE)
+    name = models.CharField(max_length=60)
+    endpoint = models.CharField(max_length=1000, unique=True)
+    p256dh = models.CharField(max_length=100)
+    auth = models.CharField(max_length=40)
+    problem = models.CharField(max_length=200, blank=True)
+    created = models.DateTimeField(auto_now_add=True)
 
 
 class Start(models.Model):

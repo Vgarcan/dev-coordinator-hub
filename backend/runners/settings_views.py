@@ -53,7 +53,9 @@ def index(request):
         for agent in account.agents.all():
             used.setdefault(agent.project, []).append(agent)
         account.used_by = sorted(used.items(), key=lambda row: (row[0] is None, row[0].key if row[0] else ''))
+    from .alert_views import context as alert_context  # It uses the helpers above.
     return render(request, 'runners/settings.html', {
+        **alert_context(),
         'runners': runners, 'active': [runner for runner in runners if runner.token_sha256],
         'accounts': accounts, 'providers': Provider.choices,
         'live': any(account.signing_in for account in accounts),
