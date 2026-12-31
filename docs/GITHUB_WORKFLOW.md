@@ -19,7 +19,7 @@
 | Actual code or documentation modification | **Branch + Pull Request** | Changes reviewed before merge to `main` |
 | Review, feedback or correction | **PR review/comments** | Cite affected files, precise change and validation |
 | Durable product understanding | **Markdown in `docs/`** | Updated by PR, not left buried in chat |
-| Release or demonstration | **Tag/release** after validation | Not required before first MVP |
+| Version put into use | **Tag** `vX.Y.Z` + entry in the [changelog](../CHANGELOG.md) | One for every deployment, before it. The same number in `backend/config`, `runner` and the changelog |
 | Public design showcase | **GitHub Pages** | Fictional data only |
 | Runtime job/approval and private audit events | **Private control repository / local store** | Never dispatch from public Issue comments |
 

@@ -51,6 +51,7 @@
 | D-038 | Secrets of a project that agents can use without seeing them | **Proposed 2026-12-31** | Asked by the owner. What an agent reads reaches its provider, so it would only know the name. The value would stay on the server, be given to the tests when they run and be removed from the results. Test keys only. Of no use until agents can run something |
 | D-039 | Each agent can have a photo, shown wherever it works or writes to the owner, notices included | **Requested 2026-12-31, pending review** | The site makes a small square of its own and drops the original, with its place and date. It lives in the database, so the daily copy includes it |
 | D-040 | Create an agent's photo from a description, as well as uploading one | **Proposed 2026-12-31** | Asked by the owner. Only ChatGPT accounts can create pictures, and one uses the plan's limits [3 to 5 times faster](https://developers.openai.com/codex/cli/features.md) than text. The description would go straight to the generator, because an agent in between only adds cost. The runner would have to bring one picture out of the sandbox, checked like an uploaded one |
+| D-041 | One version number for Office and its runner, with a tag and a changelog entry for each deployment | **Requested 2026-12-31, pending review** | 1.0.0 will be the MVP. The versions already used got their tags afterwards, from the commits that were deployed |
 
 ## How to change a decision
 

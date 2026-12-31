@@ -20,6 +20,7 @@ This is the **public development repository** for Dev Coordination Hub, not an o
 - For CSS/UI, preserve the established Glassmorphism Pro theme integration and mobile-first behaviour.
 - Follow [ChatGPT/agent collaboration](docs/CHATGPT_AGENT_COLLABORATION.md) and [model selection policy](docs/MODEL_SELECTION_POLICY.md): no model is automatically authorised by these docs.
 - Link affected FR/NFR IDs, Issues and decisions; document tests, evidence and known gaps in PRs.
+- Every deployment is a version: raise the number in `backend/config`, `runner` and `CHANGELOG.md` together, and tag the commit `vX.Y.Z`.
 - Owner approval is required for material UX, architecture, security and scope changes.
 
 `backend/` is the private site and `runner/` launches agents on each host, read-only so far. The static demo is not connected to either. Settings that differ between installations belong in `docs/CONFIGURATION.md`, never in code.

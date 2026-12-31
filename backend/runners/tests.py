@@ -1332,6 +1332,16 @@ class OfficeTests(Base):
             self.assertEqual(self.client.get(address).status_code, 405, name)
 
 
+class VersionTests(SimpleTestCase):
+    def test_office_the_runner_and_the_changelog_agree(self):
+        from config import __version__
+        root = Path(__file__).resolve().parents[2]
+        newest = next(line for line in (root / 'CHANGELOG.md').read_text(encoding='utf-8').splitlines() if line.startswith('## '))
+        self.assertEqual(newest.split()[1], __version__)
+        self.assertIn(f'version = "{__version__}"', (root / 'runner/pyproject.toml').read_text(encoding='utf-8'))
+        self.assertIn(f"'{__version__}'", (root / 'runner/dch_runner/__init__.py').read_text(encoding='utf-8'))
+
+
 class MarkdownTests(SimpleTestCase):
     def test_tables_code_and_links(self):
         page = rich('# Title\n\n| File | Tokens |\n|---|--:|\n| `a.py` | 12 |\n\n```python\nif a < b: pass\n```\n\n1. One\n   - Two\n\n[docs](https://example.com)')

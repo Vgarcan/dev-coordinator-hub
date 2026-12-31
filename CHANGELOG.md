@@ -1,0 +1,51 @@
+# Changelog
+
+Every version that has been in use, newest first. Office and its runner share one number. Until 1.0.0, which will
+be the [MVP](docs/ROADMAP.md), the second number grows with new features and the third with corrections.
+Each version has a Git tag, such as `v0.9.0`, so it can be looked at or put back.
+
+## 0.9.0 · 2026-12-31
+
+- Start an empty project from Office, or link one that already exists on the server, inside one projects folder.
+- Notices on the owner's phones and computers, also with the site closed, and a sound for each project.
+- A photo for each agent, shown wherever it works or writes to you.
+- A daily copy of the database, checked and kept for 14 days. One was restored as a test.
+- Plans open the files they change. Only the owner's answers become decisions.
+- The project manager can no longer answer when nothing is known yet: it passes the work on.
+- After signing in from a notice, you go to the request it was about.
+- The version shows in Settings.
+
+Database changes: `0012` to `0014`.
+
+## 0.8.0 · 2026-12-31
+
+- Goals, criteria, questions and decisions inside each project. The earlier agent API is gone.
+- Each account shows who uses it, and its agents can move to another one.
+- ChatGPT accounts report how much of their plan is used.
+
+It includes 0.7.0, which was never in use on its own.
+
+## 0.6.0 · 2026-12-31
+
+- Branches and latest changes of each project.
+
+## 0.5.0 · 2026-12-31
+
+- A project manager and departments that hire specialists, with a notebook shared by the project.
+- Answers with tables and code.
+
+## 0.4.0 · 2026-12-30
+
+- Several agents work on one request in turns.
+
+## 0.3.0 · 2026-12-30
+
+- A team for each project, and maximums for the 5-hour and weekly limits of each account.
+
+## 0.2.0 · 2026-12-30
+
+- Servers, accounts and agents are managed from the site, now in English and called Dev Office.
+
+## 0.1.0 · 2026-12-30
+
+- Private site with password, Turnstile and phone code. A runner that only reads, for Claude accounts.

@@ -2,6 +2,7 @@
 import re
 import secrets
 
+from config import __version__
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.cache import cache
@@ -55,7 +56,7 @@ def index(request):
         account.used_by = sorted(used.items(), key=lambda row: (row[0] is None, row[0].key if row[0] else ''))
     from .alert_views import context as alert_context  # It uses the helpers above.
     return render(request, 'runners/settings.html', {
-        **alert_context(),
+        **alert_context(), 'version': __version__,
         'runners': runners, 'active': [runner for runner in runners if runner.token_sha256],
         'accounts': accounts, 'providers': Provider.choices,
         'live': any(account.signing_in for account in accounts),

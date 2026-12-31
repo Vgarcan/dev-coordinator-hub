@@ -21,6 +21,7 @@
 | [Security](SECURITY.md) | Public/private data, access, execution policy | Mandatory constraints |
 | [Project plan](PROJECT_PLAN.md) | **What works today**, delivery phases and exit criteria | Living reference |
 | [Roadmap to the MVP](ROADMAP.md) | Goals, acceptance criteria, open decisions and the first real tests | Proposed |
+| [Changelog](../CHANGELOG.md) | What each version brought, with its Git tag | Living register |
 | [GitHub workflow](GITHUB_WORKFLOW.md) | How to communicate, review and preserve evidence | Working agreement |
 | [Decisions](DECISIONS.md) | Approved, proposed and unresolved architecture decisions | Living register |
 | [Risks](RISKS.md) | Risks, assumptions, dependencies and mitigations | Living register |
