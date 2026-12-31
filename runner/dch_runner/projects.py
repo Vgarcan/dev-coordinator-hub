@@ -96,6 +96,12 @@ def snapshot(project, destination):
             raise ProjectError('git archive could not copy the project.')
 
 
+def blobs(project):
+    """The version git keeps of each file. The same version means the same content, without opening it."""
+    rows = (row.partition('\t') for row in git(project.path, 'ls-tree', '-r', '-z', project.commit).split('\0'))
+    return {path: about.split(' ')[2] for about, _, path in rows if about.count(' ') == 2}
+
+
 def tree(root, limit=1500):
     """List the copied files so the agent starts with a map."""
     names = []

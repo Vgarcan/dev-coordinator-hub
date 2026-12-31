@@ -32,10 +32,27 @@ touch escaped 2>/dev/null && seen="$seen writable"
 [ -n "$LEAK" ] && seen="$seen environment"
 case "$prompt" in *README.md*) listed=si;; *) listed=no;; esac
 case "$prompt" in *"Notes from an earlier reading"*) listed="$listed notas";; esac
+reply() { # tokens read, tokens written, structured output
+  echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"modelUsage\":{\"claude-main\":{\"inputTokens\":$1,\"outputTokens\":$2}},\"structured_output\":$3}"
+  exit 0
+}
+blank='"question":"","options":[],"suggestion":""'
+if grep -q '"department"' /tmp/schema.json; then
+  # The project manager. It must have no tools and no copy of the project.
+  case "$*" in *"--tools  --strict"*) ;; *) reply 1 1 "{\"action\":\"answer\",\"answer\":\"had tools\",\"department\":\"\",$blank}";; esac
+  [ -e README.md ] && reply 1 1 "{\"action\":\"answer\",\"answer\":\"had files\",\"department\":\"\",$blank}"
+  reply 200 20 "{\"action\":\"assign\",\"answer\":\"\",\"department\":\"Development\",$blank}"
+fi
+if grep -q '"hires"' /tmp/schema.json; then
+  # The head of a department hires once and then answers, saying what reached it.
+  case "$prompt" in *"NOTE ONE"*) ;; *) reply 500 50 "{\"action\":\"hire\",\"answer\":\"so far\",\"hires\":[{\"who\":\"Explorer\",\"task\":\"Look at README\"}],$blank,\"decisions\":[],\"learned\":[]}";; esac
+  case "$prompt" in *"README.md: says hello"*) known=yes;; *) known=no;; esac
+  reply 600 60 "{\"action\":\"answer\",\"answer\":\"final known:$known\",\"hires\":[],$blank,\"decisions\":[\"Keep it small\"],\"learned\":[]}"
+fi
 if grep -q '"open"' /tmp/schema.json; then
   # A note for the next agent. It says whether it could read the earlier ones.
   case "$prompt" in *"NOTE ONE"*) had=yes;; *) had=no;; esac
-  echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"modelUsage\":{\"claude-main\":{\"inputTokens\":1000,\"outputTokens\":100}},\"structured_output\":{\"summary\":\"NOTE ONE earlier:$had\",\"files\":[\"README.md:1\",\"\"],\"open\":[]}}"
+  echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"modelUsage\":{\"claude-main\":{\"inputTokens\":1000,\"outputTokens\":100}},\"structured_output\":{\"summary\":\"NOTE ONE earlier:$had\",\"files\":[\"README.md:1\",\"\"],\"open\":[],\"learned\":[{\"path\":\"/work/README.md:3\",\"about\":\"says hello\"},{\"path\":\"nope.py\",\"about\":\"x\"}]}}"
   exit 0
 fi
 if grep -q '"answer"' /tmp/schema.json && [ -e "$CLAUDE_CONFIG_DIR/answers" ]; then

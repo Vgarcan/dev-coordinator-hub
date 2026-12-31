@@ -6,7 +6,7 @@ import os
 import subprocess
 
 from . import jail
-from .agent import SCHEMAS, AgentError, NoUsage, failure, plain
+from .agent import AgentError, NoUsage, failure, plain, schema
 
 SCHEMA = '/tmp/schema.json'
 # Aliases the program resolves to its latest model of each family.
@@ -85,9 +85,9 @@ def models(config, program, folder):
 
 def arguments(account, job):
     args = ['-p', '--output-format', 'stream-json', '--verbose',
-            '--restricted', '--tools', 'Read,Glob,Grep', '--strict-mcp-config',
+            '--restricted', '--tools', '' if job.kind == 'manage' else 'Read,Glob,Grep', '--strict-mcp-config',
             '--disable-slash-commands', '--permission-prompts', 'none',
-            '--no-session-persistence', '--max-turns', '60', '--json-schema', json.dumps(SCHEMAS[job.kind])]
+            '--no-session-persistence', '--max-turns', '60', '--json-schema', json.dumps(schema(job))]
     if model := job.model or account.model:
         args += ['--model', model]
     if job.effort:

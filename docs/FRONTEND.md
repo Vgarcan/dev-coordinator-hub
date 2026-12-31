@@ -34,7 +34,8 @@ The project selector scopes Timeline to one project. Each bar spans the inclusiv
 | --- | --- |
 | Cockpit | Requests in progress, what only the owner can solve, how much of each plan is used and the latest activity. A new installation shows the next setup step instead |
 | Work items, Board | Every request, with filters, search, the answer in place and buttons to stop, repeat or decide |
-| Projects | Enabled projects. Each one has the request form, its work, its team and its summary |
+| Projects | Enabled projects. Each one has its project manager, what waits for the owner, its work, its departments, its notebook and its summary. Agents the owner calls directly are at the end |
+| A request to the manager | Who works on it, the plan to approve or the question to answer, the comments, the tokens used and the answer |
 | Agents in turns | One page per shared request: who takes part, each note, the tokens used, the answer and the buttons to continue or end. Lists show it as a single entry |
 | Threads | What was asked and what was answered |
 | Agents, Settings | See [configuration](CONFIGURATION.md) |
@@ -47,7 +48,9 @@ Django answers every address and form with a full page, so the site works withou
 - It only inserts pages of this workspace. Sign-in, Django Admin and private images open normally.
 - Buttons with `data-confirm` explain the consequence and offer Cancel. A form cannot be sent twice.
 - Regions with `data-live` refresh every 4 seconds while work is in progress (`data-open`) and every 20 otherwise. A region in use, a hidden tab and an open dialog are left alone.
-- Text in a request form stays in the tab until it is sent. When the connection drops or the session ends, the page says so.
+- Text in a form stays in the tab until Office accepts it. When the connection drops or the session ends, the page says so.
+
+Answers are Markdown from a model, so they are not trusted. `rich`, in `runners/templatetags/office.py`, turns them into HTML and keeps only a short list of tags. HTML written in an answer appears as text, images are left out and only http and https links work.
 
 To look at it with invented data, run `python backend/scripts/office_sample.py`. It uses a temporary database and listens only on 127.0.0.1.
 

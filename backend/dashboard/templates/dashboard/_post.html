@@ -2,13 +2,14 @@
   <a class="dc-post-main" href="{{ job.url }}">
     <span class="dc-byline">
       <span class="dc-monogram" aria-hidden="true">{{ job.project.initials }}</span>
-      <span class="dc-source">{{ job.project.title }}<small>{% if job.agent %}{{ job.agent }} · {% endif %}{% if job.relay_id %}{{ job.place|lower }} · {% endif %}{{ job.created|ago }}</small></span>
+      <span class="dc-source">{{ job.project.title }}<small>{% if job.agent %}{{ job.agent }} · {% endif %}{% if job.relay_id and not job.relay.managed %}{{ job.place|lower }} · {% endif %}{{ job.created|ago }}</small></span>
       <span class="dc-tag dc-state-{{ job.tag }}">{{ job.status }}</span>
     </span>
     <strong>{{ job.title|truncatechars:160 }}</strong>
   </a>
   <footer>
-    {% if job.result.answer %}<details class="dc-discussion" id="answer-{{ job.pk }}">
+    {% if job.pause and job.relay.managed %}<div class="dc-post-ask">{% with relay=job.relay question=job.relay.question %}{% if question %}{% include 'runners/_question.html' %}{% elif relay.plan %}{% include 'runners/_plan.html' %}{% else %}<a class="dc-post-action" href="{{ job.url }}"><i data-glyph="book"></i>Read and decide</a><p class="dc-last">{{ job.pause }}</p>{% endif %}{% endwith %}</div>
+    {% elif job.result.answer %}<details class="dc-discussion" id="answer-{{ job.pk }}">
       <summary><span class="dc-last"><b>{{ job.agent|default:"Agent" }}</b> {{ job.result.answer|plain|truncatechars:170 }}</span><span class="dc-post-action"><i data-glyph="chat"></i>Answer <i data-glyph="down"></i></span></summary>
       <div class="dc-discussion-body"><div class="dc-message rn-answer">{{ job.result.answer|rich }}</div></div></details>
     {% elif job.to_review %}<details class="dc-discussion" id="answer-{{ job.pk }}">
@@ -18,6 +19,6 @@
     {% elif job.pause %}<a class="dc-post-action" href="{{ job.url }}"><i data-glyph="book"></i>Read and decide</a><p class="dc-last"><b>{{ job.agent }}</b> {{ job.result.summary|truncatechars:170 }}</p>
     {% elif job.state == 'failed' %}<a class="dc-post-action" href="{{ job.url }}"><i data-glyph="next"></i>What to do</a><p class="dc-last">{{ job.fix.0 }} {{ job.fix.1 }}</p>
     {% else %}<a class="dc-post-action" href="{{ job.url }}"><i data-glyph="next"></i>Open</a>{% endif %}
-    {% if not job.is_open and not job.to_review and job.kind == 'ask' %}<a class="dc-post-action dc-story-link" href="{% url 'runners:project' job.project_id %}?repeat={{ job.pk }}"><i data-glyph="cycle"></i>Repeat</a>{% endif %}
+    {% if not job.is_open and not job.to_review and not job.pause and job.kind != 'card' %}<a class="dc-post-action dc-story-link" href="{% url 'runners:project' job.project_id %}?repeat={{ job.pk }}"><i data-glyph="cycle"></i>Repeat</a>{% endif %}
   </footer>
 </article>

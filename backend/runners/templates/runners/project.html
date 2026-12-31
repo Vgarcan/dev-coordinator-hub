@@ -6,51 +6,40 @@
 <header class="dc-page-head"><div><h1>{{ project.title }}</h1>
   <p>{% if project.folder %}{{ project.folder }} · {% endif %}{{ project.runner.name }} · {{ project.branch|default:"no branch" }}{% if project.commit %} · <code>{{ project.commit|slice:":8" }}</code>{% endif %}</p></div></header>
 <div class="dc-stack">
-  <section class="dc-panel" id="request" {% if open_job %}data-live{% endif %}><header class="dc-panel-head"><h2>New request{% why 'request' %}</h2><span class="dc-tag">Read only</span></header>
-    <div class="dc-panel-inner">
-    {% if open_job %}<div class="dc-filter-actions"><span>{{ open_job.agent }} {% if open_job.state == 'running' %}is working on it.{% elif open_job.waiting %}has it in the queue. {{ open_job.waiting }}{% else %}has it in the queue.{% endif %}</span><a class="dc-button dc-button-primary" href="{{ open_job.url }}">See current work</a></div>
-    {% elif project.runner.outdated %}<p>The program on {{ project.runner.name }} is out of date. Update it in its terminal with <code>runner/install.sh</code>.</p>
-    {% elif not project.available %}<p>The server no longer offers this project.</p>
-    {% elif not project.enabled %}<p>This project is disabled. <a href="{% url 'runners:settings' %}#projects">Enable it in Settings</a>.</p>
-    {% elif not project.commit %}<p>The repository has no commits yet. Agents read the last one.</p>
-    {% elif agents %}
-      {% if waiting_relay %}<p class="dc-notice">Agents left a note and are waiting for you. <a href="{% url 'runners:relay' waiting_relay.pk %}">Read and decide</a>.</p>{% endif %}
-      <form class="rn-form" method="post" action="{% url 'runners:request' project.pk %}">{% csrf_token %}
-        <div class="rn-full"><label for="agent">Agent</label><select id="agent" name="agent">{% for agent in agents %}<option value="{{ agent.pk }}" data-role="{{ agent.role }}" {% if agent.name == chosen_agent %}selected{% endif %}>{{ agent.name }} · {{ agent.account.get_provider_display }}{% if agent.effective_model %} {{ agent.effective_model }}{% endif %}{% if agent.effort %}, {{ agent.get_effort_display|lower }} effort{% endif %}</option>{% endfor %}</select></div>
-        <div class="rn-full"><label for="prompt">Request</label>
-          <div class="dc-chips rn-ideas">{% for key, idea in ideas.items %}<button type="button" data-idea="{{ idea.2 }}" data-role="{{ idea.0 }}" hidden>{{ idea.1 }}</button>{% endfor %}</div>
-          <textarea id="prompt" name="prompt" rows="4" maxlength="8000" data-draft="{{ project.pk }}" placeholder="Example: explain how the total of an order is calculated">{{ prompt }}</textarea></div>
-        <button class="dc-button dc-button-primary" name="kind" value="ask">Send request</button>
-        <button class="dc-button" name="kind" value="card">{% if project.card %}Update summary{% else %}Get summary{% endif %}</button>
-        <p class="rn-help rn-full">It reads the last {% why 'commit' 'commit' %} and answers here. It cannot change {% why 'read' 'anything.' %}{% if project.dirty %} You have uncommitted changes it will not see.{% endif %}</p>
-        {% if agents|length > 1 %}{% if project.runner.relays %}<details class="rn-full rn-relay" id="turns" {% if again %}open{% endif %}><summary>Use several agents in turns</summary>
-          <div class="rn-form"><p class="rn-help rn-full">Each agent leaves a short note for the next one. The last one writes your {% why 'relay' 'answer.' %}</p>
-            {% if recipes %}<div class="rn-full"><div class="dc-chips rn-ideas">{% for name, order in recipes %}<button type="button" data-recipe="{{ order|join:',' }}" hidden>{{ name }}</button>{% endfor %}</div></div>{% endif %}
-            {% for number, picked in steps %}<div class="rn-half"><label for="step{{ number }}">Agent {{ number }}{% if number > 2 %} (optional){% endif %}</label><select id="step{{ number }}" name="step{{ number }}"><option value="">Nobody</option>{% for agent in agents %}<option value="{{ agent.pk }}" data-role="{{ agent.role }}" {% if agent.pk == picked %}selected{% endif %}>{{ agent.name }}</option>{% endfor %}</select></div>{% endfor %}
-            <div class="rn-half"><label for="max_tokens">Most tokens in total</label><select id="max_tokens" name="max_tokens">{% for amount in budgets %}<option value="{{ amount }}" {% if amount == budget %}selected{% endif %}>{{ amount|short }}</option>{% endfor %}</select></div>
-            <label class="rn-check rn-full"><input type="checkbox" name="review" {% if again.review %}checked{% endif %}><span>Let me read each note before the next agent starts</span></label>
-            <button class="dc-button dc-button-primary" name="kind" value="relay">Send to these agents</button>
-            <p class="rn-help rn-full">{% if usual %}One agent uses about {{ usual|short }} tokens per request here. {% endif %}When the maximum is reached, the next agent waits for you.</p></div></details>
-        {% else %}<p class="rn-help rn-full">To use several agents in turns, update the program on {{ project.runner.name }} with <code>runner/install.sh</code>.</p>{% endif %}{% endif %}
-      </form>
-    {% elif team %}<p>The account of these agents is not connected. <a href="{% url 'runners:settings' %}#accounts">Connect it in Settings</a>.</p>
-    {% elif accounts %}<p>This project has no agents yet. <a href="#team">Start its team</a>.</p>
-    {% else %}<p>First <a href="{% url 'runners:settings' %}#accounts">connect an account</a>.</p>{% endif %}
-    </div></section>
+  {% if manager %}{% include 'runners/_talk.html' %}{% endif %}
+  {% if not manager and accounts and project.usable %}<section class="dc-panel" id="set-up"><header class="dc-panel-head"><h2>Work with a project manager{% why 'manager' %}</h2></header>
+    <form class="dc-panel-inner rn-form" method="post" action="{% url 'runners:set-up' project.pk %}">{% csrf_token %}
+      <p class="rn-full">You write to one person. They answer or pass it to the Development department, which hires whoever it needs. You do not create more agents.</p>
+      <div class="rn-grow"><label for="office-account">Account</label><select id="office-account" name="account">{% for account in accounts %}<option value="{{ account.pk }}">{{ account.name }} · {{ account.get_provider_display }}{% if not account.ready %} (not connected){% endif %}</option>{% endfor %}</select></div>
+      <button class="dc-button dc-button-primary">Set it up</button></form></section>{% endif %}
+  {% if not manager %}
+  {% include 'runners/_request.html' %}
+  {% endif %}
   <section class="dc-panel" id="work" data-live {% if open_job %}data-open{% endif %}><header class="dc-panel-head"><h2>Work items</h2>{% if jobs %}<a href="{% url 'dashboard:tasks' %}?project={{ project.pk }}">View all →</a>{% endif %}</header>
     {% for job in jobs %}{% include 'dashboard/_job_row.html' %}{% empty %}<p class="dc-empty-state">No work yet.</p>{% endfor %}</section>
-  <section class="dc-panel" id="team"><header class="dc-panel-head"><h2>Team{% why 'team' %}</h2>{% if accounts %}<a href="{% url 'runners:agent-new' %}?project={{ project.pk }}">Create agent →</a>{% endif %}</header>
-    {% if week.requests %}<p class="dc-panel-inner rn-help">Last 7 days here: {% if week.tokens %}{{ week.tokens|short }} tokens in {% endif %}{{ week.requests }} request{{ week.requests|pluralize }}{% if week.silent %} ({{ week.silent }} did not report tokens){% endif %}.{% why 'tokens' %}</p>{% endif %}
-    {% for agent in team %}{% ifchanged agent.project_id %}{% if not agent.project_id %}<p class="rn-group">They help on every project</p>{% endif %}{% endifchanged %}{% include 'runners/_agent.html' %}{% endfor %}
-    {% if accounts and templates %}<details class="rn-more" {% if starting %}open{% endif %}><summary>Add from a template</summary>
-      <form class="dc-panel-inner rn-form" method="post" action="{% url 'runners:team' project.pk %}">{% csrf_token %}
-        <div class="rn-full rn-choices">{% for key, role in templates %}<label class="rn-check"><input type="checkbox" name="role" value="{{ key }}" {% if starting and role.suggested %}checked{% endif %}><span><strong>{{ role.title }}</strong><small>{{ role.purpose }}</small></span></label>{% endfor %}</div>
-        <div class="rn-grow"><label for="team-account">Account</label><select id="team-account" name="account">{% for account in accounts %}<option value="{{ account.pk }}">{{ account.name }} · {{ account.get_provider_display }}{% if not account.ready %} (not connected){% endif %}</option>{% endfor %}</select></div>
-        <button class="dc-button dc-button-primary">Add to the team</button>
-        <p class="rn-help rn-full">You can change the model, the effort and the instructions of each one afterwards.</p></form></details>{% endif %}
-    {% if not team and not accounts %}<p class="dc-empty-state">Connect an account first.</p>{% endif %}</section>
+  {% if manager %}
+  <section class="dc-panel" id="departments"><header class="dc-panel-head"><h2>Departments{% why 'department' %}</h2><a href="{% url 'runners:agent-new' %}?project={{ project.pk }}&amp;post=head">Add a department →</a></header>
+    {% if week.requests %}<p class="dc-panel-inner rn-help">Last 7 days here: {% if week.tokens %}{{ week.tokens|short }} tokens in {% endif %}{{ week.requests }} step{{ week.requests|pluralize }}{% if week.silent %} ({{ week.silent }} did not report tokens){% endif %}.{% why 'tokens' %}</p>{% endif %}
+    {% for agent in departments %}{% include 'runners/_agent.html' %}{% endfor %}
+    <form class="dc-panel-inner rn-form" method="post" action="{% url 'runners:limits' project.pk %}">{% csrf_token %}
+      <div class="rn-grow"><label for="budget">Most tokens per request</label><select id="budget" name="budget">{% for amount in budgets %}<option value="{{ amount }}" {% if amount == project.budget %}selected{% endif %}>{{ amount|short }}</option>{% endfor %}</select></div>
+      <label class="rn-check rn-full"><input type="checkbox" name="ask_first" {% if project.ask_first %}checked{% endif %}><span>Ask me before hiring{% why 'hire' %}</span></label>
+      <button class="dc-button">Save</button></form></section>
+  {% endif %}
+  {% if manager %}<section class="dc-panel" id="notebook"><header class="dc-panel-head"><h2>Notebook{% why 'notebook' %}</h2><span class="dc-tag">{{ files_known }} file{{ files_known|pluralize }} known</span></header>
+    {% for entry in decisions %}<div class="rn-row"><span class="rn-copy"><strong>{{ entry.text|truncatechars:200 }}</strong><small>{% if entry.answer %}You: {{ entry.answer|truncatechars:200 }} · {% else %}{{ entry.author }} · {% endif %}{{ entry.created|ago }}</small></span>
+      <form method="post" action="{% url 'runners:forget' entry.pk %}">{% csrf_token %}<button class="dc-button" data-title="Remove it from the notebook?" data-confirm="Agents will stop taking it into account and may ask you again.">Remove</button></form></div>
+    {% empty %}<p class="dc-empty-state">Your answers and the decisions taken will stay here, so nobody asks twice.</p>{% endfor %}</section>{% endif %}
   <section class="dc-panel"><header class="dc-panel-head"><h2>Project summary{% why 'summary' %}</h2>
     {% if project.card %}<span class="dc-tag">{% if project.card_commit == project.commit %}Up to date{% else %}From an earlier commit{% endif %} · {{ project.card_at|date:"j M Y" }}</span>{% endif %}</header>
-    {% if project.card %}{% include 'runners/_card.html' with card=project.card %}{% else %}<p class="dc-empty-state">An agent can read the project, without changing it, and propose a summary.</p>{% endif %}</section>
+    {% if project.card %}{% include 'runners/_card.html' with card=project.card %}{% else %}<p class="dc-empty-state">An agent can read the project, without changing it, and propose a summary.</p>{% endif %}
+    {% if manager.account.ready and project.usable and not open_job %}<form class="dc-panel-inner" method="post" action="{% url 'runners:request' project.pk %}">{% csrf_token %}<button class="dc-button" name="kind" value="card">{% if project.card %}Update summary{% else %}Get summary{% endif %}</button></form>{% endif %}</section>
+
+  {% if manager %}<details class="rn-direct" id="direct" {% if direct %}open{% endif %}><summary>Agents you call yourself ({{ team|length }})</summary><div class="dc-stack">
+  {% include 'runners/_request.html' %}
+  {% include 'runners/_team.html' %}
+  </div></details>{% else %}
+  {% include 'runners/_team.html' %}
+  {% endif %}
 </div>
 {% endblock %}

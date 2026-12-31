@@ -49,6 +49,10 @@ Task text, Issues, PR comments, repository source and model responses are untrus
 
 A note from one agent to the next is a model response too. Office accepts only short text in three fields, and the next agent receives it marked as data. A misleading note can spoil an answer, but it cannot add agents, raise the token maximum, reach another project or leave the sandbox: those come from what the owner approved.
 
+The project manager and the heads of departments choose what happens next, but only among the actions Office offers in that step. Office rejects an unknown department or specialist, cuts a plan to the hires that are left and keeps the owner's permission and the token maximum outside the models. The manager gets no tools and an empty folder.
+
+The notebook repeats what agents wrote about files, so a misleading file can leave a misleading line. It is sent as data, cut to 240 characters, dropped when the file changes and never used for the project summary. The owner sees and can remove the answers and decisions, but not yet the lines about files.
+
 Treat output artifacts as potentially sensitive. Do not paste full transcripts into public Issues. Redact credentials, private paths, account names and identifying data before publication. Review third-party dependencies and repository scripts before running them.
 
 ## Audit, recovery and incidents

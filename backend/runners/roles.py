@@ -34,6 +34,15 @@ ROLES = {
         'Writer', 'Finds what the documentation is missing. Light.', 'low', {'claude': 'haiku'},
         'You review the documentation. Say what is missing or no longer true, and give the exact text to add.', False),
 }
+# The project manager and the first department. The owner talks to the manager, and a department hires the rest by itself.
+MANAGER = Role(
+    'Project manager', 'Takes your requests, answers what is already known and passes the rest to a department.', 'low',
+    {'claude': 'haiku'}, '')
+DEPARTMENTS = {
+    'development': Role(
+        'Development', 'Everything about the code: how it works, what to build next, bugs and security.', 'medium', {'claude': 'sonnet'},
+        'You are responsible for the code. Prefer the simplest thing that solves the request. Say what you checked and what you did not.'),
+}
 # Usual orders of work. Offered when the team has those roles.
 RECIPES = (
     ('Understand and plan', ('explorer', 'planner')),

@@ -1,5 +1,6 @@
 """Ask Office for work, one job at a time, and report how it went."""
 import fcntl
+import re
 import shutil
 import signal
 import threading
@@ -12,6 +13,26 @@ from .office import Office, OfficeError
 
 INVENTORY_SECONDS = 60
 REVIEW_SECONDS = 600
+LINE = re.compile(r':\d[\d,:-]*$')  # Agents often name a file with its line.
+
+
+def learned(rows, current):
+    """Join what the agent says about each file with the version it read. Unknown files are left out."""
+    found = {}
+    for row in rows if isinstance(rows, list) else ():
+        if isinstance(row, dict) and isinstance(row.get('path'), str) and isinstance(row.get('about'), str):
+            path = LINE.sub('', row['path'].strip().removeprefix(jail.WORK + '/').removeprefix('./'))
+            if path in current and row['about'].strip():
+                found[path] = {'path': path, 'blob': current[path], 'about': agent.plain(row['about'], 240)}
+    return list(found.values())[:60]
+
+
+def still_true(rows, current):
+    """Split what Office remembers: files that have not changed, and paths it has to forget."""
+    if not current:
+        return [], []  # Git gave no list. That does not mean the files changed.
+    return ([(path, about) for path, blob, about in rows if current.get(path) == blob],
+            [path for path, blob, _ in rows if current.get(path) != blob])
 
 
 def say(text):
@@ -157,17 +178,22 @@ class Worker:
         try:
             work = folder / 'work'
             try:
-                projects.snapshot(project, work)
+                # The project manager works from what is already known, so it gets an empty folder.
+                work.mkdir(parents=True, mode=0o700) if job.kind == 'manage' else projects.snapshot(project, work)
             except (projects.ProjectError, OSError) as error:
                 raise AgentError('snapshot', str(error)) from None
             files, partial = projects.tree(work)
-            if beat([f'Copy ready of commit {project.commit[:8]}: {len(files)} files.']):
+            current = projects.blobs(project)
+            known, stale = still_true(job.known, current)
+            ready = 'Reads your request.' if job.kind == 'manage' else f'Copy ready of commit {project.commit[:8]}: {len(files)} files.'
+            if beat([ready, *([f'{len(known)} files are already known and have not changed.'] if known else [])]):
                 raise Cancelled
             with open(folder / 'agent.log', 'w+', encoding='utf-8', errors='replace') as log:
                 try:
                     result = agent.run(providers.of(account), self.config, account, job, work, files,
-                                       partial, log, beat, count)
-                    return result, project.commit
+                                       partial, log, beat, count, known)
+                    result['learned'] = learned(result.get('learned'), current)
+                    return result, project.commit, stale
                 finally:
                     log.seek(0)
                     if detail := log.read(4000).strip():
@@ -177,7 +203,7 @@ class Worker:
 
     def work(self, job):
         say(f'Job {job["id"]}: {job["project"]} with {job["account"]}')
-        report = {'state': 'done', 'error': '', 'detail': '', 'commit': '', 'result': None, 'tokens': None}
+        report = {'state': 'done', 'error': '', 'detail': '', 'commit': '', 'result': None, 'tokens': None, 'stale': []}
         try:
             checked = agent.read_job(self.config, job)
             if not self.within_limits(checked):
@@ -185,7 +211,7 @@ class Worker:
                 self.next_inventory = 0  # The next round tells Office how much is used.
                 self.office.post(f'jobs/{job["id"]}/hold/', {})
                 return
-            report['result'], report['commit'] = self.execute(checked, lambda tokens: report.update(tokens=tokens))
+            report['result'], report['commit'], report['stale'] = self.execute(checked, lambda tokens: report.update(tokens=tokens))
         except Cancelled:
             report['state'] = 'cancelled'
         except AgentError as error:

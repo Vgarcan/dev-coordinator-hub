@@ -1,0 +1,31 @@
+{% load office %}  <section class="dc-panel" id="request" {% if open_job %}data-live{% endif %}><header class="dc-panel-head"><h2>{% if manager %}Ask one agent yourself{% else %}New request{% endif %}{% why 'request' %}</h2><span class="dc-tag">Read only</span></header>
+    <div class="dc-panel-inner">
+    {% if open_job %}<div class="dc-filter-actions"><span>{{ open_job.agent }} {% if open_job.state == 'running' %}is working on it.{% elif open_job.waiting %}has it in the queue. {{ open_job.waiting }}{% else %}has it in the queue.{% endif %}</span><a class="dc-button dc-button-primary" href="{{ open_job.url }}">See current work</a></div>
+    {% elif project.runner.outdated %}<p>The program on {{ project.runner.name }} is out of date. Update it in its terminal with <code>runner/install.sh</code>.</p>
+    {% elif not project.available %}<p>The server no longer offers this project.</p>
+    {% elif not project.enabled %}<p>This project is disabled. <a href="{% url 'runners:settings' %}#projects">Enable it in Settings</a>.</p>
+    {% elif not project.commit %}<p>The repository has no commits yet. Agents read the last one.</p>
+    {% elif agents %}
+      {% if not manager %}{% for relay in waiting %}<p class="dc-notice">Agents left a note and are waiting for you. <a href="{% url 'runners:relay' relay.pk %}">Read and decide</a>.</p>{% endfor %}{% endif %}
+      <form class="rn-form" method="post" action="{% url 'runners:request' project.pk %}">{% csrf_token %}
+        <div class="rn-full"><label for="agent">Agent</label><select id="agent" name="agent">{% for agent in agents %}<option value="{{ agent.pk }}" data-role="{{ agent.role }}" {% if agent.name == chosen_agent %}selected{% endif %}>{{ agent.name }} · {{ agent.account.get_provider_display }}{% if agent.effective_model %} {{ agent.effective_model }}{% endif %}{% if agent.effort %}, {{ agent.get_effort_display|lower }} effort{% endif %}</option>{% endfor %}</select></div>
+        <div class="rn-full"><label for="prompt">Request</label>
+          <div class="dc-chips rn-ideas">{% for key, idea in ideas.items %}<button type="button" data-idea="{{ idea.2 }}" data-role="{{ idea.0 }}" hidden>{{ idea.1 }}</button>{% endfor %}</div>
+          <textarea id="prompt" name="prompt" rows="4" maxlength="8000" data-draft="{% if manager %}direct-{% endif %}{{ project.pk }}" placeholder="Example: explain how the total of an order is calculated">{{ direct_prompt }}</textarea></div>
+        <button class="dc-button dc-button-primary" name="kind" value="ask">Send request</button>
+        <button class="dc-button" name="kind" value="card">{% if project.card %}Update summary{% else %}Get summary{% endif %}</button>
+        <p class="rn-help rn-full">It reads the last {% why 'commit' 'commit' %} and answers here. It cannot change {% why 'read' 'anything.' %}{% if project.dirty %} You have uncommitted changes it will not see.{% endif %}</p>
+        {% if agents|length > 1 %}{% if project.runner.relays %}<details class="rn-full rn-relay" id="turns" {% if again %}open{% endif %}><summary>Use several agents in turns</summary>
+          <div class="rn-form"><p class="rn-help rn-full">Each agent leaves a short note for the next one. The last one writes your {% why 'relay' 'answer.' %}</p>
+            {% if recipes %}<div class="rn-full"><div class="dc-chips rn-ideas">{% for name, order in recipes %}<button type="button" data-recipe="{{ order|join:',' }}" hidden>{{ name }}</button>{% endfor %}</div></div>{% endif %}
+            {% for number, picked in steps %}<div class="rn-half"><label for="step{{ number }}">Agent {{ number }}{% if number > 2 %} (optional){% endif %}</label><select id="step{{ number }}" name="step{{ number }}"><option value="">Nobody</option>{% for agent in agents %}<option value="{{ agent.pk }}" data-role="{{ agent.role }}" {% if agent.pk == picked %}selected{% endif %}>{{ agent.name }}</option>{% endfor %}</select></div>{% endfor %}
+            <div class="rn-half"><label for="max_tokens">Most tokens in total</label><select id="max_tokens" name="max_tokens">{% for amount in budgets %}<option value="{{ amount }}" {% if amount == budget %}selected{% endif %}>{{ amount|short }}</option>{% endfor %}</select></div>
+            <label class="rn-check rn-full"><input type="checkbox" name="review" {% if again.review %}checked{% endif %}><span>Let me read each note before the next agent starts</span></label>
+            <button class="dc-button dc-button-primary" name="kind" value="relay">Send to these agents</button>
+            <p class="rn-help rn-full">{% if usual %}One agent uses about {{ usual|short }} tokens per request here. {% endif %}When the maximum is reached, the next agent waits for you.</p></div></details>
+        {% else %}<p class="rn-help rn-full">To use several agents in turns, update the program on {{ project.runner.name }} with <code>runner/install.sh</code>.</p>{% endif %}{% endif %}
+      </form>
+    {% elif team %}<p>The account of these agents is not connected. <a href="{% url 'runners:settings' %}#accounts">Connect it in Settings</a>.</p>
+    {% elif accounts %}<p>This project has no agents yet. <a href="#team">Start its team</a>.</p>
+    {% else %}<p>First <a href="{% url 'runners:settings' %}#accounts">connect an account</a>.</p>{% endif %}
+    </div></section>

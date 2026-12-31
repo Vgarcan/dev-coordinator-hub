@@ -63,6 +63,19 @@ NOTES = [
      'files': ['shop/orders.py:41', 'shop/stock.py:12', 'shop/tests/test_orders.py'], 'open': ['May a customer cancel after payment?']},
     {'summary': 'The script compresses every file again each night, even the ones that did not change.',
      'files': ['backup.sh:18', 'lib/pack.py:40'], 'open': []}]
+TABLE = '''The **home page** is the slowest one: it asks the database once for every recipe.
+
+| Page | Queries | Time | Reason |
+|---|--:|--:|---|
+| Home | 48 | 1.9 s | One query per recipe |
+| Search | 12 | 0.6 s | No index on `title` |
+| Recipe | 5 | 0.1 s | Fine as it is |
+
+The change is one line in `blog/views.py`:
+
+```python
+recipes = Recipe.objects.select_related("author").prefetch_related("photos")[:20]
+```'''
 PLAN = '''Three small steps, each one easy to check:
 
 1. Add a `cancelled` state to `Order.advance` in `shop/orders.py`.
@@ -80,9 +93,9 @@ def fill(empty):
     from django.contrib.auth.models import User
     from django.contrib.sessions.backends.db import SessionStore
     from django.utils import timezone
-    from runners.models import Account, Agent, Change, Job, JobEvent, Project, Relay, Runner
+    from runners.models import Account, Agent, Change, Entry, FileNote, Job, JobEvent, Project, Relay, Runner
     from runners.relays import snapshot
-    from runners.roles import ROLES, model_for
+    from runners.roles import DEPARTMENTS, MANAGER, ROLES, model_for
     now = timezone.now()
     owner = User.objects.create_superuser('sample')
     session = SessionStore()
@@ -91,7 +104,7 @@ def fill(empty):
     session.save()
     if not empty:
         home = Runner.objects.create(
-            name='home', token_sha256='0' * 64, version='0.4.0', last_seen=now + timedelta(days=1), max_minutes=30,
+            name='home', token_sha256='0' * 64, version='0.5.0', last_seen=now + timedelta(days=1), max_minutes=30,
             timeout_minutes=15, checks=[{'name': 'git', 'problem': ''}],
             providers=[{'name': 'claude', 'version': '2.1', 'models': ['opus', 'sonnet', 'haiku'], 'sign_in': False},
                        {'name': 'codex', 'version': '0.180', 'models': ['gpt-6.3-astra', 'gpt-6-luna'], 'sign_in': True}])
@@ -103,6 +116,9 @@ def fill(empty):
                                             {'kind': 'week', 'used': 61, 'resets': int((now + timedelta(days=3)).timestamp())}])
         chat = Account.objects.create(runner=home, name='chat', provider='codex', ready=True)
         second = Account.objects.create(runner=home, name='studio', provider='codex')
+        def position(project, role, post, account):
+            return Agent.objects.create(project=project, name=role.title, account=account, post=post, model=model_for(role, account),
+                                        effort=role.effort, instructions=role.instructions, purpose=role.purpose if post == 'head' else '')
         for name, account, text in (('Ana', claude, 'Explain things in simple words.'), ('Bruno', chat, 'Look for real bugs.'),
                                     ('Leo', second, '')):
             Agent.objects.create(name=name, account=account, instructions=text)
@@ -142,6 +158,41 @@ def fill(empty):
         review = turns(tools, ('Bruno', 'Ana'), 'Find what makes the backup script slow.', 50_000, review=True, hold='review')
         job(tools, 'Bruno', 'chat', 'done', timedelta(minutes=20), kind='note', relay=review, step=1, prompt=review.prompt,
             tokens_in=16_000, tokens_cached=9_000, tokens_out=700, used_model='gpt-6-luna', result=NOTES[1])
+
+        def answered(action, **values):
+            return {'action': action, 'answer': '', 'question': '', 'options': [], 'suggestion': '', 'department': '', 'hires': [], 'decisions': [], **values}
+        for project in (shop, blog):
+            manager, head = position(project, MANAGER, 'manager', claude), position(project, DEPARTMENTS['development'], 'head', claude)
+        first, lead = ({**snapshot(agent), 'part': part} for agent, part in ((manager, 'manager'), (head, 'lead')))
+        hired = [{'agent': name, 'account': 'personal', 'model': model, 'effort': ROLES[key].effort, 'instructions': '', 'part': 'worker', 'task': task}
+                 for name, model, key, task in (('Explorer', 'haiku', 'explorer', 'Find every place that sends or schedules an email'),
+                                                ('Reviewer', 'sonnet', 'reviewer', 'Check what happens when an address is wrong'))]
+
+        def request(prompt, steps, **values):
+            return Relay.objects.create(project=blog, prompt=prompt, requested_by='sample', managed=True, review=True, max_tokens=100_000,
+                                        steps=steps, **values)
+
+        def turn(relay, step, kind, result, age, tokens):
+            plan = relay.steps[step - 1]
+            return job(blog, plan['agent'], 'personal', 'done', age, kind=kind, relay=relay, step=step, prompt=relay.prompt, model=plan['model'], effort=plan['effort'],
+                       tokens_in=tokens, tokens_cached=tokens // 2, tokens_out=tokens // 20, used_model='claude-' + plan['model'] + '-5-6', result=result)
+        table = request('Which pages of the blog are the slowest, and why?', [first, lead, {**hired[0], 'task': 'Find the slow queries'}, lead])
+        turn(table, 1, 'manage', answered('assign', department='Development'), timedelta(minutes=44), 2_100)
+        turn(table, 2, 'lead', answered('hire', hires=[{'who': 'Explorer', 'task': 'Find the slow queries'}]), timedelta(minutes=42), 5_400)
+        turn(table, 3, 'note', {'summary': 'The home page asks the database once per recipe.', 'files': ['blog/views.py:31'], 'open': []}, timedelta(minutes=39), 8_300)
+        turn(table, 4, 'lead', answered('answer', answer=TABLE, decisions=['Images keep their original size on the server.']), timedelta(minutes=36), 6_200)
+        ask = request('Let readers save their favourite recipes.', [first, lead, lead], hold='question')
+        turn(ask, 1, 'manage', answered('assign', department='Development'), timedelta(minutes=16), 2_000)
+        turn(ask, 2, 'lead', answered('ask', question='Should readers need an account to save recipes?', options=['Yes, with an account', 'No, keep them on the device'],
+                                      suggestion='Keep them on the device. It is simpler and stores no personal data.'), timedelta(minutes=14), 6_800)
+        Entry.objects.create(project=blog, relay=ask, kind='question', author='Development', text='Should readers need an account to save recipes?',
+                             options=['Yes, with an account', 'No, keep them on the device'], suggestion='Keep them on the device. It is simpler and stores no personal data.')
+        plan = request('Send a weekly email with the new recipes.', [first, lead, *hired, lead], hold='plan')
+        turn(plan, 1, 'manage', answered('assign', department='Development'), timedelta(minutes=9), 1_900)
+        turn(plan, 2, 'lead', answered('hire', hires=[{'who': step['agent'], 'task': step['task']} for step in hired]), timedelta(minutes=7), 5_900)
+        Entry.objects.create(project=blog, relay=table, kind='decision', author='Development', text='Images keep their original size on the server.')
+        for path, about in (('blog/views.py', 'Lists recipes; the home page asks once per recipe.'), ('blog/models.py', 'Recipe, Photo and Tag.'), ('README.md', 'How to start and test the blog.')):
+            FileNote.objects.create(project=blog, path=path, blob='0' * 40, about=about)
         running = job(shop, 'Security', 'personal', 'running', timedelta(minutes=1), kind='ask', model='opus', effort='high',
                       prompt='Review the security: exposed keys, permissions and unvalidated input.')
         for number, text in enumerate(('Copy ready (a1b2c3d)', 'Reads README.md', 'Reads shop/permissions.py')):

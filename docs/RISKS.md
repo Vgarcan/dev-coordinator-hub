@@ -15,7 +15,7 @@
 | R-01 | Enterprise Claude licence/terms do not permit proposed use | High | Verify with organisation and provider; disable adapter if not allowed | Open |
 | R-02 | Leakage of secrets or private code into public GitHub/Pages | High | Public/private segregation, scoped credentials, secret-safe logging and review | Open |
 | R-03 | Prompt injection through repos, Issues or model output | High | Treat external text as data; validate identity/approved spec; sandbox | Open |
-| R-04 | Unbounded review loops or unexpected subscription exhaustion | Medium–high | Hard local time/attempt/concurrency limits; escalate; no invented 80% meter. Claude accounts can have a maximum per counter (D-025). Agents in turns have at most four steps and a token maximum (D-026) | Open |
+| R-04 | Unbounded review loops or unexpected subscription exhaustion | Medium–high | Hard local time/attempt/concurrency limits; escalate; no invented 80% meter. Claude accounts can have a maximum per counter (D-025). Agents in turns have at most four steps and a token maximum (D-026). A request to a project manager has at most three hires and three questions, and the same maximum (D-027) | Open |
 | R-05 | GitHub outage, API rate limits or duplicate delivery | Medium | Conditional requests/backoff, durable state, idempotence and recovery tests | Open |
 | R-06 | Destructive Git actions or simultaneous edits | High | Worktree-per-job, dirty-check, limited permissions, PR approvals | Open |
 | R-07 | Overbuilding dashboard/forum before proving workflow | Medium | Phase gates, one-task PoC and measured value | Open |

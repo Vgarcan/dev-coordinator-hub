@@ -1,5 +1,5 @@
-<div class="rn-answer dc-stack">
-  <div>{{ note.summary|linebreaks }}</div>
+{% load office %}<div class="rn-answer dc-stack">
+  {{ note.summary|rich }}
   {% if note.files %}<div><h3>Files that matter</h3><ul>{% for item in note.files %}<li><code>{{ item }}</code></li>{% endfor %}</ul></div>{% endif %}
   {% if note.open %}<div><h3>Missing or doubtful</h3><ul>{% for item in note.open %}<li>{{ item }}</li>{% endfor %}</ul></div>{% endif %}
 </div>

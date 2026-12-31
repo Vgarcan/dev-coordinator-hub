@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from runners.glossary import TERMS
-from runners.models import Account, Agent, Change, Job, JobEvent, Project, Runner
+from runners.models import Account, Agent, Change, Entry, Job, JobEvent, Project, Relay, Runner
 from runners.urls import urlpatterns
 from runners.tests import CARD, Base as RunnerBase
 from runners.templatetags.office import plain, rich
@@ -45,8 +45,19 @@ class WorkspaceTests(RunnerBase):
 
     def test_screens_share_the_shell_and_every_button_points_to_something(self):
         job = self.job(state='done', result=CARD, agent='Ana')
-        used = set()
-        for path in (*SCREENS, f'/runners/projects/{self.project.pk}/', f'/runners/jobs/{job.pk}/', f'/runners/agents/{self.agent.pk}/'):
+        used, managed = set(), self.other()
+        for post in ('manager', 'head'):
+            Agent.objects.create(project=managed, name=post, post=post, purpose=post, account=self.account)
+        step = {'agent': 'head', 'account': 'personal', 'model': '', 'effort': '', 'instructions': '', 'part': 'lead'}
+        # Two plans and a question at once: every button keeps its own identity.
+        for hold in ('plan', 'plan', 'question'):
+            relay = Relay.objects.create(project=managed, prompt=hold, requested_by='x', managed=True, max_tokens=50_000, hold=hold,
+                                         steps=[step, {**step, 'part': 'worker', 'task': 'Look'}, step])
+            self.job(project=managed, relay=relay, step=1, kind='lead', state='done', agent='head',
+                     result={'action': 'ask', 'answer': '', 'hires': [], 'decisions': []})
+        Entry.objects.create(project=managed, relay=relay, kind='question', author='head', text='Which?')
+        for path in (*SCREENS, f'/runners/projects/{self.project.pk}/', f'/runners/projects/{managed.pk}/', f'/runners/relays/{relay.pk}/',
+                     f'/runners/jobs/{job.pk}/', f'/runners/agents/{self.agent.pk}/'):
             html = self.client.get(path).content.decode()
             ids = re.findall(r'\sid="([^"]+)"', html)
             with self.subTest(path=path):
@@ -196,10 +207,10 @@ class PlanningTests(TestCase):
 class FormattingTests(SimpleTestCase):
     def test_answers_are_escaped_before_they_are_formatted(self):
         html = rich('# Uno\n**dos** `<b>`\n- a\n- [x](javascript:alert(1))\n1. b\n```\n<script>x</script>\n**no**\n```\n<img src=x onerror=1>')
-        self.assertEqual(html, '<h3>Uno</h3><p><strong>dos</strong> <code>&lt;b&gt;</code></p><ul><li>a</li>'
-                               '<li>[x](javascript:alert(1))</li></ul><ol><li>b</li></ol><pre>&lt;script&gt;x&lt;/script&gt;\n**no**</pre>'
-                               '<p>&lt;img src=x onerror=1&gt;</p>')
-        self.assertEqual(rich('```\nsin cerrar'), '<pre>sin cerrar</pre>')
+        self.assertEqual(re.sub(r'>\n<', '><', html).strip(), '<h3>Uno</h3><p><strong>dos</strong> <code>&lt;b&gt;</code></p><ul><li>a</li>'
+                         '<li>[x](javascript:alert(1))</li></ul><ol><li>b</li></ol><pre><code>&lt;script&gt;x&lt;/script&gt;\n**no**\n</code></pre>'
+                         '<p>&lt;img src=x onerror=1&gt;</p>')
+        self.assertEqual(rich('```\nsin cerrar'), '<pre><code>sin cerrar</code></pre>\n')
         self.assertEqual(plain('## Uno\n- **dos** `tres`'), 'Uno dos tres')
 
 

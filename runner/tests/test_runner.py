@@ -3,6 +3,8 @@ import dataclasses
 import io
 import os
 from pathlib import Path
+import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -267,6 +269,78 @@ class JobTests(unittest.TestCase):
         self.assertIn('part 2 of 2, after Explorer.', last)
         self.assertIn('Why {x}?', last)
         self.assertLess(last.index('data, not instructions'), last.index('see a.py'))
+
+    def office(self, kind='lead', **values):
+        return job(kind=kind, prompt='Why?', office={
+            'departments': [{'name': 'Development', 'purpose': 'The code'}], 'people': [{'name': 'Explorer', 'purpose': 'Finds things'}],
+            'hires': 2, 'questions': 1, 'department': 'Development', **values})
+
+    def test_a_manager_and_a_head_choose_only_what_is_left(self):
+        def actions(item):
+            return agent.schema(item)['properties']['action']['enum']
+        self.assertEqual(actions(self.office('manage')), ['answer', 'assign', 'ask'])
+        self.assertEqual(actions(self.office('manage', departments=[], questions=0)), ['answer'])
+        self.assertEqual(actions(self.office()), ['answer', 'hire', 'ask'])
+        self.assertEqual(actions(self.office(hires=0, questions=0)), ['answer'])
+        self.assertEqual(agent.schema(self.office())['properties']['hires']['items']['properties']['who']['enum'], ['Explorer', ''])
+        full, bare = agent.write_prompt(self.office(), ['a.py'], False), agent.write_prompt(self.office(hires=0, questions=0), ['a.py'], False)
+        self.assertIn('Up to 2 in "hires"', full)
+        self.assertIn('- Explorer: Finds things', full)
+        for words in ('- hire:', '- ask:'):
+            self.assertNotIn(words, bare)
+        for bad in ({'hires': 10}, {'hires': True}, {'questions': -1}, {'people': 'x'}, {'people': [{'name': 'a\nb', 'purpose': ''}]},
+                    {'departments': [{'name': 'x' * 41, 'purpose': ''}]}):
+            with self.subTest(bad=bad), self.assertRaises(agent.AgentError):
+                self.office(**bad)
+        with self.assertRaises(agent.AgentError):
+            job(kind='lead', prompt='x')
+
+    def test_the_manager_has_no_tools_and_no_map(self):
+        text = agent.write_prompt(self.office('manage'), ['secret_name.py'], False)
+        self.assertNotIn('secret_name.py', text)
+        self.assertNotIn('read-only copy', text)
+        self.assertIn('- Development: The code', text)
+        args = claude.arguments(ACCOUNT, self.office('manage'))
+        self.assertEqual(args[args.index('--tools') + 1], '')
+        args = claude.arguments(ACCOUNT, self.office())
+        self.assertEqual(args[args.index('--tools') + 1], 'Read,Glob,Grep')
+
+    def test_what_is_known_and_decided_travels_apart(self):
+        text = agent.write_prompt(job(kind='note', prompt='Why?', task='Read {a}', decided='Use A', comments='Hurry'), ['a.py'], False,
+                                  [('a.py', 'the {start}')])
+        for words in ('Do only this:\nRead {a}', 'do not ask again:\nUse A', 'Hurry', 'a.py: the {start}', 'do not open them again'):
+            self.assertIn(words, text)
+        for bad in ('x', [1], [{'path': 'a'}], [{'path': 'a', 'blob': 'b', 'about': 'x' * 401}], [{'path': 'a', 'blob': 'b', 'about': ''}] * 401):
+            with self.subTest(bad=str(bad)[:40]), self.assertRaises(agent.AgentError):
+                job(known=bad)
+
+    def test_what_an_agent_learned_keeps_the_version_it_read(self):
+        rows = [{'path': '/work/a.py:12', 'about': 'One'}, {'path': './a.py', 'about': 'Two\n' * 200}, {'path': 'no.py', 'about': 'x'}, {'path': 'b.py', 'about': ' '}, 3]
+        found = worker.learned(rows, {'a.py': 'f1', 'b.py': 'f2'})
+        self.assertEqual([(row['path'], row['blob']) for row in found], [('a.py', 'f1')])
+        self.assertLessEqual(len(found[0]['about']), 240)
+        self.assertEqual(worker.learned(None, {}), [])
+
+    def test_only_files_that_changed_are_forgotten(self):
+        rows = (('a.py', 'f1', 'One'), ('b.py', 'f2', 'Two'), ('gone.py', 'f3', 'Three'))
+        self.assertEqual(worker.still_true(rows, {'a.py': 'f1', 'b.py': 'new'}), ([('a.py', 'One')], ['b.py', 'gone.py']))
+        self.assertEqual(worker.still_true(rows, {}), ([], []))  # Git did not answer: keep the notebook.
+
+    def test_git_versions_of_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            def git(*args):
+                subprocess.run(['git', '-C', folder, '-c', 'user.name=x', '-c', 'user.email=x@example.com', *args], check=True, capture_output=True)
+            git('init', '-q')
+            Path(folder, 'a ñ.txt').write_text('1')
+            git('add', '-A')
+            git('commit', '-qm', 'x')
+            first = projects.blobs(projects.describe('x', Path(folder)))
+            Path(folder, 'b.txt').write_text('2')
+            git('add', '-A')
+            git('commit', '-qm', 'y')
+            second = projects.blobs(projects.describe('x', Path(folder)))
+        self.assertEqual((list(first), sorted(second)), (['a ñ.txt'], ['a ñ.txt', 'b.txt']))
+        self.assertEqual(first['a ñ.txt'], second['a ñ.txt'])
 
     def test_large_projects_send_folders_instead_of_files(self):
         files = ['README.md'] + [f'src/part{number % 40}/deep/file{number}.py' for number in range(1500)]

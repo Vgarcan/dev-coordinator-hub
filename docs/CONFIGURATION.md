@@ -180,6 +180,40 @@ was stopped halfway may have no figures.
 Questions carry the summary you accepted for the project, up to 4,000 characters, so the agent does
 not start from nothing. Projects with more than 300 files send a list of folders instead of files.
 
+### Project manager and departments
+
+**Set it up**, on a project page, adds two people to that project: a project manager on a light model
+and Development on a medium one. After that you write to the manager, under "What do you need?".
+
+- The manager does not read the code. It answers what the project already knows, asks you, or passes
+  the request to a department.
+- The head of the department answers, asks you, or hires specialists: an Explorer, a Planner, a
+  Reviewer and so on. Each one does a single task and leaves a note. Nothing has to be created.
+- Hiring waits for your permission. You can approve it, ask for something different or end it there.
+  "Ask me before hiring" turns this off for the project.
+- One request can hire three specialists and ask you three questions at most.
+- **Most tokens per request** works as in [agents in turns](#agents-in-turns): it is checked between
+  one step and the next, so the one at work can go over it.
+- You can add a comment while they work. They read it between steps.
+- If the project is busy when you answer, the request continues by itself when the other work ends.
+
+To add a department, create an agent with the position "Department" and say what it takes
+care of. The manager chooses by that sentence. The first ones are in `backend/runners/roles.py`.
+
+It needs runner 0.5.0 or later. Agents you call yourself, and turns, work as before.
+
+### Notebook
+
+Each project remembers three things, so that nobody pays to find them out again:
+
+- your answers and the decisions a department took, which you can remove one by one;
+- a line about each file an agent read, up to 300 files;
+- the latest requests and how they ended, which only the manager receives.
+
+The runner compares the version Git keeps of each file with the one that was read. If it changed, the
+line is dropped and the file is read again. This uses no model. A project summary does not use the
+notebook: it is always written from the code. Agents can still open any file they need.
+
 ### Agents in turns
 
 "Use several agents in turns", in the request form, sends one request to two, three or four agents.

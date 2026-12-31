@@ -11,6 +11,9 @@ from .models import Account, Job, Relay
 MAX_STEPS = 4
 BUDGETS = (50_000, 100_000, 200_000, 400_000)
 NOTE = 3800  # Characters of each note that the next agents receive.
+NOTES = 11_500  # And of all of them together.
+SNAPSHOT = ('agent', 'account', 'model', 'effort', 'instructions')
+PARTS = {'manager': Job.Kind.MANAGE, 'lead': Job.Kind.LEAD, 'worker': Job.Kind.NOTE}
 
 
 def snapshot(agent):
@@ -37,9 +40,10 @@ def start(relay, step):
     """Queue one agent. Only the last one writes an answer; the others leave a note."""
     Relay.objects.filter(pk=relay.pk).update(hold='')
     plan = relay.steps[step - 1]
+    kind = PARTS[plan['part']] if relay.managed else Job.Kind.ASK if step == len(relay.steps) else Job.Kind.NOTE
     return Job.objects.create(
         project_id=relay.project_id, relay=relay, step=step, prompt=relay.prompt, requested_by=relay.requested_by,
-        kind=Job.Kind.ASK if step == len(relay.steps) else Job.Kind.NOTE, **plan)
+        kind=kind, **{name: plan[name] for name in SNAPSHOT})
 
 
 def advance(job):
@@ -47,13 +51,18 @@ def advance(job):
     relay = Relay.objects.select_for_update().get(pk=job.relay_id)
     if job.state != Job.State.DONE or job.cancel_requested or job.step >= len(relay.steps) or relay.ended:
         return
-    used, silent = relay.used
-    hold = (Relay.Hold.BUDGET if used >= relay.max_tokens else Relay.Hold.UNKNOWN if silent
-            else Relay.Hold.REVIEW if relay.review else '')
+    proceed(relay, job.step + 1, Relay.Hold.REVIEW if relay.review else '')
+
+
+def proceed(relay, step, hold=''):
+    """Start a step unless the owner has to decide first. What an agent needs to ask comes before the maximum."""
+    if hold not in (Relay.Hold.QUESTION, Relay.Hold.PLAN):
+        used, silent = relay.used
+        hold = Relay.Hold.BUDGET if used >= relay.max_tokens else Relay.Hold.UNKNOWN if silent else hold
     if hold:
         Relay.objects.filter(pk=relay.pk).update(hold=hold)
     else:
-        start(relay, job.step + 1)
+        start(relay, step)
 
 
 def resume(key):
@@ -62,11 +71,16 @@ def resume(key):
         relay = Relay.objects.select_for_update(of=('self',)).select_related('project__runner').get(pk=key)
         if relay.state not in ('waiting', 'stopped') or relay.ended:
             return 'There is nothing to continue.'
+        if relay.hold == Relay.Hold.QUESTION:
+            return 'Answer the question first.'
         plan = relay.steps[relay.next_step - 1]
         if not relay.project.usable or not Account.objects.filter(
                 runner=relay.project.runner_id, name=plan['account'], ready=True).exists():
             return f'The project or the {plan["account"]} account is not available right now.'
         if relay.project.jobs.filter(state__in=Job.OPEN).exists():
+            if relay.managed:
+                Relay.objects.filter(pk=key).update(hold=Relay.Hold.QUEUE)
+                return ''
             return 'This project already has work in progress. Continue when it ends.'
         start(relay, relay.next_step)
     return ''
@@ -80,15 +94,25 @@ def notes_for(job):
     parts = []
     for step, item in sorted(done.items()):
         note = item.result
+        if item.kind in (Job.Kind.MANAGE, Job.Kind.LEAD):
+            if item.kind == Job.Kind.LEAD and note['answer']:
+                parts.append(f'{step}. {item.agent}, before this\n{note["answer"]}'[:NOTE])
+            continue
         text = [f'{step}. {item.agent}', note['summary']]
         text += ['Files: ' + ', '.join(note['files'])] if note['files'] else []
         text += ['Missing or doubtful: ' + '; '.join(note['open'])] if note['open'] else []
         parts.append('\n'.join(text)[:NOTE])
-    return '\n\n'.join(parts)
+    kept, size = [], 0
+    for part in reversed(parts):  # The newest matter most.
+        size += len(part) + 2
+        if size > NOTES:
+            break
+        kept.insert(0, part)
+    return '\n\n'.join(kept)
 
 
 def turn(job):
-    if not job.relay_id:
+    if not job.relay_id or job.relay.managed:
         return {}
     names = [''] + [plan['agent'] for plan in job.relay.steps] + ['']
     return {'step': job.step, 'steps': len(job.relay.steps), 'before': names[job.step - 1], 'after': names[job.step + 1]}

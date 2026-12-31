@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import agent_views, settings_views, views
+from . import agent_views, desk_views, settings_views, views
 
 app_name = 'runners'
 
@@ -9,7 +9,13 @@ urlpatterns = [
     path('projects/<int:pk>/', views.project, name='project'),
     path('projects/<int:pk>/team/', agent_views.add_team, name='team'),
     path('projects/<int:pk>/request/', views.request_job, name='request'),
+    path('projects/<int:pk>/office/', desk_views.set_up, name='set-up'),
+    path('projects/<int:pk>/talk/', desk_views.talk, name='talk'),
+    path('projects/<int:pk>/limits/', desk_views.limits, name='limits'),
+    path('questions/<int:pk>/', desk_views.answer, name='answer'),
+    path('notebook/<int:pk>/forget/', desk_views.forget, name='forget'),
     path('relays/<uuid:key>/', views.relay, name='relay'),
+    path('relays/<uuid:key>/comment/', desk_views.comment, name='comment'),
     path('relays/<uuid:key>/continue/', views.continue_relay, name='relay-continue'),
     path('relays/<uuid:key>/end/', views.end_relay, name='relay-end'),
     path('jobs/<uuid:key>/', views.job, name='job'),

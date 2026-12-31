@@ -2,5 +2,5 @@
     <span class="dc-record-icon" aria-hidden="true">{{ agent.name|first|upper }}</span>
     <span class="dc-record-copy"><strong>{{ agent.name }}</strong>
       <small>{{ agent.effective_model|default:"provider's model" }}{% if agent.effort %} · {{ agent.get_effort_display|lower }} effort{% endif %} · {{ agent.account.name }} account{% if agent.week.requests %} · {% if agent.week.tokens %}{{ agent.week.tokens|short }} tokens in {% endif %}{{ agent.week.requests }} request{{ agent.week.requests|pluralize }}{% endif %}</small>
-      {% if agent.instructions %}<small>{{ agent.instructions|truncatechars:80 }}</small>{% endif %}</span>
+      {% if agent.purpose %}<small>{{ agent.purpose|truncatechars:120 }}</small>{% elif agent.post == 'manager' %}<small>Talks with you and passes the work to the departments.</small>{% elif agent.instructions %}<small>{{ agent.instructions|truncatechars:80 }}</small>{% endif %}</span>
     <span class="dc-tag dc-state-{% if agent.week.running %}review{% elif agent.account.ready %}ready{% else %}blocked{% endif %}">{% if agent.week.running %}Working{% elif agent.account.ready %}Ready{% else %}Account not connected{% endif %}</span></a>

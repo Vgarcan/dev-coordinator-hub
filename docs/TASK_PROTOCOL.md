@@ -87,7 +87,7 @@ Do not store CLI-managed sessions in `.env`: the development `.env` can hold app
 
 ## Agent-to-agent hand-off
 
-Agents exchange compact evidence, not multi-thousand-token transcripts. Office already does this for read-only work: see [agents in turns](CONFIGURATION.md#agents-in-turns). The steps below also cover agents that change code, which is not built:
+Agents exchange compact evidence, not multi-thousand-token transcripts. Office already does this for read-only work: see [agents in turns](CONFIGURATION.md#agents-in-turns) and [project manager and departments](CONFIGURATION.md#project-manager-and-departments). The steps below also cover agents that change code, which is not built:
 
 1. ChatGPT's proposed assignment is recorded with selected provider/model (if verified), desired effort, budget and whether independent review is warranted; owner approves permitted limits. See [collaboration policy](CHATGPT_AGENT_COLLABORATION.md) and [model selection](MODEL_SELECTION_POLICY.md).
 2. Implementation agent returns summary, changed files, SHA/PR, tested outcomes and usage data only when actually available.

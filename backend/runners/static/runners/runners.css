@@ -116,3 +116,22 @@
 .rn-turn strong,.rn-turn small { display:block; }
 .rn-turn .dc-tag { flex-shrink:0; white-space:nowrap; }
 .rn-note > summary { padding:6px 0; }
+/* The project manager: what it asks, what it wants to hire and the agents you call yourself. */
+.rn-ask { display:grid; gap:12px; padding:14px; border:1px solid var(--dc-line); border-left:3px solid var(--dc-warn); border-radius:10px; }
+.rn-ask p { margin:0; }
+.rn-options { display:flex!important; flex-wrap:wrap; gap:8px!important; }
+.rn-plan { list-style:none; margin:0; padding:0; display:grid; gap:10px; }
+.dc-post-ask { flex:1 1 100%; }
+.rn-direct > summary { padding:12px 4px; min-height:44px; cursor:pointer; font-weight:600; }
+/* Answers written in Markdown */
+.rn-answer > :first-child { margin-top:0; }
+.rn-answer p,.rn-answer h4,.rn-answer blockquote { margin:0; }
+.rn-answer li p { display:inline; }
+.rn-answer table { display:block; max-width:100%; overflow-x:auto; border-collapse:collapse; font-size:14px; }
+.rn-answer th,.rn-answer td { padding:8px 12px; overflow-wrap:break-word; border:1px solid var(--dc-line); text-align:left; vertical-align:top; }
+.rn-answer [align=right] { text-align:right; }
+.rn-answer [align=center] { text-align:center; }
+.rn-answer th { background:var(--dc-raised); font-weight:600; white-space:nowrap; }
+.rn-answer blockquote { padding-left:12px; border-left:3px solid var(--dc-line); color:var(--dc-muted); }
+.rn-answer pre code { color:inherit; font-size:inherit; overflow-wrap:normal; }
+.rn-answer hr { width:100%; margin:4px 0; border:0; border-top:1px solid var(--dc-line); }

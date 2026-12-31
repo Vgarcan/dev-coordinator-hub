@@ -1,0 +1,19 @@
+{% load office %}<section class="dc-panel" id="talk" {% if open_job %}data-live data-open{% endif %}><header class="dc-panel-head"><h2>{{ manager.name }}{% why 'manager' %}</h2><span class="dc-tag">Read only</span></header>
+  <div class="dc-panel-inner dc-stack">
+  {% for relay in waiting %}{% with question=relay.question %}{% if question %}<p class="rn-help"><a href="{% url 'runners:relay' relay.pk %}">{{ relay.last.title|truncatechars:90 }}</a></p>{% include 'runners/_question.html' %}
+    {% elif relay.plan %}<p class="rn-help"><a href="{% url 'runners:relay' relay.pk %}">{{ relay.last.title|truncatechars:90 }}</a></p>{% include 'runners/_plan.html' %}
+    {% else %}<p class="dc-notice">{{ relay.get_hold_display }} <a href="{% url 'runners:relay' relay.pk %}">Read and decide</a>.</p>{% endif %}{% endwith %}{% endfor %}
+  {% if open_job %}<div class="dc-filter-actions"><span><strong>{{ open_job.agent }}</strong> {% if open_job.state == 'running' %}is working on “{{ open_job.title|truncatechars:80 }}”.{% elif open_job.waiting %}has it in the queue. {{ open_job.waiting }}{% else %}has it in the queue.{% endif %}</span><a class="dc-button dc-button-primary" href="{{ open_job.url }}">See current work</a></div>
+  {% elif project.runner.outdated or not project.runner.manages %}<p>The program on {{ project.runner.name }} is out of date. Update it in its terminal with <code>runner/install.sh</code>.</p>
+  {% elif not project.available %}<p>The server no longer offers this project.</p>
+  {% elif not project.enabled %}<p>This project is disabled. <a href="{% url 'runners:settings' %}#projects">Enable it in Settings</a>.</p>
+  {% elif not project.commit %}<p>The repository has no commits yet. Agents read the last one.</p>
+  {% elif not manager.account.ready %}<p>The {{ manager.account.name }} account is not connected. <a href="{% url 'runners:settings' %}#accounts">Connect it in Settings</a>.</p>
+  {% else %}<form class="rn-form" method="post" action="{% url 'runners:talk' project.pk %}">{% csrf_token %}
+      <div class="rn-full"><label for="talk-prompt">What do you need?</label>
+        <div class="dc-chips rn-ideas">{% for key, idea in ideas.items %}<button type="button" data-idea="{{ idea.2 }}" hidden>{{ idea.1 }}</button>{% endfor %}</div>
+        <textarea id="talk-prompt" name="prompt" rows="4" maxlength="8000" data-draft="{{ project.pk }}" placeholder="Example: customers cannot cancel an order. What would it take?">{{ prompt }}</textarea></div>
+      <button class="dc-button dc-button-primary">Send</button>
+      <p class="rn-help rn-full">It answers what is already known and passes the rest to a department. They read the last {% why 'commit' 'commit' %} and cannot change {% why 'read' 'anything.' %}{% if project.dirty %} You have uncommitted changes they will not see.{% endif %}</p>
+    </form>{% endif %}
+  </div></section>

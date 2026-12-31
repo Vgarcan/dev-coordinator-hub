@@ -16,9 +16,10 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
+from . import desk, notebook, relays
 from .cards import brief, clean_answer, clean_card, clean_note
 from .models import CODE_LIFETIME, WINDOWS, Account, Job, JobEvent, Project, Provider, Runner
-from .relays import advance, notes_for, turn
+from .relays import notes_for, turn
 
 MAX_BODY = 512 * 1024
 MAX_PROJECTS = 500
@@ -265,6 +266,7 @@ def claim(runner, body):
     """Hand over the oldest queued job. A runner works on one job at a time."""
     reply = {'job': None, 'sync': runner.sync_wanted, 'sign_in': wanted_sign_in(runner)}
     mine = Job.objects.filter(project__runner=runner)
+    desk.wake(runner)
     if not mine.filter(state__in=Job.OPEN).exists():
         return JsonResponse(reply)
     now = timezone.now()
@@ -286,7 +288,7 @@ def claim(runner, body):
         'language': runner.language, 'timeout_minutes': runner.timeout_minutes,
         # A new summary is written from the code, not from the previous one.
         'brief': '' if job.kind == Job.Kind.CARD else brief(job.project.card),
-        'notes': notes_for(job), 'turn': turn(job),
+        'notes': notes_for(job), 'turn': turn(job), **desk.offer(job),
         'max_used': accounts[job.account].max_used if job.account in accounts else {},
     }})
 
@@ -335,15 +337,17 @@ def finish(runner, body, key):
     error = text(body, 'error', 12, required=False)
     if error not in ('', *Job.Error.values) or (state == Job.State.FAILED) != bool(error):
         raise BadRequest('Invalid error')
-    clean = {Job.Kind.ASK: clean_answer, Job.Kind.NOTE: clean_note, Job.Kind.CARD: clean_card}[job.kind]
+    clean = {Job.Kind.ASK: clean_answer, Job.Kind.NOTE: clean_note, Job.Kind.CARD: clean_card}.get(job.kind, lambda data: desk.clean(job, data))
     result = clean(body.get('result')) if state == Job.State.DONE else None
     values = {'state': state, 'error': error, 'detail': text(body, 'detail', 300, required=False), 'result': result,
               'finished': timezone.now(), 'commit': text(body, 'commit', 64, required=False), **read_tokens(body)}
     with transaction.atomic():
         changed = Job.objects.filter(pk=job.pk, state=Job.State.RUNNING).update(**values)
+        if changed:
+            notebook.learn(job.project, body.get('result'), body.get('stale'))
         if changed and job.relay_id:
             job.refresh_from_db()
-            advance(job)
+            (desk if job.relay.managed else relays).advance(job)
     if not changed and job.state != state:
         return JsonResponse({'error': 'Job already closed'}, status=409)
     return JsonResponse({'ok': True})

@@ -18,6 +18,8 @@ ONLINE = timedelta(seconds=90)
 CODE_LIFETIME = timedelta(minutes=15)  # A provider's device code stops working after this.
 OLDEST_RUNNER = (0, 2)
 RELAYS_SINCE = (0, 4)
+MANAGER_SINCE = (0, 5)
+HIRES = QUESTIONS = 3  # The most of each in one request.
 FRESH = timedelta(minutes=5)  # How long to trust a reading of the plan that says no, or says nothing.
 PERCENT = [MinValueValidator(1), MaxValueValidator(100)]
 WINDOWS = {'session': '5 hours', 'week': 'Week'}
@@ -75,6 +77,11 @@ class Runner(models.Model):
     def relays(self):
         """Whether its program knows how to share a request between agents."""
         return self.at_least(RELAYS_SINCE)
+
+    @property
+    def manages(self):
+        """Whether its program knows the project manager and the departments."""
+        return self.at_least(MANAGER_SINCE)
 
     @property
     def minutes(self):
@@ -185,7 +192,14 @@ class Agent(models.Model):
     It belongs to one project, or helps on all of them when it has none.
     """
 
+    class Post(models.TextChoices):
+        MANAGER = 'manager', 'Project manager'
+        HEAD = 'head', 'Department'
+
     project = models.ForeignKey('Project', null=True, blank=True, related_name='agents', on_delete=models.CASCADE)
+    # Only for the people the owner deals with. A department's purpose tells the manager when to call it.
+    post = models.CharField(max_length=10, choices=Post.choices, blank=True)
+    purpose = models.CharField(max_length=200, blank=True)
     role = models.CharField(max_length=10, choices=ROLES, blank=True)
     name = models.CharField(max_length=40)
     account = models.ForeignKey(Account, related_name='agents', on_delete=models.CASCADE)
@@ -198,7 +212,9 @@ class Agent(models.Model):
         ordering = ['name']
         constraints = [
             models.UniqueConstraint(fields=['project', 'name'], name='unique_project_agent'),
-            models.UniqueConstraint(fields=['name'], condition=Q(project=None), name='unique_shared_agent')]
+            models.UniqueConstraint(fields=['name'], condition=Q(project=None), name='unique_shared_agent'),
+            models.UniqueConstraint(fields=['project'], condition=Q(post='manager'), name='one_manager_per_project'),
+            models.CheckConstraint(condition=Q(post='') | Q(project__isnull=False), name='posts_belong_to_a_project')]
 
     def __str__(self):
         return self.name
@@ -232,6 +248,9 @@ class Project(models.Model):
     card = models.JSONField(null=True, blank=True)
     card_commit = models.CharField(max_length=64, blank=True)
     card_at = models.DateTimeField(null=True, blank=True)
+    # What its departments may do without asking.
+    budget = models.PositiveIntegerField(default=100_000)
+    ask_first = models.BooleanField(default=True)
 
     class Meta:
         ordering = ['key']
@@ -259,12 +278,18 @@ class Project(models.Model):
 
 
 class Relay(models.Model):
-    """One request that several agents work on in turns. ``steps`` keeps what the owner approved."""
+    """One request that several agents work on in turns. ``steps`` keeps what the owner approved.
+
+    A managed one starts with the project manager, and grows as a department hires (see desk.py).
+    """
 
     class Hold(models.TextChoices):
         REVIEW = 'review', 'You asked to read each note first.'
         BUDGET = 'budget', 'It reached the most tokens you allowed.'
         UNKNOWN = 'unknown', 'An agent did not say how many tokens it used, so the maximum cannot be checked.'
+        PLAN = 'plan', 'It wants to hire help and needs your permission.'
+        QUESTION = 'question', 'It needs your answer to go on.'
+        QUEUE = 'queue', 'It continues when the current work ends.'
 
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
     project = models.ForeignKey(Project, related_name='relays', on_delete=models.CASCADE)
@@ -272,6 +297,7 @@ class Relay(models.Model):
     steps = models.JSONField()
     max_tokens = models.PositiveIntegerField()
     review = models.BooleanField(default=False)
+    managed = models.BooleanField(default=False)
     hold = models.CharField(max_length=10, choices=Hold.choices, blank=True)
     ended = models.BooleanField(default=False)  # The owner decided not to go on.
     requested_by = models.CharField(max_length=150)
@@ -290,6 +316,8 @@ class Relay(models.Model):
             return 'running'
         if self.last.state == Job.State.DONE and self.last.step == len(self.steps):
             return 'done'
+        if self.hold == self.Hold.QUEUE and not self.ended:
+            return 'queued'
         return 'waiting' if self.hold and not self.ended else 'stopped'
 
     @property
@@ -309,6 +337,15 @@ class Relay(models.Model):
         return self.steps[self.next_step - 1]['agent']
 
     @property
+    def question(self):
+        return self.entries.filter(kind=Entry.Kind.QUESTION, answer='').first()
+
+    @property
+    def plan(self):
+        """Who a department wants to hire, while it waits for permission."""
+        return [step for step in self.steps[self.last.step:] if step.get('part') == 'worker'] if self.hold == self.Hold.PLAN else []
+
+    @property
     def names(self):
         return ' → '.join(plan['agent'] for plan in self.steps)
 
@@ -318,6 +355,8 @@ class Job(models.Model):
         CARD = 'card', 'Summary'
         ASK = 'ask', 'Request'
         NOTE = 'note', 'Note'
+        MANAGE = 'manage', 'Project manager'
+        LEAD = 'lead', 'Department'
 
     class State(models.TextChoices):
         QUEUED = 'queued', 'Queued'
@@ -414,8 +453,22 @@ class Job(models.Model):
     @property
     def pause(self):
         """Why its relay waits for the owner after this note."""
-        held = self.kind == self.Kind.NOTE and self.state == self.State.DONE and self.relay.hold
+        held = self.relay_id and self.state == self.State.DONE and self.relay.hold not in ('', Relay.Hold.QUEUE)
         return self.relay.get_hold_display() if held and self.relay.last.pk == self.pk else ''
+
+    @property
+    def said(self):
+        """What came out of this step, in a few words, for the feed."""
+        if self.state != self.State.DONE:
+            return self.status.lower()
+        if self.kind not in (self.Kind.MANAGE, self.Kind.LEAD):
+            return 'note ready' if self.kind == self.Kind.NOTE else self.status.lower()
+        result = self.result
+        if result['action'] == 'assign':
+            return f'passed it to {result["department"]}'
+        if result['action'] == 'hire':
+            return 'chose who to hire: ' + ' and '.join(row['who'] for row in result['hires'])
+        return 'asked you something' if result['action'] == 'ask' else 'answered'
 
     @property
     def status(self):
@@ -441,6 +494,44 @@ class Job(models.Model):
             return ''
         minutes, seconds = divmod(max(0, round((self.finished - self.started).total_seconds())), 60)
         return f'{minutes} min {seconds} s' if minutes else f'{seconds} s'
+
+
+class Entry(models.Model):
+    """What the owner and a department tell each other. Answers and decisions stay in the project's notebook."""
+
+    class Kind(models.TextChoices):
+        QUESTION = 'question', 'Question'
+        DECISION = 'decision', 'Decision'
+        COMMENT = 'comment', 'Comment'
+
+    project = models.ForeignKey(Project, related_name='entries', on_delete=models.CASCADE)
+    relay = models.ForeignKey(Relay, null=True, blank=True, related_name='entries', on_delete=models.CASCADE)
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    author = models.CharField(max_length=150)
+    text = models.TextField()
+    options = models.JSONField(default=list, blank=True)
+    suggestion = models.TextField(blank=True)
+    answer = models.TextField(blank=True)
+    created = models.DateTimeField(auto_now_add=True)
+    answered = models.DateTimeField(null=True, blank=True)
+    read = models.DateTimeField(null=True, blank=True)  # When an agent received the comment.
+
+    class Meta:
+        ordering = ['-created', '-pk']
+
+
+class FileNote(models.Model):
+    """What someone learned about a file, and the version it had. It serves until the file changes."""
+
+    project = models.ForeignKey(Project, related_name='file_notes', on_delete=models.CASCADE)
+    path = models.CharField(max_length=400)
+    blob = models.CharField(max_length=64)
+    about = models.CharField(max_length=240)
+    updated = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated', 'path']
+        constraints = [models.UniqueConstraint(fields=['project', 'path'], name='one_note_per_file')]
 
 
 class JobEvent(models.Model):

@@ -12,7 +12,7 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from . import relays
+from . import desk, notebook, relays
 from .glossary import IDEAS
 from .models import Account, Agent, Job, Project, Relay, Runner
 from .office import active_projects, requests, waiting_relays, week_total, with_usage
@@ -20,8 +20,8 @@ from .roles import RECIPES, ROLES
 
 
 def team_of(project):
-    """The project's own agents first, then the ones that help on every project of its server."""
-    return Agent.objects.filter(Q(project=project) | Q(project=None), account__runner=project.runner_id).select_related(
+    """The project's own agents first, then the ones that help on every project of its server. Nobody with a post."""
+    return Agent.objects.filter(Q(project=project) | Q(project=None), account__runner=project.runner_id, post='').select_related(
         'account').order_by(F('project').asc(nulls_last=True), 'name')
 
 
@@ -60,9 +60,12 @@ def project(request, pk):
     team = with_usage(team_of(item), item.jobs)
     taken = {agent.role for agent in team if agent.project_id}
     agents = [agent for agent in team if agent.account.ready]
+    manager, open_job = desk.manager_of(item), next((job for job in jobs if job.is_open), None)
     recipes = [(name, order) for name, order in RECIPES if {agent.role for agent in agents}.issuperset(order)]
     again = previous.relay if previous else None
     # The order to start from: the one being repeated, or the first usual one this team can do.
+    managed = bool(again and again.managed)
+    again = None if managed else again
     order = ([next((agent.pk for agent in agents if agent.name == plan['agent']), None) for plan in again.steps] if again else
              [next(agent.pk for agent in agents if agent.role == role) for role in recipes[0][1]] if recipes else [])
     return render(request, 'runners/project.html', {
@@ -70,11 +73,14 @@ def project(request, pk):
         'agents': agents, 'recipes': recipes, 'again': again, 'usual': relays.usual(item), 'budgets': relays.BUDGETS,
         'budget': again.max_tokens if again else relays.BUDGETS[1],
         'steps': list(zip_longest(range(1, relays.MAX_STEPS + 1), order)),
-        'waiting_relay': waiting_relays(item).first(),
-        'templates': [(key, role) for key, role in ROLES.items() if key not in taken], 'starting': not taken,
+        'manager': manager, 'departments': with_usage([manager, *desk.heads(item)], item.jobs) if manager else [],
+        'waiting': [relay for relay in waiting_relays(item)[:5] if not open_job or relay.pk != open_job.relay_id],
+        'decisions': notebook.decisions(item)[:30], 'files_known': item.file_notes.count(),
+        'templates': [(key, role) for key, role in ROLES.items() if key not in taken], 'starting': not taken and not item.runner.manages,
         'accounts': Account.objects.filter(runner=item.runner_id).order_by('-ready', 'name'),
-        'open_job': next((job for job in jobs if job.is_open), None),
-        'prompt': previous.prompt if previous else '',
+        'open_job': open_job,
+        'prompt': previous.prompt if previous and managed else '', 'direct_prompt': previous.prompt if previous and not managed else '',
+        'direct': bool(previous and not managed),
         'chosen_agent': previous.agent if previous else jobs[0].agent if jobs else '',
     })
 
@@ -86,6 +92,8 @@ def request_job(request, pk):
     item = get_object_or_404(Project.objects.select_related('runner'), pk=pk)
     number = request.POST.get('agent', '')
     agent = ready_agents(item).filter(pk=number).first() if number.isascii() and number.isdigit() else None
+    if request.POST.get('kind') == Job.Kind.CARD and not number:
+        agent = item.agents.select_related('account').filter(post=Agent.Post.MANAGER, account__ready=True).first()
     prompt = request.POST.get('prompt', '').replace('\x00', '').strip()
     kind = request.POST.get('kind')
     if kind == 'relay':
@@ -145,6 +153,7 @@ def relay(request, key):
     used, silent = item.used
     return render(request, 'runners/relay.html', {
         'relay': item, 'project': item.project, 'steps': steps, 'job': item.last, 'used': used, 'silent': silent,
+        'comments': item.entries.exclude(kind='decision').exclude(kind='question', answer='').order_by('created'),
         'fix_url': fix_url(item.last), 'events': item.last.events.all() if item.last.is_open else [],
     })
 
@@ -197,6 +206,10 @@ def review(request, key):
     with transaction.atomic():
         item = get_object_or_404(Job.objects.select_related('project'), pk=key)
         accepted = request.POST.get('decision') == 'accept'
+        if accepted and item.project.jobs.filter(kind=Job.Kind.CARD, accepted=True, created__gt=item.created).exists():
+            Job.objects.filter(pk=key, accepted=None).update(accepted=False)
+            messages.error(request, 'You already saved a newer summary, so it was kept and this one was discarded.')
+            return back(request, 'runners:project', item.project_id)
         if Job.objects.filter(pk=key, kind=Job.Kind.CARD, state=Job.State.DONE, accepted=None).update(accepted=accepted):
             if accepted:
                 Project.objects.filter(pk=item.project_id).update(

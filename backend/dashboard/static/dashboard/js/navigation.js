@@ -92,6 +92,10 @@
       const url = new URL(result.response.url);
       const same = url.pathname + url.search === before;
       if (!same) history.pushState({}, '', url.href);
+      // Accepted: a comment or an answer is no longer a draft. A summary does not use what was typed.
+      if (button?.value !== 'card' && !result.incoming.querySelector('[role=alert]')) {
+        all('[data-draft]', form).forEach(field => store.set('draft:' + field.dataset.draft, ''));
+      }
       show(result);
       // An action on a list leaves you where you were, with its result in sight.
       window.scrollTo(0, same ? height : 0);
@@ -236,7 +240,6 @@
   /* After any change in the page: icons, drafts and the buttons that need this file. */
   function settle() {
     all('[data-copy][hidden], [data-idea][hidden], [data-recipe][hidden]', main).forEach(button => { button.hidden = false; });
-    all('[data-clear-draft]', main).forEach(mark => store.set('draft:' + mark.dataset.clearDraft, ''));
     all('[data-draft]', main).forEach(field => { if (!field.value) field.value = store.get('draft:' + field.dataset.draft); });
     document.dispatchEvent(new Event('dc:render'));
   }

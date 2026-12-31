@@ -1,7 +1,7 @@
 """Check the private site and the public demo in a real browser, on loopback.
 
 Requires the Django environment, Playwright for Python and Google Chrome.
-CHROME_PATH selects another Chromium. DCH_ONLY=pages, widths, office or plain runs one part, so they can run side by side.
+CHROME_PATH selects another Chromium. DCH_ONLY=pages, widths, office, team, desk or plain runs one part, so they can run side by side.
 """
 from contextlib import contextmanager
 from functools import partial
@@ -343,20 +343,20 @@ def check_office(browser, address, session):
     expect(page.locator('#project-scope option:checked')).to_have_text('shop')
     page.locator('#project-scope').select_option(index=0)
     expect(work).to_have_attribute('href', '/tasks/')
-    expect(main.locator('#totals')).to_contain_text('4 to look at')
+    expect(main.locator('#totals')).to_contain_text('6 to look at')
 
     # Filters, search and the answer in place.
     bottom.get_by_text('Work').click()
-    expect(posts).to_have_count(7)
+    expect(posts).to_have_count(10)
     main.locator('.dc-chips').get_by_text('To review').click()
-    expect(posts).to_have_count(2)
-    posts.locator('summary').first.click()
+    expect(posts).to_have_count(4)
+    posts.filter(has_text='Summary of cooking-blog').locator('summary').click()
     expect(posts.get_by_role('button', name='Save summary')).to_be_visible()
     # Saving happens in the list itself, says so, and leaves the list ready for the next one.
     posts.get_by_role('button', name='Save summary').click()
     expect(main.get_by_role('status')).to_contain_text('Summary saved.')
-    expect(posts).to_have_count(1)
-    expect(posts).to_contain_text('Waiting for you')
+    expect(posts).to_have_count(3)
+    expect(posts).to_contain_text(['Waiting for you'] * 3)
     assert page.url.endswith('status=review'), page.url
 
     # Stopping asks first, and Cancel leaves everything as it was.
@@ -445,6 +445,9 @@ def check_team(browser, address, session):
     page.evaluate('window.sameDocument = true')
     team, chosen = main.locator('#team'), main.locator('#agent option:checked')
     expect(chosen).to_contain_text('Bruno')
+    team.get_by_text('Add from a template').click()
+    for name in ('Explorer', 'Planner', 'Reviewer', 'Security'):
+        team.locator('.rn-choices label').filter(has=page.get_by_text(name, exact=True)).locator('input').check()
     team.get_by_label('Account').select_option(label='personal · Claude')
     team.get_by_role('button', name='Add to the team').click()
     expect(main.get_by_role('status')).to_contain_text('Explorer, Planner, Reviewer, Security')
@@ -533,17 +536,88 @@ def check_turns(page, main, address):
     assert page.evaluate('window.sameDocument'), 'The page was loaded again'
 
 
+def check_desk(browser, address, session):
+    """Talk to the project manager, answer a question, change a plan, approve it and set up another project."""
+    errors = []
+    page = visitor(browser, address, session, errors, viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
+    main, dialog = page.locator('#main-content'), page.locator('#dc-detail-dialog')
+    page.goto(address)
+    page.evaluate('window.sameDocument = true')
+
+    def photo(name):
+        for width in (320, 390, 1280):
+            page.set_viewport_size({'width': width, 'height': 844})
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (name, width)
+            page.screenshot(path=EVIDENCE / f'{name}-{width}.png', full_page=True)
+        page.set_viewport_size({'width': 390, 'height': 844})
+    # A question is answered with one tap, and its answer stays in the notebook.
+    main.locator('#attention').get_by_role('link', name='Development asks you').click()
+    expect(main.locator('#decide')).to_contain_text('What it would do: Keep them on the device')
+    photo('question')
+    main.get_by_role('button', name='No, keep them on the device').click()
+    expect(main.locator('#comments')).to_contain_text('You: No, keep them on the device')
+    expect(main.locator('.rn-turns [aria-current=step]')).to_contain_text('Development')
+    main.get_by_label('Add something').fill('Up to fifty recipes')
+    main.locator('#comments').get_by_role('button', name='Send').click()
+    expect(main.locator('#comments')).to_contain_text('Not read yet')
+    expect(main.get_by_label('Add something')).to_have_value('')
+    photo('comments')
+    project = main.get_by_role('navigation').get_by_role('link', name='cooking-blog').or_(page.get_by_role('link', name='cooking-blog')).first
+    project.click()
+    expect(main.locator('#notebook')).to_contain_text('No, keep them on the device')
+    expect(main.locator('#talk')).to_contain_text('See current work')
+    photo('manager')
+
+    # Another plan waits for its turn. One that is approved too.
+    main.get_by_text('Ask for something different').click()
+    main.get_by_label('What should change').fill('Without the reviewer')
+    main.locator('[id^=plan-]').get_by_role('button', name='Send').click()
+    expect(main.locator('#relay')).to_contain_text('It continues when the current work ends')
+    expect(main.locator('.rn-turns li')).to_have_count(3)
+    main.get_by_role('button', name='Send').wait_for()
+    page.go_back()
+    expect(main.locator('[id^=plan-]')).to_have_count(0)
+
+    # An answer with a table and code never widens the page, and its table scrolls inside.
+    main.locator('#work').get_by_text('Which pages of the blog').click()
+    expect(main.locator('#answer td').first).to_have_text('Home')
+    expect(main.locator('#answer pre code')).to_contain_text('select_related("author")')
+    photo('answer')
+
+    # One button gives a project its manager and its department.
+    page.goto(address + '/runners/projects/3/')
+    page.evaluate('window.sameDocument = true')
+    main.locator('#set-up').get_by_label('Account').select_option(label='personal · Claude')
+    main.get_by_role('button', name='Set it up').click()
+    expect(main.get_by_role('status')).to_contain_text('tools now has: Project manager, Development.')
+    expect(main.locator('#departments .dc-act')).to_have_count(2)
+    main.get_by_label('Most tokens per request').select_option(label='50k')
+    main.get_by_label('Ask me before hiring').uncheck()
+    main.locator('#departments').get_by_role('button', name='Save').click()
+    expect(main.get_by_role('status')).to_contain_text('up to 50,000 tokens per request, hires without asking')
+    main.get_by_label('What do you need?').fill('Why is the backup slow?')
+    main.locator('#talk').get_by_role('button', name='Send', exact=True).click()
+    expect(main.locator('#turns')).to_contain_text('0 of 50k tokens used')
+    expect(main.locator('.rn-turns [aria-current=step]')).to_contain_text('Project manager')
+    main.get_by_role('button', name='Stop').click()
+    dialog.get_by_role('button', name='Stop').click()
+    expect(main.locator('#stopped')).to_contain_text('You can start it again')
+    assert page.evaluate('window.sameDocument'), 'The page was loaded again'
+    assert not errors, errors
+    print('Project manager journey passed')
+
+
 def check_plain(browser, address, session):
     """The same buttons work with JavaScript turned off."""
     page = visitor(browser, address, session, [], java_script_enabled=False, viewport={'width': 320, 'height': 720})
     page.goto(address)
     page.locator('.dc-tile').filter(has_text='Projects').click()
     page.get_by_text('cooking-blog', exact=True).click()
-    page.get_by_role('textbox', name='Request').fill('Without JavaScript')
-    page.get_by_role('button', name='Send request').click()
+    page.get_by_label('What do you need?').fill('Without JavaScript')
+    page.get_by_role('button', name='Send', exact=True).click()
     expect(page.locator('h1')).to_have_text('Request on cooking-blog')
     page.get_by_role('button', name='Stop').click()
-    expect(page.get_by_text('You stopped it.')).to_be_visible()
+    expect(page.get_by_text('You can start it again.')).to_be_visible()
     print('Office works without JavaScript')
 
 
@@ -557,7 +631,7 @@ if __name__ == '__main__':
                 tab = browser.new_page(has_touch=True, is_mobile=True, device_scale_factor=2)
                 check(tab, url)
                 tab.close()
-        for name, journey in (('widths', check_widths), ('office', check_office), ('team', check_team), ('plain', check_plain)):
+        for name, journey in (('widths', check_widths), ('office', check_office), ('team', check_team), ('desk', check_desk), ('plain', check_plain)):
             if only in ('', name):
                 with office() as (address, session):
                     journey(browser, address, session)

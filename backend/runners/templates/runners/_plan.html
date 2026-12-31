@@ -1,0 +1,8 @@
+{% load office %}<div class="rn-ask" id="plan-{{ relay.pk }}">
+  <p><strong>{{ relay.last.agent }} wants to hire</strong>{% why 'hire' %}</p>
+  <ul class="rn-plan">{% for step in relay.plan %}<li><strong>{{ step.agent }}</strong>{% if step.model %} <span class="dc-tag">{{ step.model }}</span>{% endif %}<p>{{ step.task }}</p></li>{% endfor %}</ul>
+  <div class="dc-filter-actions"><form method="post" action="{% url 'runners:relay-continue' relay.pk %}">{% csrf_token %}<button class="dc-button dc-button-primary">Go ahead</button></form>
+    <form method="post" action="{% url 'runners:relay-end' relay.pk %}">{% csrf_token %}<button class="dc-button" data-title="End here?" data-confirm="Nobody else will work on this and there will be no answer. What was learned is kept.">End here</button></form></div>
+  <details class="rn-note" id="change-{{ relay.pk }}"><summary>Ask for something different</summary>
+    <form class="rn-form" method="post" action="{% url 'runners:comment' relay.pk %}">{% csrf_token %}<div class="rn-full"><label for="text-{{ relay.pk }}">What should change</label><textarea id="text-{{ relay.pk }}" name="text" rows="2" maxlength="4000" data-draft="plan-{{ relay.pk }}"></textarea></div><button class="dc-button">Send</button></form></details>
+</div>

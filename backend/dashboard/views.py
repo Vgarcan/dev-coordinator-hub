@@ -5,7 +5,7 @@ from django.db.models import Count, Q
 from django.shortcuts import render
 
 from runners.models import Account, Agent, Job
-from runners.office import REVIEW, activity as recent, attention, next_step, requests, scoped, selected, tiles
+from runners.office import REVIEW, activity as recent, attention, next_step, requests, selected, tiles
 
 from .catalogue import PROJECTS, planning_records, timeline_data
 
@@ -59,7 +59,7 @@ def task_list(request):
 @staff_member_required
 def conversations(request):
     """What was asked and what was answered, one conversation per job."""
-    jobs = scoped(selected(request)).filter(kind=Job.Kind.ASK, state=Job.State.DONE)
+    jobs = requests(selected(request)).filter(Q(kind=Job.Kind.ASK) | Q(result__action='answer'), state=Job.State.DONE)
     return render(request, 'dashboard/conversations.html', {'page': Paginator(jobs, 20).get_page(request.GET.get('page'))})
 
 

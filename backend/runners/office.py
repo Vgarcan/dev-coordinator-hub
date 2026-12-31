@@ -21,7 +21,7 @@ MODULES = (
 )
 SUMMARIES = Q(kind=Job.Kind.CARD, state=Job.State.DONE, accepted=None)
 # What waits for the owner's decision: a proposed summary, or agents that paused after a note.
-REVIEW = SUMMARIES | Q(kind=Job.Kind.NOTE, state=Job.State.DONE, relay__hold__gt='')
+REVIEW = SUMMARIES | Q(state=Job.State.DONE, relay__hold__in=[hold for hold in Relay.Hold.values if hold != Relay.Hold.QUEUE])
 
 
 def active_projects():
@@ -77,7 +77,7 @@ def with_usage(agents, jobs):
 
 
 def waiting_relays(project=None):
-    found = Relay.objects.exclude(hold='').filter(ended=False).select_related('project')
+    found = Relay.objects.exclude(hold__in=['', Relay.Hold.QUEUE]).filter(ended=False).select_related('project')
     return found.filter(project=project) if project else found
 
 
@@ -103,7 +103,12 @@ def attention(project=None):
     for job in scoped(project).filter(SUMMARIES)[:5]:
         add('review', f'Summary of {job.project.title} ready', 'Read it and decide whether to save it.', 'Review', reverse('runners:job', args=[job.pk]))
     for relay in waiting_relays(project)[:5]:
-        add('waiting_approval', f'Agents on {relay.project.title} are waiting for you', relay.get_hold_display(), 'Read and decide', reverse('runners:relay', args=[relay.pk]))
+        question = relay.question
+        title, text, action = (
+            (f'{question.author} asks you about {relay.project.title}', question.text, 'Answer') if question else
+            (f'{relay.last.agent} on {relay.project.title} wants to hire {" and ".join(step["agent"] for step in relay.plan)}', 'It needs your permission.', 'Decide')
+            if relay.plan else (f'Agents on {relay.project.title} are waiting for you', relay.get_hold_display(), 'Read and decide'))
+        add('waiting_approval', title, text, action, reverse('runners:relay', args=[relay.pk]) + '#decide')
     for account in Account.objects.filter(ready=False, runner__token_sha256__isnull=False).prefetch_related('agents'):
         names = [agent.name for agent in account.agents.all()]
         if names and not account.signing_in:
@@ -126,7 +131,7 @@ def activity(project=None, limit=60):
     """Jobs and settings in one list, newest first. Settings belong to no project."""
     found = []
     for job in scoped(project)[:limit]:
-        found.append({'time': job.finished or job.started or job.created, 'title': f'{job.agent or job.account}: {job.status.lower()}',
+        found.append({'time': job.finished or job.started or job.created, 'title': f'{job.agent or job.account}: {job.said}',
                       'detail': job.title, 'where': job.project.title, 'url': job.url})
     if not project:
         found += [{'time': change.created, 'title': 'Settings changed', 'detail': change.text, 'where': change.user, 'url': ''}
@@ -144,7 +149,7 @@ def tiles(project=None):
         'tasks': f'{opened} in progress' if opened else f'{jobs.count()} in total',
         'board': f'{review} to review' if review else 'Everything by status',
         'projects': f'{active} enabled',
-        'conversations': f'{jobs.filter(state=Job.State.DONE, kind=Job.Kind.ASK).count()} to read',
+        'conversations': f'{jobs.filter(Q(kind=Job.Kind.ASK) | Q(result__action='answer'), state=Job.State.DONE).count()} to read',
         'agents': f'{agents} in your team', 'api': 'For other programs',
         'stories': 'No stories yet', 'sprints': 'No sprints yet', 'timeline': 'No dates yet',
     }

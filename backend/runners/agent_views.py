@@ -22,8 +22,8 @@ def name_taken(name, project, but=None):
 class AgentForm(forms.ModelForm):
     class Meta:
         model = Agent
-        fields = ['name', 'project', 'role', 'account', 'model', 'effort', 'instructions']
-        labels = {'name': 'Name', 'project': 'Works on', 'role': 'Best at', 'account': 'Account', 'model': 'Model', 'effort': 'Effort',
+        fields = ['name', 'project', 'post', 'purpose', 'role', 'account', 'model', 'effort', 'instructions']
+        labels = {'name': 'Name', 'post': 'Position', 'purpose': 'Takes care of', 'project': 'Works on', 'role': 'Best at', 'account': 'Account', 'model': 'Model', 'effort': 'Effort',
                   'instructions': 'Instructions'}
         widgets = {'instructions': forms.Textarea(attrs={
             'rows': 6, 'placeholder': 'Example: you review security. Look for keys, permissions and unvalidated input.'}),
@@ -41,6 +41,7 @@ class AgentForm(forms.ModelForm):
         self.fields['project'].queryset = Project.objects.filter(
             Q(pk__in=active_projects()) | Q(pk=self.instance.project_id)).select_related('runner')
         self.fields['project'].empty_label = 'Every project'
+        self.fields['post'].choices = [('', 'Agent you call yourself'), *self.fields['post'].choices[1:]]
         self.fields['role'].choices = [('', 'Anything'), *self.fields['role'].choices[1:]]
 
     def clean_name(self):
@@ -58,6 +59,12 @@ class AgentForm(forms.ModelForm):
     def clean(self):
         data = super().clean()
         project, account, name = data.get('project'), data.get('account'), data.get('name')
+        if data.get('post') and not project:
+            self.add_error('project', 'A project manager or a department belongs to one project.')
+        if data.get('post') == Agent.Post.HEAD and not data.get('purpose'):
+            self.add_error('purpose', 'Say what it takes care of. The project manager uses it to choose.')
+        if data.get('post') == Agent.Post.MANAGER and project and project.agents.filter(post=Agent.Post.MANAGER).exclude(pk=self.instance.pk).exists():
+            self.add_error('post', f'{project.title} already has a project manager.')
         if project and account and account.runner_id != project.runner_id:
             self.add_error('account', f'That account is on another server. {project.title} is on {project.runner}.')
         if name and 'project' in data and name_taken(name, project, self.instance.pk):
@@ -103,7 +110,7 @@ def add_team(request, pk):
 def edit(request, pk=None):
     agent = get_object_or_404(Agent, pk=pk) if pk else None
     form = AgentForm(request.POST or None, instance=agent, label_suffix='',
-                     initial={} if agent else {'project': request.GET.get('project', '')[:10]})
+                     initial={} if agent else {'project': request.GET.get('project', '')[:10], 'post': request.GET.get('post', '')[:10]})
     if request.method == 'POST' and form.is_valid():
         saved = form.save()
         note(request, f'Agent {saved.name} {"updated" if pk else "created"}.')

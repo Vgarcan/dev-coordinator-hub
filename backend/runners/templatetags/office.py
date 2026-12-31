@@ -4,12 +4,19 @@ import re
 from django import template
 from django.utils import timezone
 from django.utils.formats import date_format
-from django.utils.html import escape, format_html
+from django.utils.html import format_html
 from django.utils.safestring import mark_safe
+from markdown_it import MarkdownIt
+import nh3
 
 from ..glossary import TERMS
 
 register = template.Library()
+# Pictures are off: loading one would tell its server that the owner is reading.
+MARKDOWN = MarkdownIt('commonmark', {'html': False, 'breaks': True}).enable(['table', 'strikethrough']).disable('image')
+TAGS = {'p', 'br', 'h3', 'h4', 'strong', 'em', 's', 'code', 'pre', 'ul', 'ol', 'li', 'blockquote', 'hr', 'a',
+        'table', 'thead', 'tbody', 'tr', 'th', 'td'}
+ATTRIBUTES = {'a': {'href'}, 'ol': {'start'}, 'th': {'align'}, 'td': {'align'}}
 
 
 @register.simple_tag
@@ -52,49 +59,23 @@ def short(number):
 @register.filter
 def plain(text):
     """The words of an answer without its Markdown signs, for a one-line preview."""
-    return ' '.join(re.sub(r'^\s*(#{1,6}|[-*•]|```\w*)\s*|[*`]{1,3}', '', line) for line in str(text)[:600].splitlines()).strip()
+    lines = [line for line in str(text)[:600].splitlines() if not re.fullmatch(r'[\s|:-]*', line)]
+    lines = [line for line in lines if not line.lstrip().startswith('|')] or lines  # A table says little in one line.
+    return ' '.join(' '.join(re.sub(r'^\s*(#{1,6}|[-*•]|```\w*)(?:\s|$)|[*`]{1,3}|\|', lambda sign: ' ' if '|' in sign[0] else '', line)
+                             for line in lines).split())
 
 
 @register.filter
 def rich(text):
-    """Format the little Markdown agents use. Everything is escaped before any tag is added."""
-    out, items, kind, code = [], [], '', None
-
-    def inline(line):
-        parts = re.split(r'(`[^`]+`)', line)
-        return ''.join(f'<code>{part[1:-1]}</code>' if len(part) > 2 and part[0] == part[-1] == '`' else
-                       re.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', part) for part in parts)
-
-    def close():
-        nonlocal items
-        if items:
-            out.append(f'<{kind}>' + ''.join(f'<li>{item}</li>' for item in items) + f'</{kind}>')
-            items = []
-
-    for raw in escape(str(text)).splitlines():
-        line = raw.strip()
-        if line.startswith('```'):
-            close()
-            if code is None:
-                code = []
-            else:
-                out.append('<pre>' + '\n'.join(code) + '</pre>')
-                code = None
-        elif code is not None:
-            code.append(raw)
-        elif match := re.match(r'([-*•]|\d{1,3}[.)])\s+(.+)', line):
-            found = 'ol' if match[1][0].isdigit() else 'ul'
-            if found != kind:
-                close()
-            kind = found
-            items.append(inline(match[2]))
-        else:
-            close()
-            if match := re.match(r'#{1,6}\s+(.+)', line):
-                out.append(f'<h3>{inline(match[1])}</h3>')
-            elif line:
-                out.append(f'<p>{inline(line)}</p>')
-    close()
-    if code:
-        out.append('<pre>' + '\n'.join(code) + '</pre>')
-    return mark_safe(''.join(out))
+    """Turn an agent's Markdown into HTML. The text is not trusted: its own HTML stays as text, and only these tags pass."""
+    tokens = MARKDOWN.parse(str(text))
+    for token in [item for row in tokens for item in (row, *(row.children or ()))]:
+        if token.type in ('heading_open', 'heading_close'):
+            token.tag = 'h3' if token.tag in ('h1', 'h2', 'h3') else 'h4'
+        elif token.type == 'link_open' and not str(token.attrGet('href')).startswith(('https://', 'http://')):
+            token.attrs = {}  # A path of the project leads nowhere from here.
+        elif token.type in ('th_open', 'td_open') and token.attrs:
+            token.attrs = {'align': str(token.attrGet('style')).rpartition(':')[2]}
+    return mark_safe(nh3.clean(MARKDOWN.renderer.render(tokens, MARKDOWN.options, {}), tags=TAGS, attributes=ATTRIBUTES,
+                               url_schemes={'https', 'http'}, link_rel='noopener noreferrer nofollow',
+                               set_tag_attribute_values={'a': {'target': '_blank'}}))
