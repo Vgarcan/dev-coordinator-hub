@@ -2297,7 +2297,7 @@ class SendTests(Base):
         return self.call('claim').json()['send']
 
     def seen(self, **values):
-        return {'mark': 'e' * 64, 'repo': 'me/app', 'private': True, 'branch': 'main', 'fresh': False, 'count': 2, 'runs': False, 'sure': False, 'hidden': 0, 'more': 0, 'found': [],
+        return {'mark': 'e' * 64, 'repo': 'me/app', 'private': True, 'branch': 'main', 'fresh': False, 'count': 2, 'runs': False, 'sure': False, 'hidden': 0, 'more': 0, 'found': [], 'passed': [], 'passed_more': 0,
                 'commits': [{'id': 'c' * 40, 'author': 'Ana', 'subject': 'Raise <b>it</b>'}, {'id': 'b' * 40, 'author': '', 'subject': ''}],
                 'files': [{'path': 'a.py', 'state': 'new', 'added': 1, 'removed': 0, 'binary': False, 'patch': '@@ -0,0 +1 @@\n+<script>1\n'}], **values}
 
@@ -2312,7 +2312,7 @@ class SendTests(Base):
         self.assertContains(self.history(), '2 changes of main are only on your server')
         self.assertContains(self.look(), 'Waiting for the server')
         item = Send.objects.get()
-        self.assertEqual(self.order(), {'id': item.pk, 'project': 'code/app', 'repo': '', 'do': False, 'mark': ''})
+        self.assertEqual(self.order(), {'id': item.pk, 'project': 'code/app', 'repo': '', 'checked': False, 'do': False, 'mark': ''})
         self.assertIsNone(self.order())
         self.call('sends', {'id': item.pk, 'do': False, 'seen': self.seen()})
         page = self.client.get(item.url)
@@ -2327,7 +2327,7 @@ class SendTests(Base):
         self.assertIsNone(self.order())
         self.unlock()
         self.client.post(confirm)
-        self.assertEqual(self.order(), {'id': item.pk, 'project': 'code/app', 'repo': 'me/app', 'do': True, 'mark': 'e' * 64})
+        self.assertEqual(self.order(), {'id': item.pk, 'project': 'code/app', 'repo': 'me/app', 'checked': False, 'do': True, 'mark': 'e' * 64})
         self.assertTrue(Change.objects.filter(text='code/app: send 2 changes to me/app on GitHub.').exists())
         self.assertContains(self.client.post(confirm, follow=True), 'decided already')
         self.assertContains(self.look(), 'being sent already')
@@ -2354,12 +2354,13 @@ class SendTests(Base):
         self.assertContains(self.client.post(confirm, follow=True), 'First say that you have looked')
         self.assertIsNone(self.order())
         self.client.post(confirm, {'checked': 'on'})
-        self.assertTrue(self.order()['do'])
+        order = self.order()
+        self.assertEqual((order['do'], order['checked']), (True, True))
         self.assertEqual(Send.objects.count(), 1)
 
     def test_what_the_owner_is_told_before(self):
-        _, link, _ = self.waiting(private=False, runs=True, fresh=True)
-        for words in ('That repository is public', 'GitHub Actions', 'It makes the branch'):
+        _, link, _ = self.waiting(private=False, runs=True, fresh=True, passed=[{'path': 'old/<b>.csv'}], passed_more=3)
+        for words in ('That repository is public', 'GitHub Actions', 'It makes the branch', 'Only in earlier changes', 'old/&lt;b&gt;.csv', 'And 3 more.'):
             self.assertContains(self.client.get(link), words)
 
     def test_a_project_without_a_repository_chooses_one(self):

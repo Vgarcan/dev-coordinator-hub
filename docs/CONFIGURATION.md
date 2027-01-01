@@ -225,6 +225,7 @@ ones it finds and their versions.
 | `[projects] folder` | none | Name of the allowed folder where Office may start projects |
 | `[projects] existing` | `[]` | Folders whose repositories Office may link. Two levels are searched |
 | `[github] key_file` | `"github-key"` | File with the limited key of [GitHub](#github), permissions 600 |
+| `[github] public` | `false` | Whether Office may [send](#github) to repositories that anybody can read |
 | `[github] url`, `[github] api` | those of github.com | For a GitHub of your company, such as `https://git.example.com` and `https://git.example.com/api/v3` |
 
 Paths accept `~`, environment variables and paths relative to the file. A misspelled name is an
@@ -261,7 +262,8 @@ GitHub. Settings, under Servers, has the link to that page with almost everythin
 1. Open the link. Under **Repository access** choose **Only select repositories** and mark the ones you want here. The only
    permission is **Contents**, with read and write.
 2. Press **Generate token** and copy the key.
-3. In the terminal of the server, run `dch-runner github` and paste it. It says which repositories it shows.
+3. In the terminal of the server, run `dch-runner github` and paste it. It says which repositories it shows. If some are
+   public, it asks whether Office may send to them.
 
 - **The key stays on the server**, in a file that only your user can read. It is never typed in Office, and agents cannot see it.
 - Only the limited kind is taken, the one that starts with `github_pat_`. GitHub itself keeps it to the repositories you marked.
@@ -279,8 +281,11 @@ GitHub. Settings, under Servers, has the link to that page with almost everythin
 
 - **It only adds.** It never forces, deletes or sends tags or other branches. If GitHub has changes that are not on the server,
   it stops and says so: bring them in the folder of the project, with Git.
-- **Passwords and keys** are looked for in every version of every file that would go out, because what was written and then
-  removed stays in the history. Something with the exact form of a real key stops it. Something that only looks like one is
+- **Only to private repositories**, until you run `dch-runner github --public yes`. What was public may have been read before you
+  take it back, so somebody who entered Office must not be able to open that door.
+- **Passwords and keys** are looked for in every version of every file that would go out, in the names of files and branches and
+  in the words of each change, because what was written and then removed stays in the history. Files that are only in that
+  history are named on the page. Packed files are pointed out and not opened. Something with the exact form of a real key stops it. Something that only looks like one is
   shown with its file and line, never with its value, and you say whether it is real. This finds the usual ones, not all of them.
 - **A project that is not on GitHub yet**: make an empty repository there, add it to the key and choose it the first time.
 - It warns you when the repository is public, and when GitHub may run automations (`.github/workflows/`) after it arrives. The

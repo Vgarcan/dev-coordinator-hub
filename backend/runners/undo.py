@@ -50,7 +50,7 @@ def wanted(runner, kind=Undo):
     if not move(item, item.state, Undo.State.DOING if doing else Undo.State.LOOKING):
         return None
     return {'id': item.pk, 'project': item.project.key, 'do': doing, 'mark': item.seen['mark'] if doing else '',
-            **({'repo': item.repo} if kind == Send else {'kind': item.kind, 'commit': item.commit})}
+            **({'repo': item.repo, 'checked': doing and item.seen.get('checked') is True} if kind == Send else {'kind': item.kind, 'commit': item.commit})}
 
 
 def walk(data, start):

@@ -41,6 +41,7 @@ class GitHub:
     key_file: Path
     url: str = 'https://github.com'
     api: str = 'https://api.github.com'
+    public: bool = False  # Whether Office may send to a repository that anybody can read. Only this host says so.
 
 
 @dataclass(frozen=True)
@@ -266,9 +267,10 @@ def load(path=None):
             raise ConfigError('[projects]: "existing" must be a list of paths.')
         places = Places(folder, tuple(_path(item, base) for item in roots))
 
-    table = _table(data.get('github', {}), '[github]', ('key_file', 'url', 'api'))
+    table = _table(data.get('github', {}), '[github]', ('key_file', 'url', 'api', 'public'))
     github = GitHub(_path(_get(table, '[github]', 'key_file', str, 'github-key'), base),
-                    *(check_url(_get(table, '[github]', name, str, getattr(GitHub, name)), f'[github]: "{name}"') for name in ('url', 'api')))
+                    *(check_url(_get(table, '[github]', name, str, getattr(GitHub, name)), f'[github]: "{name}"') for name in ('url', 'api')),
+                    public=_get(table, '[github]', 'public', bool, False))
 
     read_only = _get(sandbox, '[sandbox]', 'read_only', list, [])
     if not all(isinstance(item, str) for item in read_only):

@@ -453,7 +453,8 @@ def read_out(data):
                        **{name: row.get(name) is True for name in ('sure', 'now')}} for row in rows(data, 'found', 60)],
             'commits': [{'id': commit_of(row, 'id'), 'author': text(row, 'author', 80, required=False), 'subject': text(row, 'subject', 220, required=False)}
                         for row in rows(data, 'commits', 60)],
-            **{name: number(data, name, 10**7) for name in ('count', 'more', 'hidden')}}
+            'passed': [text(row, 'path', 400) for row in rows(data, 'passed', 60)],
+            **{name: number(data, name, 10**7) for name in ('count', 'more', 'hidden', 'passed_more')}}
 
 
 @runner_view

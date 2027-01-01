@@ -42,6 +42,9 @@ class Handler(BaseHTTPRequestHandler):
             page = int(query.rpartition('page=')[2] or 1)
             more = {'GitHub_Authentication_Token_Expiration': self.server.ends} if self.server.ends else {}
             return self.reply(200, json.dumps(rows[(page - 1) * 100:page * 100]).encode(), **more)
+        if path.startswith('/api/repos/'):
+            row = self.server.repos.get(path.removeprefix('/api/repos/')) if said == f'Bearer {self.server.key}' else None
+            return self.reply(200, json.dumps({'private': row['private']}).encode()) if row else self.reply(404, b'{}')
         name, _, rest = path.strip('/').partition('.git/')
         body = self.body()
         key = b64decode(said.removeprefix('Basic ')).decode().partition(':')[2] if said.startswith('Basic ') else ''

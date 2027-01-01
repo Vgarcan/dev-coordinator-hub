@@ -1027,7 +1027,7 @@ def check_send(browser, address, session):
     order = server('claim')['send']
     assert (order['project'], order['do'], order['repo']) == ('code/cooking-blog', False, ''), order
     found = {'path': 'blog/settings.py', 'line': 31, 'what': 'a password or a key in the text', 'sure': False, 'now': True}
-    seen = {'mark': 'e' * 64, 'repo': 'sample/cooking-blog', 'private': False, 'branch': 'weekly-email', 'fresh': True, 'count': 2, 'runs': True, 'sure': False, 'hidden': 0, 'more': 0,
+    seen = {'mark': 'e' * 64, 'repo': 'sample/cooking-blog', 'private': False, 'branch': 'weekly-email', 'fresh': True, 'count': 2, 'runs': True, 'sure': False, 'hidden': 0, 'more': 0, 'passed': [{'path': 'notes/readers.csv'}], 'passed_more': 0,
             'found': [found, {**found, 'path': 'deploy/old.env', 'line': 0, 'now': False}],
             'commits': [{'id': 'a9' * 20, 'author': 'Sam', 'subject': 'Send the email on Fridays'}, {'id': 'a8' * 20, 'author': 'Sam', 'subject': 'Write the email template'}],
             'files': [{'path': 'blog/emails/weekly.html', 'state': 'changed', 'added': 2, 'removed': 1, 'binary': False, 'patch': '@@ -1,2 +1,3 @@\n <h1>\n-Recipes\n+Recipes of the week\n+</h1>\n'},
@@ -1038,6 +1038,7 @@ def check_send(browser, address, session):
     send = main.get_by_role('button', name='Send 2 changes')
     expect(send).to_be_disabled()
     expect(main).to_contain_text('To send it, type the code')
+    expect(main.locator('#passed')).to_contain_text('notes/readers.csv')
     main.locator('#file-2 summary').click()
     expect(main.locator('#file-2 .rn-add')).to_contain_text('••••')
     shot('send')

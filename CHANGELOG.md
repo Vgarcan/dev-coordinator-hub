@@ -10,8 +10,10 @@ Each version has a Git tag, such as `v0.9.0`, so it can be looked at or put back
   its history, into the projects folder.
 - Send to GitHub what is only on your server. The History of a project says how many changes are missing there. Press **See what
   would go out** to read them, and confirm with the phone code. It only adds: it never forces, deletes or sends anything else.
-- Before you decide, the server looks for passwords and keys in everything that would go out, also in what was removed later. A
-  real key stops it. What only looks like one is shown with its file and line, never with its value.
+- Before you decide, the server looks for passwords and keys in everything that would go out, also in names and in what was
+  removed later. A real key stops it. What only looks like one is shown with its file and line, never with its value. Files that
+  were added and then removed are named too, because the history takes them along.
+- It sends only to private repositories, unless you allow public ones in the terminal of the server.
 - Office uses a key of its own, which you make on GitHub for the repositories you choose. It stays on the server. The session of
   your terminal is never used. Settings, under Servers, says how to make it, and tells you before it ends.
 

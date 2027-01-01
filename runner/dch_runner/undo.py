@@ -149,8 +149,8 @@ def in_the_way(path, rows, loose):
             raise UndoError(f'{plain(name, 120)} is now a file that Git does not keep, and this would write over it. Move it first.')
 
 
-def patches(path, head, tree, rows, each=PATCH, most=PATCHES):
-    """The lines of each file, and a mark in its row when some of them do not fit."""
+def patches(path, head, tree, rows, each=PATCH, most=PATCHES, clean=None):
+    """The lines of each file, and a mark in its row when some of them do not fit. ``clean`` takes out what must not be shown."""
     left, found = most, {}
     for name in list(rows)[:FILES]:
         if rows[name]['binary']:
@@ -159,8 +159,11 @@ def patches(path, head, tree, rows, each=PATCH, most=PATCHES):
             rows[name]['cut'] = bool(rows[name]['added'] or rows[name]['removed'])
             continue
         text = ''.join(char if char in '\n\t' or char.isprintable() else '·' for char in _lines(path, head, tree, name))
+        whole = len(text)
+        if clean:  # Before cutting, and only with whole lines: half a password would not be known as one.
+            text = clean(text if whole <= 4 * each else text[:text.rfind('\n', 0, 4 * each) + 1], name)
         found[name] = text[:min(each, left)]
-        rows[name]['cut'] = len(text) > len(found[name])
+        rows[name]['cut'] = whole > 4 * each or len(text) > len(found[name]) or bool(whole and not text)
         left -= len(found[name])
     return found
 

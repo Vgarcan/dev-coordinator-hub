@@ -24,7 +24,11 @@
     {% if seen.count > seen.commits|length %}<p class="dc-panel-inner rn-help">These are the latest {{ seen.commits|length }}.</p>{% endif %}</section>
   <section class="dc-panel" id="files"><header class="dc-panel-head"><h2>What they change</h2><span class="dc-tag">{{ files|length|add:seen.more }} file{{ files|length|add:seen.more|pluralize }}</span></header>
     {% include 'runners/_files.html' %}
-    {% if seen.more %}<p class="dc-panel-inner rn-problem">And {{ seen.more }} more that are not listed here.</p>{% endif %}</section></div>
+    {% if seen.more %}<p class="dc-panel-inner rn-problem">And {{ seen.more }} more that are not listed here.</p>{% endif %}</section>
+  {% if seen.passed %}<section class="dc-panel" id="passed"><header class="dc-panel-head"><h2>Only in earlier changes</h2><span class="dc-tag">{{ seen.passed|length|add:seen.passed_more }}</span></header>
+    <p class="dc-panel-inner">These files are not in the project now, or are again as they were. They go out too, because the history keeps them.</p>
+    {% for path in seen.passed %}<div class="rn-row"><span class="rn-copy"><strong>{{ path }}</strong></span></div>{% endfor %}
+    {% if seen.passed_more %}<p class="dc-panel-inner rn-problem">And {{ seen.passed_more }} more.</p>{% endif %}</section>{% endif %}</div>
   <aside class="dc-stack">
   <section class="dc-panel" id="decide"><header class="dc-panel-head"><h2>Before you decide{% why 'send' %}</h2></header><div class="dc-panel-inner dc-stack">
     <ul class="rn-points">

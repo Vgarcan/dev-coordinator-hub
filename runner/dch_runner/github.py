@@ -7,13 +7,14 @@ Git never talks to GitHub from the folder of a project. It does it from an empty
 objects, with no settings of anybody: neither the project nor the session of the owner can change the address or the key.
 """
 from base64 import b64encode
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import re
+import resource
 import shutil
 import signal
 import subprocess
@@ -31,7 +32,7 @@ KEY = re.compile(r'github_pat_[A-Za-z0-9_]{20,250}')
 REPO = re.compile(r'[A-Za-z0-9][A-Za-z0-9-]{0,38}/(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}')
 NEW = '/settings/personal-access-tokens/new?name=Dev+Office&description=Bring+projects+and+send+accepted+changes&contents=write&expires_in=366'
 PAGES, COMMITS = 3, 50
-LARGEST, LEFT = 2 * 10**9, 3 * 10**9  # Of what is brought, and what must stay free on the disk.
+LARGEST, LEFT, MANY = 2 * 10**9, 3 * 10**9, 200_000  # Of what is brought, what must stay free on the disk, and how many files.
 SOON = timedelta(days=14)
 TEMPORARY = '.dch-github-'
 # What a connection may take from this computer. Everything else, such as the key of another program, stays out.
@@ -74,7 +75,7 @@ def _ask(config, key, path):
     request = Request(config.github.api + path, headers={
         'Accept': 'application/vnd.github+json', 'Authorization': f'Bearer {key}', 'X-GitHub-Api-Version': '2026-03-10', 'User-Agent': 'runner/1'})
     try:
-        with build_opener(_NoRedirects).open(request, timeout=20) as answer:
+        with build_opener(_NoRedirects).open(request, timeout=10) as answer:
             return json.loads(answer.read(20_000_000)), answer.headers
     except HTTPError as error:
         error.close()
@@ -136,27 +137,31 @@ def repo_of(config, text):
     return ''
 
 
-def _git(config, key, folder, *args, allowed=(0,), seconds=120):
+def _git(config, key, folder, *args, allowed=(0,), seconds=120, largest=None):
     """Run git in a folder of this program with the key and without any settings. The key never goes in the line, which others could read."""
     scheme = urlsplit(config.github.url).scheme
     line = ['git', '-C', str(folder)]
     for option in ('credential.helper=', 'core.askPass=', 'core.hooksPath=/dev/null', 'core.fsmonitor=false', 'protocol.allow=never', f'protocol.{scheme}.allow=always',
                    'http.followRedirects=false', 'submodule.recurse=false', 'push.recurseSubmodules=no', 'push.followTags=false', 'gc.auto=0', 'maintenance.auto=false'):
         line += ['-c', option]
-    header = 'Authorization: Basic ' + b64encode(f'x-access-token:{key}'.encode()).decode()
-    env = {**{name: os.environ[name] for name in KEPT if name in os.environ}, **projects.GIT_ENV, 'HOME': str(folder), 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1',
+    secret = b64encode(f'x-access-token:{key}'.encode()).decode()
+    header = f'Authorization: Basic {secret}'
+    env = {**{name: os.environ[name] for name in KEPT if name in os.environ}, **projects.GIT_ENV, 'GIT_ALLOW_PROTOCOL': scheme, 'HOME': str(folder), 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1',
            'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': f'http.{config.github.url}/.extraHeader', 'GIT_CONFIG_VALUE_0': header}
     try:
         process = subprocess.Popen([*line, *args], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
     except OSError as error:
         raise GitHubError(f'Git could not start: {error.strerror}.') from None
+    if largest:  # No file that it writes may be larger, whatever the other side said about its size.
+        with suppress(OSError):
+            resource.prlimit(process.pid, resource.RLIMIT_FSIZE, (largest, largest))
     try:
         out, problem = process.communicate(timeout=seconds)
     except subprocess.TimeoutExpired:
         os.killpg(process.pid, signal.SIGKILL)
         process.communicate()
         raise GitHubError('GitHub took too long.') from None
-    out, problem = (item.decode('utf-8', 'replace').replace(key or header, '…') for item in (out, problem))
+    out, problem = (item.decode('utf-8', 'replace').replace(key or header, '…').replace(secret, '…') for item in (out, problem))
     if process.returncode not in allowed:
         raise GitHubError(_why(out + '\n' + problem))
     return process.returncode, out
@@ -168,7 +173,7 @@ def _why(text):
     for words, told in (
             (('without `workflow', 'without `workflows'), 'It changes the automations of GitHub (.github/workflows), and the key may not do that. Send this one from the terminal.'),
             (('gh013', 'push declined', 'protected branch', 'repository rule'), 'GitHub has rules for that branch and did not take it.'),
-            (('fetch first', 'non-fast-forward', 'stale info'), 'GitHub has changes that are not here. Nothing was sent, and nothing there was touched.'),
+            (('fetch first', 'non-fast-forward', 'stale info', 'incorrect old value', 'cannot lock ref'), 'GitHub has changes that are not here. Nothing was sent, and nothing there was touched.'),
             (('error: 403', 'write access to repository not granted', 'permission to'), 'The key cannot write in that repository. Add it to the key on the page of GitHub, with permission to write its contents.'),
             (('error: 401', 'could not read username', 'authentication failed'), 'GitHub does not accept the key for that repository.'),
             (('repository not found', 'error: 404', 'not found'), 'The key does not reach that repository. Add it to the key on the page of GitHub.'),
@@ -200,9 +205,19 @@ def bring(config, offered, name, repo):
         raise GitHubError('It is too large to bring from here, or the disk of the server is almost full.')
     temporary = Path(tempfile.mkdtemp(prefix=TEMPORARY, dir=folder))
     try:
-        _git(config, key, temporary, 'clone', '-q', '--template=', '--no-recurse-submodules', '--', address(config, repo), str(temporary / 'copy'), seconds=900)
+        _git(config, key, temporary, 'clone', '-q', '--template=', '--no-recurse-submodules', '--no-checkout', '--', address(config, repo), str(temporary / 'copy'), seconds=900, largest=LARGEST)
         if not projects.git(temporary / 'copy', 'rev-parse', '--verify', '-q', 'HEAD'):
             raise GitHubError('That repository is empty. Start the project here, and then send it there.')
+        # A few kilobytes can hold files of many gigabytes, so they are added up before any is written.
+        sizes = [int(size) if size.isdigit() else 0 for size in
+                 (row.partition('\t')[0].split()[3] for row in undo.listed(temporary / 'copy', 'ls-tree', '-r', '-l', '-z', '--full-tree', 'HEAD'))]
+        total = sum(max(size, 4096) for size in sizes)
+        if total > LARGEST or len(sizes) > MANY or shutil.disk_usage(folder).free - total < LEFT:
+            raise GitHubError('Its files take too much room, so it was not brought.')
+        try:
+            _git(config, '', temporary / 'copy', 'reset', '-q', '--hard', 'HEAD', seconds=600)
+        except GitHubError:  # Names that would leave the folder or touch .git, for example.
+            raise GitHubError('This server does not accept some of its files, so it was not brought.') from None
         if os.path.lexists(target):
             raise GitHubError(f'There is already something called {name} in the projects folder.')
         (temporary / 'copy').rename(target)
@@ -216,7 +231,7 @@ def attend_bring(config, offered, order):
     """Bring what Office asks and return the problem, or an empty string."""
     try:
         bring(config, offered, order.get('name'), order.get('source'))
-    except (GitHubError, places.PlaceError) as error:
+    except (GitHubError, places.PlaceError, UndoError) as error:
         return plain(error)
     return ''
 
@@ -258,13 +273,22 @@ def _seen(config, project, offered, chosen, folder):
     if not key:
         raise GitHubError('This server has no key of GitHub.')
     undo.ready(path)
-    if any((path / '.git' / name).exists() for name in ('shallow', 'info/grafts')) or projects.git(path, 'config', '--get', 'extensions.partialclone'):
+    settings = projects.git(path, 'config', '--get-regexp', r'^(remote\..*\.(promisor|partialclonefilter)|extensions\.partialclone)$')
+    if settings or any((path / '.git' / name).exists() for name in ('shallow', 'info/grafts')):
         raise GitHubError('This project does not have its whole history here, so it is not sent from here.')
+    if projects.git(path, 'rev-parse', '--show-object-format') != 'sha1':
+        raise GitHubError('Git keeps this project in a form that GitHub does not take.')
     remote, repo = remote_of(config, project)
     repo = repo or chosen
     if repo not in offered:
         raise GitHubError(f'The key does not reach {plain(repo, 120)}. Add it to the key on the page of GitHub.' if repo else 'Choose a repository first.')
-    head, branch = undo.line(path, 'rev-parse', '--verify', 'HEAD^{commit}'), undo.line(path, 'symbolic-ref', '--short', 'HEAD')
+    private = _ask(config, key, f'/repos/{repo}')[0].get('private') is True  # Asked now: the list may be ten minutes old.
+    if not private and not config.github.public:
+        raise GitHubError(f'{repo} is public, and this server only sends to private repositories. To allow it, run dch-runner github --public yes in its terminal.')
+    head, branch = undo.line(path, 'rev-parse', '--verify', 'HEAD^{commit}'), undo.line(path, 'symbolic-ref', 'HEAD')
+    if not branch.startswith('refs/heads/'):
+        raise GitHubError('The project is not on any branch now. Solve it in its folder first.')
+    branch = branch.removeprefix('refs/heads/')
     there = {}
     for row in _git(config, key, folder, 'ls-remote', '--heads', '--', address(config, repo))[1].splitlines():
         commit, _, name = row.partition('\t')
@@ -284,15 +308,15 @@ def _seen(config, project, offered, chosen, folder):
     if there and not base:
         raise GitHubError('Nothing that GitHub has of this project is here, so it is not sent from here.')
     limits = '\n'.join([head, *(f'^{item}' for item in known)]).encode() + b'\n'
-    count = int(undo.run(path, 'rev-list', '--count', '--stdin', given=limits)[1])
-    log = undo.run(path, 'log', '--no-show-signature', f'--max-count={COMMITS}', '--format=%H%x1f%an%x1f%s%x1e', '--stdin', given=limits)[1]
-    commits = [parts for entry in log.split('\x1e') if len(parts := entry.strip('\n').split('\x1f')) == 3]
+    going = undo.run(path, 'rev-list', '--stdin', given=limits)[1].split()
+    log = undo.run(path, 'log', '-z', '--no-show-signature', f'--max-count={COMMITS}', '--format=%H%x00%an%x00%s', '--stdin', given=limits)[1].split('\0')
+    commits = list(zip(log[::3], log[1::3], log[2::3]))
     try:
-        found = leaks.look(path, head, known, base)
+        found, names = leaks.look(path, head, known, base, branch)
     except (leaks.TooMuch, OSError, subprocess.TimeoutExpired) as error:
         raise GitHubError(f'{error} Send it from the terminal.' if isinstance(error, leaks.TooMuch) else 'It took too long to look for passwords in it.') from None
-    seen = {'remote': remote, 'repo': repo, 'private': offered[repo]['private'], 'branch': branch, 'head': head, 'tip': tip, 'base': base, 'count': count, 'commits': commits, 'found': found}
-    told = [repo, seen['private'], branch, head, tip, base, [[row['path'], row['line'], row['what'], row['sure']] for row in found]]
+    seen = {'remote': remote, 'repo': repo, 'private': private, 'branch': branch, 'head': head, 'tip': tip, 'base': base, 'count': len(going), 'commits': commits, 'found': found, 'names': names}
+    told = [repo, private, branch, head, tip, base, going, [[row['path'], row['line'], row['what'], row['sure']] for row in found]]
     return key, seen, sha256(json.dumps(told).encode('utf-8', 'surrogatepass')).hexdigest()
 
 
@@ -304,17 +328,21 @@ def look(config, project, offered, chosen):
     base = seen['base'] or undo.line(path, 'hash-object', '-t', 'tree', '/dev/null')
     rows = undo.differences(path, base, seen['head'])
     sure = any(row['sure'] for row in seen['found'])
-    shown = {} if sure else {name: leaks.hide(text, name) for name, text in undo.patches(path, base, seen['head'], rows).items()}
+    shown = {} if sure else undo.patches(path, base, seen['head'], rows, clean=leaks.hide)
+    passed = sorted(seen['names'] - set(rows))  # Added and removed later: the history still takes them there.
     automations = [name for name in undo.listed(path, 'ls-tree', '-r', '-z', '--name-only', seen['head'], '--', '.github/workflows')]
-    return {'mark': mark, 'repo': seen['repo'], 'private': seen['private'], 'branch': plain(seen['branch'], 200), 'fresh': not seen['tip'], 'count': seen['count'],
+
+    def named(name):
+        return undo.named(leaks.hide(name))
+    return {'mark': mark, 'repo': seen['repo'], 'private': seen['private'], 'branch': leaks.hide(plain(seen['branch'], 200)), 'fresh': not seen['tip'], 'count': seen['count'],
             'runs': bool(automations), 'sure': sure, 'hidden': max(0, len(seen['found']) - leaks.SHOWN),
-            'found': [{**row, 'path': undo.named(row['path'])} for row in seen['found'][:leaks.SHOWN]],
-            'commits': [{'id': commit, 'author': plain(author, 80), 'subject': leaks.hide(plain(subject, 200), '')} for commit, author, subject in seen['commits']],
-            'more': max(0, len(rows) - undo.FILES),
-            'files': [{'path': undo.named(name), **row, 'patch': shown.get(name, ''), 'cut': sure or row.get('cut', False)} for name, row in list(rows.items())[:undo.FILES]]}
+            'found': [{**row, 'path': named(row['path'])} for row in seen['found'][:leaks.SHOWN]],
+            'commits': [{'id': commit, 'author': leaks.hide(plain(author, 80)), 'subject': leaks.hide(plain(subject, 200))} for commit, author, subject in seen['commits']],
+            'passed': [{'path': named(name)} for name in passed[:COMMITS]], 'passed_more': max(0, len(passed) - COMMITS), 'more': max(0, len(rows) - undo.FILES),
+            'files': [{'path': named(name), **row, 'patch': shown.get(name, ''), 'cut': sure or row.get('cut', False)} for name, row in list(rows.items())[:undo.FILES]]}
 
 
-def send(config, project, offered, chosen, mark):
+def send(config, project, offered, chosen, mark, checked=False):
     """Send exactly what was seen, or nothing."""
     with _borrowed(config, project) as folder:
         key, seen, now = _seen(config, project, offered, chosen, folder)
@@ -322,6 +350,8 @@ def send(config, project, offered, chosen, mark):
             raise GitHubError('Something has changed since you looked. Look at it again.')
         if any(row['sure'] for row in seen['found']):
             raise GitHubError('It has a key or a password in it. Nothing was sent.')
+        if seen['found'] and not checked:
+            raise GitHubError('Something in it looks like a password, and nobody said that they had looked at it. Nothing was sent.')
         _pushed(config, key, folder, seen['repo'], seen['head'], seen['branch'])
     remote = seen['remote'] or 'origin'
     try:  # It is there already. This only lets the history of the project say so.
@@ -338,7 +368,7 @@ def attend_send(config, project, offered, order):
     try:
         chosen, mark = (order.get(name) if isinstance(order.get(name), str) else '' for name in ('repo', 'mark'))
         if order.get('do') is True:
-            return {'done': send(config, project, offered, chosen, mark)}
+            return {'done': send(config, project, offered, chosen, mark, order.get('checked') is True)}
         return {'seen': look(config, project, offered, chosen)}
     except (GitHubError, UndoError) as error:
         return {'error': plain(error)}

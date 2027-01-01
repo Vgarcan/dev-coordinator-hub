@@ -8,7 +8,9 @@ import subprocess
 SKIP = {'node_modules', 'venv', '__pycache__', 'vendor', 'dist', 'build'}
 # A repository's own configuration must not start programs while it is inspected.
 GIT = ('git', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null')
-GIT_ENV = {'GIT_OPTIONAL_LOCKS': '0', 'GIT_TERMINAL_PROMPT': '0', 'GIT_LFS_SKIP_SMUDGE': '1', 'GIT_NO_REPLACE_OBJECTS': '1', 'LC_ALL': 'C'}
+GIT_ENV = {'GIT_OPTIONAL_LOCKS': '0', 'GIT_TERMINAL_PROMPT': '0', 'GIT_LFS_SKIP_SMUDGE': '1', 'GIT_NO_REPLACE_OBJECTS': '1', 'LC_ALL': 'C',
+           # Git would bring by itself what a partial copy lacks, with the session of the owner. Nothing here talks to another computer.
+           'GIT_ALLOW_PROTOCOL': 'none', 'GIT_NO_LAZY_FETCH': '1'}
 
 
 def env():

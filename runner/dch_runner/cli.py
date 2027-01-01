@@ -38,6 +38,10 @@ def github_key(path, options):
         place.unlink(missing_ok=True)
         print('This server has no key of GitHub any more. Delete it also on the page of GitHub, in Settings, Developer settings.')
         return 0
+    if options.public:
+        setup.public_repositories(path, options.public == 'yes')
+        print('Office may send to public repositories.' if options.public == 'yes' else 'Office only sends to private repositories.')
+        return 0
     if not config.places:
         raise ConfigError('First choose the folder for projects: dch-runner projects ~/projects')
     print('Office needs a key of its own, only for the repositories you choose. Open this page, where most of it is already filled in:\n')
@@ -53,6 +57,12 @@ def github_key(path, options):
     print(f'\nSaved. It shows {len(found)} repositories' + (f' and ends on {ends}' if ends else '') + ':')
     for name, row in sorted(found.items()):
         print(f'  {name}' + ('' if row['private'] else ' (public)'))
+    if any(not row['private'] for row in found.values()) and not config.github.public:
+        print('\nAnybody can read what is sent to a public one. Office can bring them, and it does not send to them unless you say so here.')
+        if input('May Office send to public repositories? [y/N] ').strip().lower() in ('y', 'yes'):
+            setup.public_repositories(path, True)
+        else:
+            print('It will not. To change it: dch-runner github --public yes')
     print('Office will show them within a minute, in New project.')
 
 
@@ -174,6 +184,7 @@ def main(argv=None):
                       help='also let Office link the projects this folder already has')
     item = commands.add_parser('github', help='gives Office a limited key of GitHub, to bring projects and send changes')
     item.add_argument('--forget', action='store_true', help='removes the key from this server')
+    item.add_argument('--public', choices=('yes', 'no'), help='whether Office may send to public repositories')
     item = commands.add_parser('login', help='signs in to an account, in this terminal')
     item.add_argument('account')
     commands.add_parser('doctor', help='checks this server')

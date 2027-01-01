@@ -135,6 +135,24 @@ def projects_folder(path, folder, existing=()):
         raise
 
 
+def public_repositories(path, allowed):
+    """Whether Office may send to repositories that anybody can read."""
+    before = path.read_text(encoding='utf-8')
+    start = re.search(r'(?m)^\[github\][^\n]*\n', before)
+    if not start:
+        append(path, f'[github]\npublic = {str(allowed).lower()}\n')
+        return load(path)
+    end = re.compile(r'(?m)^\[').search(before, start.end())
+    end = end.start() if end else len(before)
+    rest = re.sub(r'(?m)^[ \t]*public[ \t]*=[^\n]*(?:\n|\Z)', '', before[start.end():end])
+    write_private(path, f'{before[:start.end()]}public = {str(allowed).lower()}\n{rest}{before[end:]}')
+    try:
+        return load(path)
+    except ConfigError:
+        write_private(path, before)
+        raise
+
+
 def choose_folders(path):
     found = list(projects.repositories(Path.home().resolve(), 2))
     print('\nWhat may Office see on this server? The projects you choose will appear disabled in Settings.')

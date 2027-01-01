@@ -1,4 +1,5 @@
 """Bringing projects of GitHub and sending changes there, against a stand-in that would let anybody overwrite."""
+from base64 import b64encode
 import contextlib
 import dataclasses
 import io
@@ -16,9 +17,11 @@ from dch_runner.office import Office
 from .fake_github import KEY, GitHub
 from .support import Installation, git, repository
 
+BEGIN = '-----BEGIN ' + 'PRIVATE KEY-----'  # In two parts, so that this file does not look like one that has a key.
+
 
 def told(folder, *args):
-    return subprocess.run(['git', '-C', str(folder), *args], check=True, capture_output=True, text=True).stdout.strip()
+    return subprocess.run(['git', '-C', str(folder), '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', *args], check=True, capture_output=True, text=True).stdout.strip()
 
 
 class Case(unittest.TestCase):
@@ -45,6 +48,9 @@ class Case(unittest.TestCase):
     def offered(self):
         return github.state(self.config)['repos']
 
+    def public(self, allowed=True):
+        self.config = setup.public_repositories(self.setup.file, allowed)
+
     def project(self, name='shop'):
         return places.changeable(self.config)[f'mine/{name}']
 
@@ -56,6 +62,7 @@ class Case(unittest.TestCase):
         return self.home / 'shop'
 
     def attend(self, name='shop', **order):
+        """Look, or send what was seen."""
         return github.attend_send(self.config, self.project(name), self.offered, {'repo': '', **order})
 
 
@@ -97,8 +104,8 @@ class KeyTests(Case):
         place, out = self.setup.root / 'settings/github-key', io.StringIO()
         place.unlink()
 
-        def run(*args, key=KEY):
-            with patch.object(cli, 'getpass', return_value=key), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        def run(*args, key=KEY, said=''):
+            with patch.object(cli, 'getpass', return_value=key), patch('builtins.input', return_value=said), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
                 return cli.main(['--config', str(self.setup.file), 'github', *args])
         self.assertEqual(run(key='ghp_' + 'a' * 36), 1)
         self.assertEqual(run(key='github_pat_' + 'Z' * 40), 1)
@@ -108,6 +115,12 @@ class KeyTests(Case):
         self.assertIn('contents=write', out.getvalue())
         self.assertIn('me/shop (public)', out.getvalue())
         self.assertNotIn(KEY, out.getvalue())
+        self.assertFalse(self.setup.load().github.public)
+        self.assertFalse(run(said='y'))
+        self.assertTrue(self.setup.load().github.public)
+        self.assertFalse(run('--public', 'no'))
+        found = self.setup.load().github
+        self.assertEqual((found.public, found.url, self.setup.file.read_text().count('public')), (False, self.hub.url, 1))
         self.assertFalse(run('--forget'))
         self.assertFalse(place.exists())
 
@@ -138,6 +151,22 @@ class BringTests(Case):
         self.assertIn('already something', github.attend_bring(self.config, offered, {'name': 'a', 'source': 'me/shop'}))
         (self.setup.root / 'settings/github-key').unlink()
         self.assertIn('no key', github.attend_bring(self.config, offered, {'name': 'b', 'source': 'me/shop'}))
+
+    def test_a_small_repository_cannot_fill_the_disk(self):
+        """Whatever GitHub says about its size."""
+        zeros, noise = repository(self.setup.root / 'zeros'), repository(self.setup.root / 'noise')
+        self.commit(zeros, 'a', b'\0' * 3_000_000)
+        self.commit(noise, 'a', os.urandom(3_000_000))
+        self.hub.add('me/zeros', zeros)
+        self.hub.add('me/noise', noise)
+        with patch.object(github, 'LARGEST', 1_000_000):
+            self.assertIn('too much room', github.attend_bring(self.config, self.offered, {'name': 'a', 'source': 'me/zeros'}))
+            self.assertTrue(github.attend_bring(self.config, self.offered, {'name': 'a', 'source': 'me/noise'}))
+        with patch.object(github, 'MANY', 1):
+            self.assertIn('too much room', github.attend_bring(self.config, self.offered, {'name': 'a', 'source': 'me/zeros'}))
+        self.assertEqual(list(self.home.iterdir()), [])
+        self.assertEqual(github.attend_bring(self.config, self.offered, {'name': 'a', 'source': 'me/zeros'}), '')
+        self.assertEqual(((self.home / 'a/a').stat().st_size, told(self.home / 'a', 'status', '--porcelain')), (3_000_000, ''))
 
     def test_a_stop_in_the_middle_is_cleaned(self):
         for root in (self.home, self.config.state_dir):
@@ -175,8 +204,11 @@ class SendTests(Case):
         mark = self.attend()['seen']['mark']
         self.commit(folder, 'b.py', '2\n')
         self.assertIn('changed since you looked', self.attend(do=True, mark=mark)['error'])
+        self.public()
         mark = self.attend()['seen']['mark']
-        self.hub.repos['me/shop']['private'] = False  # It was private when the owner looked.
+        offered = self.offered
+        self.hub.repos['me/shop']['private'] = False  # It was private when the owner looked, and the list still says so.
+        self.assertIn('changed since you looked', github.attend_send(self.config, self.project(), offered, {'do': True, 'mark': mark})['error'])
         self.assertIn('changed since you looked', self.attend(do=True, mark=mark)['error'])
         self.assertIn('changed since you looked', self.attend(do=True, mark='')['error'])
         self.assertEqual(told(self.there, 'rev-list', '--count', 'main'), '1')
@@ -220,6 +252,7 @@ class SendTests(Case):
         self.assertIn('Choose a repository', self.attend()['error'])
         self.assertIn('does not reach me/none', self.attend(repo='me/none')['error'])
         self.assertIn('another project in it', self.attend(repo='me/full')['error'])
+        self.public()
         seen = self.attend(repo='me/empty')['seen']
         self.assertEqual((seen['private'], seen['fresh'], seen['count'], seen['runs'], len(seen['files'])), (False, True, 2, True, 3))
         self.assertEqual(told(folder, 'remote'), '')
@@ -298,9 +331,67 @@ class SendTests(Case):
         git(folder, 'switch', '-q', '--detach')
         self.assertIn('not on any branch', self.attend()['error'])
 
+    def test_a_partial_copy_never_uses_the_session_of_the_owner(self):
+        """Git brings by itself what such a copy lacks, with whatever session it finds."""
+        source, mark, person = repository(self.setup.root / 'source'), self.setup.root / 'ran', self.setup.root / 'person'
+        self.commit(source, 'a.py', 'print(1)\n')
+        there = self.hub.add('me/shop', source)
+        git(there, 'config', 'uploadpack.allowFilter', 'true')
+        header = 'Authorization: Basic ' + b64encode(f'x:{KEY}'.encode()).decode()
+        git(self.setup.root, '-c', f'http.extraHeader={header}', 'clone', '-q', '--no-checkout', '--filter=blob:none', f'{self.hub.url}/me/shop.git', str(self.home / 'shop'))
+        person.mkdir()
+        (person / '.gitconfig').write_text(f'[credential]\n\thelper = "!touch {mark}; echo username=x; echo password={KEY}"\n')
+        folder, before = self.home / 'shop', len(self.hub.seen)
+        blob = told(folder, 'rev-parse', 'HEAD:a.py')
+        with patch.dict(os.environ, {'HOME': str(person)}):
+            self.assertIn('whole history', self.attend()['error'])
+            self.assertEqual(projects.git(folder, 'cat-file', '-p', blob), '')
+            with self.assertRaises(leaks.TooMuch):
+                leaks.look(folder, 'HEAD', [], '')
+            history.read(self.project())
+        self.assertFalse(mark.exists())
+        self.assertEqual([path for _, path, _ in self.hub.seen[before:] if '/api/' not in path], [])
+
+    def test_only_this_server_opens_the_public_ones(self):
+        folder = self.brought(private=False)
+        self.commit(folder, 'a.py', '1\n')
+        for order in ({}, {'do': True, 'mark': 'e' * 64, 'checked': True, 'public': True}):
+            self.assertIn('only sends to private', self.attend(**order)['error'])
+        self.public()
+        seen = self.attend()['seen']
+        self.assertFalse(seen['private'])
+        self.public(False)
+        self.assertIn('only sends to private', self.attend(do=True, mark=seen['mark'])['error'])
+        self.public()
+        self.assertIn('done', self.attend(do=True, mark=seen['mark']))
+
+    def test_the_list_of_changes_is_whole(self):
+        folder = self.brought()
+        git(folder, 'switch', '-qc', 'other')
+        self.commit(folder, 'x.py', '1\n', 'Before')
+        git(folder, 'push', '-q', str(self.there), 'other')
+        git(folder, 'switch', '-q', 'main')
+        git(folder, 'merge', '-q', '--ff-only', 'other')
+        last = self.commit(folder, 'y.py', '1\n', 'With \x1f and \x1e inside')
+        git(folder, 'tag', 'main', 'HEAD~1')
+        seen = self.attend()['seen']
+        self.assertEqual((seen['branch'], seen['fresh'], seen['count'], [row['id'] for row in seen['commits']]), ('main', False, 1, [last]))
+        self.assertTrue(seen['commits'][0]['subject'].endswith('inside'))
+        git(self.there, 'branch', '-D', 'other')  # Now two would go out instead of one.
+        self.assertIn('changed since you looked', self.attend(do=True, mark=seen['mark'])['error'])
+        self.assertEqual(self.attend(do=True, mark=self.attend()['seen']['mark'])['done'], {'commit': last, 'count': 2})
+        self.assertEqual(told(self.there, 'for-each-ref', '--format=%(refname)'), 'refs/heads/main')
+
+    def test_the_key_is_taken_out_of_what_git_says(self):
+        for text in (KEY, b64encode(f'x-access-token:{KEY}'.encode()).decode()):
+            with self.assertRaises(github.GitHubError) as caught:
+                github._git(self.config, KEY, self.project().path if (self.home / 'shop').exists() else self.brought(), 'rev-parse', text)
+            self.assertNotIn(text[:30], str(caught.exception))
+
     def test_what_github_says_is_told_in_plain_words(self):
         for text, words in (('remote: error: GH013: Repository rule violations found for refs/heads/main.\nremote: - Changes must be made through a pull request.\n', 'It says: Changes must be made'),
                             ('! [remote rejected] main -> main (refusing to allow a Personal Access Token to create or update workflow `.github/workflows/x.yml` without `workflows` permission)', 'automations'),
+                            ('!\tx:refs/heads/main\t[remote rejected] (incorrect old value provided)\nerror: failed to push some refs', 'changes that are not here'),
                             ('fatal: unable to access: Could not resolve host: github.com', 'could not be reached'), ('something new\x1b[31m', 'did not take it: something new'), ('', 'did not take it.')):
             with self.subTest(text=text[:40]):
                 self.assertIn(words, github._why(text))
@@ -339,12 +430,13 @@ class LeakTests(Case):
         self.assertEqual([{**row} for row in seen['found']], [{'path': 'settings.py', 'line': 3, 'what': 'a password or a key in the text', 'sure': False, 'now': True}])
         self.assertNotIn(value, json.dumps(seen))
         self.assertIn('DB_PASSWORD = "••••••••"', seen['files'][0]['patch'])
-        self.assertIn('done', self.attend(do=True, mark=seen['mark']))
+        self.assertIn('nobody said that they had looked', self.attend(do=True, mark=seen['mark'])['error'])
+        self.assertIn('done', self.attend(do=True, mark=seen['mark'], checked=True))
         # It is there already, so it is no news when the file changes again.
         self.assertEqual(self.sent(('settings.py', f'a = 2\n\n\nDB_PASSWORD = "{value}"\n'))['found'], [])
 
     def test_one_by_one(self):
-        pem = '-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA1234567890\n-----END RSA PRIVATE KEY-----\n'
+        pem = f'{BEGIN.replace("BEGIN", "BEGIN RSA")}\nMIIEowIBAAKCAQEA1234567890\n-----END RSA PRIVATE KEY-----\n'
         found = {name: [(row['what'], row['sure'], row['line']) for row in self.sent((name, text))['found'] if row['path'] == name] for name, text in {
             'a.txt': pem, 'b.json': json.dumps({'private_key': pem}), 'c.js': 'const k = "sk-ant-' + 'a1' * 20 + '"', 'd.cfg': 'id = AKIA' + 'ABCDEFGH23456789'[:16] + '\n',
             'e.yml': 'db:\n  password: hunter2hunter2\n', 'f.py': 'URL = "postgres://app:s3cretpass@db.internal/x"\n', '.env.local': 'MODE=1\n', 'g/id_rsa': 'x', 'h.txt': ('token = "' + 'z9' * 10 + '"').encode('utf-16'),
@@ -356,6 +448,87 @@ class LeakTests(Case):
             'a.txt': [(sure, True, 1)], 'b.json': [(sure, True, 1)], 'c.js': [('a key of Claude', True, 1)], 'd.cfg': [('a key of Amazon', True, 1)], 'e.yml': [(like, False, 2)],
             'f.py': [('an address with its password', False, 1)], '.env.local': [(held, False, 0)], 'g/id_rsa': [(held, False, 0)], 'h.txt': [(like, False, 1)],
             **{name: [] for name in ('i.py', 'j.py', '.env.example', 'k.html', 'l.py', 'm.md')}})
+
+    def test_the_usual_ways_of_writing_one(self):
+        value = 'Hunter2hunter2'
+        name = 'DB_PASSWORD'
+        found = {(text, kind): bool(list(leaks._found(text.encode(), kind == 'code'))) for kind, rows in {
+            'text': (f'DB_PASS={value}', f'password: {value}  # the real one', f'password: {value}#(;x', f'ENV {name}={value}', f'  - {name}={value}', f'{name}={value} ./run', f'mysql --password={value} -u x',
+                     f'<password>{value}</password>', f'<add key="Password" value="{value}"/>', f'"source": ["password = \\"{value}\\"\\n"]', 'token = "' + 'aB3-' * 400 + '"',
+                     'Authorization: Bearer ' + 'aB3' * 10, 'curl -H "Authorization: Basic dXNlcjpwYXNz"', 'id: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9P',
+                     f'k="{BEGIN}\\\\nMIIEowIBAAKCAQEA', f'{BEGIN}\n' + ' ' * 24 + 'MIIEowIBAAKCAQEA'),
+            'code': (f'token: str = "{value}"', f'const password: string = "{value}";', f'password string = "{value}"', f'os.environ.get("{name}", "{value}")', f"getenv('{name}', default='{value}')",
+                     f"define('{name}', '{value}');", f"ENV.fetch('{name}', '{value}')", f'process.env.{name} || "{value}"', f'{{"password": "{value}"}}', f'setPassword("{value}")',
+                     f"'{BEGIN}',\n  'MIIEowIBAAKCAQEA'", 'password = "q9w8example7r6t5"')}.items() for text in rows}
+        self.assertEqual([key for key, seen in found.items() if not seen], [])
+        for text in ('passed: everything-was-fine', 'homepage: https://example.org/docs/secret-things', 'password: <your-password>', f'${{{name}:-x}}', 'the bearer token is explained below'):
+            self.assertEqual(list(leaks._found(text.encode())), [], text)
+        for text in ('fields = ("password", "username_field")', "headers.get('Accept', 'application/json')", 'password = get_password_from_vault(name)', 'get_secret("name-of-it")', 'token = "an-example-token"'):
+            self.assertEqual(list(leaks._found(text.encode(), True)), [], text)
+        for name in ('prod.env', 'x/dump.sql', '.git-credentials', 'terraform.tfstate', 'a/.docker/config.json', '.env.production', 'secrets.yml', 'service-account-1.json', 'id_ed25519_work'):
+            self.assertTrue(leaks.NAMES.search(name), name)
+        for name in ('example.env', '.env.example', 'schema.sql', 'environment.py', 'docs/keys.md', 'package.json', 'id_rsa.pub'):
+            self.assertFalse(leaks.NAMES.search(name), name)
+
+    def test_names_count_as_much_as_contents(self):
+        value = 'ghp_' + 'Ab1' * 12
+        for name in (f'a/{value}', f'{value}/a', 'b'):
+            with self.subTest(name=name):
+                folder = self.brought() if not (self.home / 'shop').exists() else self.home / 'shop'
+                git(folder, 'switch', '-qC', value if name == 'b' else 'work', 'origin/main')
+                self.commit(folder, name, '1\n')
+                seen = self.attend()['seen']
+                self.assertEqual([(row['what'].partition(',')[0], row['sure']) for row in seen['found']], [('a key of GitHub', True)])
+                self.assertIn('in the name of the branch' if name == 'b' else 'in its name', seen['found'][0]['what'])
+                self.assertNotIn(value, json.dumps(seen))
+                self.assertIn('Nothing was sent', self.attend(do=True, mark=seen['mark'], checked=True)['error'])
+
+    def test_each_name_of_the_same_content_is_looked_at(self):
+        folder = self.brought()
+        for name in ('#keep', 'id_rsa', 'a\nb/.env.prod'):
+            (folder / name).parent.mkdir(exist_ok=True)
+            (folder / name).write_text('the same')
+        (folder / 'a.py').write_text('password: Hunter2hunter2\n')
+        (folder / 'z.ini').write_text('password: Hunter2hunter2\n')
+        git(folder, 'add', '-A')
+        git(folder, 'commit', '-qm', 'All')
+        held, like = 'a file that usually holds private data', 'a password or a key in the text'
+        self.assertEqual({(row['path'], row['what']) for row in self.attend()['seen']['found']}, {('id_rsa', held), ('a\\x0ab/.env.prod', held), ('a.py', like)})
+
+    def test_what_was_added_and_removed_is_named(self):
+        folder = self.brought()
+        self.commit(folder, 'clients.csv', 'Ana,1\n')
+        self.commit(folder, 'bundle.zip', b'PK\3\4\0')
+        (folder / 'clients.csv').unlink()
+        (folder / 'bundle.zip').unlink()
+        self.commit(folder, 'a.py', '1\n')
+        seen = self.attend()['seen']
+        self.assertEqual(([row['path'] for row in seen['files']], seen['passed'], seen['passed_more']), (['a.py'], [{'path': 'bundle.zip'}, {'path': 'clients.csv'}], 0))
+        self.assertEqual([(row['path'], row['what'], row['now']) for row in seen['found']], [('bundle.zip', 'a packed file, which is not opened', False)])
+
+    def test_the_lines_never_show_a_value(self):
+        value = 'Hunter2hunter2'
+        folder = self.brought()
+        self.commit(folder, 'config.yml', f'db:\n  password: {value}\n')
+        self.commit(folder, 'long.py', 'x = 1  # ' + 'a' * 7_950 + f'\npassword = "{value * 20}"\n')
+        seen = self.attend()['seen']
+        self.assertEqual({row['path'] for row in seen['found']}, {'config.yml', 'long.py'})
+        self.assertNotIn(value, json.dumps(seen))
+        self.assertIn('password: ••••', next(row['patch'] for row in seen['files'] if row['path'] == 'config.yml'))
+
+    def test_it_does_not_take_for_ever(self):
+        folder, began = self.brought(), time.monotonic()
+        self.commit(folder, 'many.txt', ''.join(f'token="{number:09d}"\n' for number in range(1, 60_000)))
+        self.commit(folder, 'word.txt', 'pwd=' * 300_000)
+        self.commit(folder, 'begin.txt', '-----BEGIN ' + 'A ' * 500_000 + 'KEY-----')
+        seen = self.attend()['seen']
+        self.assertLess(time.monotonic() - began, 40)
+        self.assertGreaterEqual(len(seen['found']) + seen['hidden'], leaks.MANY)
+        self.assertEqual(seen['found'][0]['what'], 'too many things like a password to list them')
+        with patch.object(leaks, 'SECONDS', -1):
+            self.assertIn('too long to look', self.attend()['error'])
+        with patch.object(leaks, 'ALL', 5):
+            self.assertIn('Too many things', self.attend()['error'])
 
     def test_the_words_of_a_change_count_too(self):
         folder, value = self.brought(), 'xoxb-' + '1a' * 12

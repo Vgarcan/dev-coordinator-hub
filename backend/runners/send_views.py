@@ -50,11 +50,13 @@ def confirm(request, pk):
     item = get_object_or_404(Send.objects.select_related('project'), pk=pk)
     if not unlocked(request):
         messages.error(request, 'Type the code from your phone first.')
-    elif item.state == Send.State.SEEN and item.seen['sure']:
+    elif item.state != Send.State.SEEN:
+        messages.error(request, 'That was decided already, or it is too old. Look at it again.')
+    elif item.seen['sure']:
         messages.error(request, 'It has a key or a password in it, so it cannot be sent from here.')
-    elif item.state == Send.State.SEEN and item.seen['found'] and request.POST.get('checked') != 'on':
+    elif item.seen['found'] and request.POST.get('checked') != 'on':
         messages.error(request, 'First say that you have looked at what seems to be a password.')
-    elif not undo.move(item, Send.State.SEEN, Send.State.AGREED, user=request.user.get_username()):
+    elif not undo.move(item, Send.State.SEEN, Send.State.AGREED, user=request.user.get_username(), seen={**item.seen, 'checked': request.POST.get('checked') == 'on'}):
         messages.error(request, 'That was decided already, or it is too old. Look at it again.')
     else:
         note(request, f'{item.project.key}: send {item.seen["count"]} change{"" if item.seen["count"] == 1 else "s"} to {item.repo} on GitHub.')
