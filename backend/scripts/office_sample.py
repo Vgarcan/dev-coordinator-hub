@@ -114,7 +114,7 @@ def fill(empty, month=False):
     from django.contrib.sessions.backends.db import SessionStore
     from django.utils import timezone
     from runners import budgets, prices
-    from runners.models import Account, Agent, Change, Criterion, Entry, FileNote, Goal, History, Job, JobEvent, Photo, Project, Relay, Runner
+    from runners.models import Account, Agent, Change, Criterion, Entry, FileNote, Goal, History, Job, JobEvent, Photo, Project, Relay, Runner, Undo
     from runners.faces import square
     from runners.relays import snapshot
     from runners.roles import DEPARTMENTS, MANAGER, ROLES, model_for
@@ -126,7 +126,7 @@ def fill(empty, month=False):
     session.save()
     if not empty:
         home = Runner.objects.create(
-            name='home', token_sha256='0' * 64, version='0.13.0', last_seen=now + timedelta(days=1), max_minutes=30,
+            name='home', token_sha256='0' * 64, version='0.14.0', last_seen=now + timedelta(days=1), max_minutes=30,
             timeout_minutes=15, checks=[{'name': 'git', 'problem': ''}],
             places={'folder': 'projects', 'existing': ['old-website', 'work/invoices', 'work/newsletter']},
             providers=[{'name': 'claude', 'version': '2.1.352', 'own': True, 'previous': '2.1.340', 'latest': '2.1.358', 'models': ['opus', 'sonnet', 'haiku'], 'sign_in': False},
@@ -234,6 +234,14 @@ def fill(empty, month=False):
                         change(0xa7, [0xa3, 0xa5], 7, 'Join the search index'), change(0xa6, [0xa3], 26, 'Collect the recipes of the week'),
                         change(0xa5, [0xa2], 28, 'Add an index to the search', ['Claude Sonnet']), change(0xa4, [0xa2], 30, 'Ask for all recipes at once'),
                         change(0xa3, [0xa2], 50, 'Correct a date on the home page'), change(0xa2, [0xa1], 75, 'Show the author of each recipe'), change(0xa1, [], 99, 'Start the blog')]})
+        Project.objects.filter(pk=blog.pk).update(changeable=True, branch='weekly-email', dirty=True)
+        Undo.objects.create(project=blog, kind='one', commit=f'{0xa8:x}' * 20, subject='Write the email template', user='sample', state='seen', moved=now, seen={
+            'mark': '0' * 64, 'branch': 'weekly-email', 'unsaved': 2, 'more': 0, 'files': [
+                {'path': 'emails/templates/weekly.html', 'state': 'gone', 'added': 0, 'removed': 4, 'binary': False, 'clash': False,
+                 'patch': '@@ -1,4 +0,0 @@\n-<h1>Recipes of the week</h1>\n-{% for recipe in recipes %}\n-  <p>{{ recipe.title }}</p>\n-{% endfor %}\n'},
+                {'path': 'emails/send.py', 'state': 'changed', 'added': 1, 'removed': 2, 'binary': False, 'clash': True,
+                 'patch': '@@ -12,5 +12,4 @@ def send(reader):\n     recipes = latest(reader)\n-    body = render("weekly.html", {"recipes": recipes})\n-    deliver(reader.email, "Recipes of the week", body)\n+    deliver(reader.email, "Recipes of the week", plain(recipes))\n     reader.seen(recipes)\n'},
+                {'path': 'static/email/header.png', 'state': 'gone', 'added': 0, 'removed': 0, 'binary': True, 'clash': False, 'patch': ''}]})
         for number, (project, title, state, why, criteria) in enumerate((
                 (blog, 'Readers come back every week', 'active', 'Most of them visit once and forget the blog.',
                  (('An email goes out every Friday', True), ('They can stop it with one tap', False), ('It never sends the same recipe twice', False))),

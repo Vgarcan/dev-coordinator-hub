@@ -43,7 +43,7 @@ The goals and their acceptance criteria are in the [roadmap to the MVP](ROADMAP.
 1. Measure the project manager on the practice project, with light models.
 2. Prove Codex with a real account (D-034).
 3. Copy the database every day and restore one copy.
-4. Return to an earlier state from Office, without deleting anything (D-030).
+4. Undo one change of the practice project from a phone (D-051).
 5. Design how the owner approves a change before any agent may write (Phase 2, D-012 and D-016).
 6. Add projects from Office (D-031).
 

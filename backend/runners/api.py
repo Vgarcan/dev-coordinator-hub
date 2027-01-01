@@ -16,9 +16,9 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
-from . import alerts, budgets, desk, notebook, prices, relays
+from . import alerts, budgets, desk, notebook, prices, relays, undo as going_back
 from .cards import brief, clean_answer, clean_card, clean_note
-from .models import CODE_LIFETIME, WINDOWS, Account, History, Job, JobEvent, Project, Provider, Runner, Start
+from .models import CODE_LIFETIME, WINDOWS, Account, History, Job, JobEvent, Project, Provider, Runner, Start, Undo
 from .relays import notes_for, turn
 
 MAX_BODY = 512 * 1024
@@ -234,10 +234,11 @@ def sync(runner, body):
     } for row in rows(body, 'accounts', 50)}
     if any(row['provider'] not in Provider.values for row in accounts.values()):
         raise BadRequest('Unknown provider')
+    going_back.settle()
     projects = {text(row, 'key', 200): {
         'branch': text(row, 'branch', 200, required=False),
         'commit': text(row, 'commit', 64, required=False),
-        'dirty': row.get('dirty') is True, 'available': True,
+        'dirty': row.get('dirty') is True, 'changeable': row.get('changeable') is True, 'available': True,
     } for row in rows(body, 'projects', MAX_PROJECTS)}
     minutes = body.get('max_minutes', 15)
     if type(minutes) is not int or not 1 <= minutes <= 240:
@@ -333,7 +334,7 @@ def wanted_back(runner):
 
 def errands(runner):
     """What the server does beside any job."""
-    return {'sign_in': wanted_sign_in(runner), 'folder': wanted_start(runner), 'back': wanted_back(runner)}
+    return {'sign_in': wanted_sign_in(runner), 'folder': wanted_start(runner), 'back': wanted_back(runner), 'undo': going_back.wanted(runner)}
 
 
 @runner_view
@@ -342,6 +343,47 @@ def programs(runner, body):
     name, version, problem = text(body, 'name', 20), text(body, 'to', 40), text(body, 'error', 200, required=False)
     if runner.back and (runner.back['name'], runner.back['to']) == (name, version):
         Runner.objects.filter(pk=runner.pk).update(back={**runner.back, 'problem': problem} if problem else None)
+    return JsonResponse({'ok': True})
+
+
+def lines(row, name, limit):
+    """Text with several lines, such as the difference in a file."""
+    value = row.get(name)
+    if not isinstance(value, str) or len(value) > limit or not all(char in '\n\t' or char.isprintable() for char in value):
+        raise BadRequest(f'Invalid {name}')
+    return value
+
+
+def read_seen(data):
+    """What would change in a project, as its server worked it out."""
+    if not isinstance(data, dict) or not re.fullmatch(r'[0-9a-f]{64}', text(data, 'mark', 64)):
+        raise BadRequest('Invalid mark')
+    files = rows(data, 'files', 200)
+    if any(text(row, 'state', 7) not in ('new', 'gone', 'changed') for row in files):
+        raise BadRequest('Invalid state')
+    return {'mark': data['mark'], 'branch': text(data, 'branch', 200), 'unsaved': number(data, 'unsaved', 1_000_000), 'more': number(data, 'more', 1_000_000),
+            'files': [{'path': text(row, 'path', 200, required=False), 'state': row['state'], 'binary': row.get('binary') is True, 'clash': row.get('clash') is True,
+                       'patch': lines(row, 'patch', 10_000), **{name: number(row, name, 10**9) for name in ('added', 'removed')}} for row in files]}
+
+
+@runner_view
+def undo(runner, body):
+    """What going back would change, or how it went. A late answer about something done is still worth keeping."""
+    item = Undo.objects.filter(pk=number(body, 'id', 2**60), project__runner=runner).first()
+    problem, doing = text(body, 'error', 300, required=False), body.get('do') is True
+    if item and doing:
+        if problem:
+            going_back.move(item, Undo.State.DOING, Undo.State.FAILED, problem=problem, seen=None)
+        else:
+            done = body.get('done')
+            made = text(done, 'commit', 64)
+            if not going_back.valid(made):
+                raise BadRequest('Invalid commit')
+            values = {'made': made, 'saved': text(done, 'saved', 200, required=False), 'problem': '', 'seen': None}
+            going_back.move(item, Undo.State.DOING, Undo.State.DONE, **values) or going_back.move(item, Undo.State.FAILED, Undo.State.DONE, **values)
+    elif item:
+        values = {'state': Undo.State.FAILED, 'problem': problem} if problem else {'state': Undo.State.SEEN, 'seen': read_seen(body.get('seen'))}
+        going_back.move(item, Undo.State.LOOKING, values.pop('state'), **values)
     return JsonResponse({'ok': True})
 
 

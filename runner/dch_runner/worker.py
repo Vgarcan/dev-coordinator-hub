@@ -6,7 +6,7 @@ import signal
 import threading
 import time
 
-from . import __version__, agent, checks, history, jail, places, programs, projects, providers, signin
+from . import __version__, agent, checks, history, jail, places, programs, projects, providers, signin, undo
 from .agent import AgentError, Cancelled, NoUsage
 from .config import ConfigError, load
 from .office import Office, OfficeError
@@ -140,7 +140,7 @@ class Worker:
             # An account that has just signed in shows its figures at once.
             if self.ready[item.name] and (review or item.name not in self.usage):
                 self.measure(item)
-        found = places.discover(self.config)
+        found, changeable = places.discover(self.config), places.changeable(self.config)
         in_file = {item.name for item in self.file.accounts}
         reply = self.office.post('sync/', {
             'version': __version__,
@@ -153,7 +153,7 @@ class Worker:
                           **({'usage': self.usage[item.name]} if item.name in self.usage else {})}
                          for item in self.config.accounts],
             'projects': [{'key': item.key, 'branch': item.branch[:200], 'commit': item.commit,
-                          'dirty': item.dirty} for item in found.values()],
+                          'dirty': item.dirty, 'changeable': item.key in changeable} for item in found.values()],
         })
         self.next_inventory = time.monotonic() + INVENTORY_SECONDS
         self.tell_history(found, reply.get('history'))
@@ -187,6 +187,8 @@ class Worker:
             self.next_inventory = 0  # The next round shows it, and that tells Office that it is done.
         if isinstance(order := reply.get('back'), dict) and order.get('name') in providers.MODULES:
             self.go_back(order['name'], str(order.get('to')))
+        if isinstance(order := reply.get('undo'), dict):
+            self.undo(order)
         name = reply.get('sign_in')
         account = next((item for item in self.config.accounts if item.name == name), None)
         busy = self.signing_in.get(name)
@@ -215,6 +217,25 @@ class Worker:
         except OfficeError as error:
             say(str(error))  # The next inventory shows which one is in use.
         self.next_inventory = self.next_review = 0
+
+    def undo(self, order):
+        """Show what going back would change, or do it. This host decides which projects may change, not Office."""
+        key, doing = str(order.get('project')), order.get('do') is True
+        say(f'{"Going back" if doing else "Looking at how to go back"} in {agent.plain(key, 80)}, requested from Office')
+        project = places.changeable(self.config).get(key)
+        answer = undo.attend(project, order) if project else {'error': 'This server does not let Office change that project.'}
+        if problem := answer.get('error'):
+            say(problem)
+        for attempt in range(4):
+            try:
+                self.office.post('undo/', {'id': order.get('id'), 'do': doing, **answer})
+                break
+            except OfficeError as error:
+                say(str(error))
+                if error.status or self.stopping:
+                    break
+                time.sleep(2 ** attempt)
+        self.next_inventory = 0  # The history shows it, even if the answer was lost.
 
     def execute(self, job, count):
         """Run one job. Office chose names, this host decides what they mean."""

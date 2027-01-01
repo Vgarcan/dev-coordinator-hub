@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from dch_runner import agent, claude, cli, codex, history, jail, places, programs, projects, providers, setup, signin, worker
+from dch_runner import agent, claude, cli, codex, history, jail, places, programs, projects, providers, setup, signin, undo, worker
 from dch_runner.config import ConfigError, check_folder, own_copies
 from dch_runner.office import Office, OfficeError
 
@@ -881,6 +881,211 @@ class ProgramTests(Case):
                 runner.sync()
         self.assertEqual({key: runner.providers[0][key] for key in ('version', 'own', 'previous', 'latest')},
                          {'version': '2.0.0', 'own': True, 'previous': '2.0.1', 'latest': '2.0.5'})
+
+
+class UndoTests(Case):
+    """Going back adds one more change. Nothing leaves the history and nothing unsaved is lost."""
+
+    def setUp(self):
+        super().setUp()
+        self.home = self.setup.root / 'mine'
+        self.config = setup.projects_folder(self.setup.file, self.home, [self.setup.root])
+        self.path = repository(self.home / 'shop')
+        self.first = self.head()
+        self.save('price.txt', 'one\ntwo\nthree\n', 'Add the prices')
+        self.added = self.head()
+        self.save('price.txt', 'ONE\ntwo\nthree\n', 'Louder')
+        self.louder = self.head()
+        self.save('about.txt', 'A shop\n', 'Say what it is')
+
+    def head(self):
+        return projects.git(self.path, 'rev-parse', 'HEAD')
+
+    def save(self, name, text, message):
+        (self.path / name).parent.mkdir(exist_ok=True)
+        (self.path / name).write_text(text)
+        git(self.path, 'add', '-A')
+        git(self.path, 'commit', '-qm', message)
+
+    def text(self, name='price.txt'):
+        return (self.path / name).read_text()
+
+    def order(self, kind, commit, **more):
+        return undo.attend(places.changeable(self.config)['mine/shop'], {'kind': kind, 'commit': commit, **more})
+
+    def go(self, kind, commit):
+        seen = self.order(kind, commit)
+        self.assertIn('seen', seen, seen)
+        return self.order(kind, commit, do=True, mark=seen['seen']['mark'])
+
+    def subjects(self):
+        return projects.git(self.path, 'log', '--format=%s').splitlines()
+
+    def test_looking_touches_nothing(self):
+        before = [projects.git(self.path, *line) for line in (('status', '--porcelain'), ('for-each-ref',), ('rev-parse', 'HEAD'))]
+        seen = self.order('one', self.louder)['seen']
+        self.assertEqual([(row['path'], row['state'], row['added'], row['removed'], row['clash']) for row in seen['files']], [('price.txt', 'changed', 1, 1, False)])
+        self.assertIn('-ONE\n+one\n', seen['files'][0]['patch'])
+        self.assertEqual((seen['branch'], seen['unsaved'], seen['more']), ('main', 0, 0))
+        self.assertEqual([projects.git(self.path, *line) for line in (('status', '--porcelain'), ('for-each-ref',), ('rev-parse', 'HEAD'))], before)
+        self.assertEqual(self.text(), 'ONE\ntwo\nthree\n')
+
+    def test_one_change_is_undone_and_that_can_be_undone_too(self):
+        done = self.go('one', self.louder)['done']
+        self.assertEqual((done['commit'], done['saved'], self.text(), self.text('about.txt')), (self.head(), '', 'one\ntwo\nthree\n', 'A shop\n'))
+        self.assertEqual(self.subjects(), ['Undo: Louder', 'Say what it is', 'Louder', 'Add the prices', 'uno'])
+        self.assertEqual(projects.git(self.path, 'status', '--porcelain'), '')
+        self.go('one', self.head())
+        self.assertEqual((self.text(), self.subjects()[0]), ('ONE\ntwo\nthree\n', 'Bring back: Louder'))
+        self.go('one', self.head())
+        self.assertEqual((self.text(), self.subjects()[0], len(self.subjects())), ('one\ntwo\nthree\n', 'Undo: Louder', 7))
+
+    def test_return_to_a_point_and_come_back(self):
+        last = self.head()
+        self.go('point', self.first)
+        self.assertEqual((sorted(item.name for item in self.path.iterdir()), self.subjects()[0]), (['.env', '.git', '.gitignore', 'README.md', 'ignored.txt'], 'Return to: uno'))
+        self.assertEqual(len(self.subjects()), 5)
+        self.go('point', last)
+        self.assertEqual((self.text(), self.text('about.txt')), ('ONE\ntwo\nthree\n', 'A shop\n'))
+
+    def test_unsaved_work_is_kept_first_and_stays_where_it_does_not_touch(self):
+        (self.path / 'about.txt').write_text('Half written')
+        (self.path / 'new.txt').write_text('Not in Git')
+        done = self.go('one', self.louder)['done']
+        self.assertEqual((self.text('about.txt'), self.text('new.txt'), self.text()), ('Half written', 'Not in Git', 'one\ntwo\nthree\n'))
+        for name, words in (('about.txt', 'Half written'), ('new.txt', 'Not in Git'), ('price.txt', 'ONE\ntwo\nthree')):
+            self.assertEqual(projects.git(self.path, 'show', f'{done["saved"]}:{name}'), words)
+        self.assertEqual(projects.git(self.path, 'ls-tree', '--name-only', done['saved'], '.env'), '')
+        self.assertEqual(projects.git(self.path, 'show', '--format=', '--name-only', 'HEAD'), 'price.txt')
+
+    def test_unsaved_work_in_the_same_file_is_announced_and_kept_in_the_branch(self):
+        (self.path / 'price.txt').write_text('prepared\n')
+        git(self.path, 'add', 'price.txt')
+        (self.path / 'price.txt').write_text('and written later\n')
+        (self.path / 'extra').mkdir()
+        (self.path / 'extra/new.txt').write_text('stays')
+        self.assertEqual([row['clash'] for row in self.order('one', self.louder)['seen']['files']], [True])
+        done = self.go('one', self.louder)['done']
+        self.assertEqual((self.text(), self.text('extra/new.txt')), ('one\ntwo\nthree\n', 'stays'))
+        self.assertEqual([projects.git(self.path, 'show', f'{done["saved"]}{back}:price.txt') for back in ('', '~1')], ['and written later', 'prepared'])
+        self.assertEqual(projects.git(self.path, 'status', '--porcelain'), '?? extra/')
+
+    def test_a_file_not_in_git_yet_is_kept_when_the_change_brings_another_with_its_name(self):
+        last = self.head()
+        self.go('point', self.added)
+        (self.path / 'about.txt').write_text('mine')
+        done = self.go('point', last)['done']
+        self.assertEqual((self.text('about.txt'), projects.git(self.path, 'show', f'{done["saved"]}:about.txt')), ('A shop\n', 'mine'))
+
+    def test_a_new_file_prepared_for_the_next_change_is_kept_too(self):
+        last = self.head()
+        self.go('point', self.added)
+        (self.path / 'about.txt').write_text('mine')
+        git(self.path, 'add', 'about.txt')
+        done = self.go('point', last)['done']
+        self.assertEqual((self.text('about.txt'), projects.git(self.path, 'show', f'{done["saved"]}:about.txt')), ('A shop\n', 'mine'))
+        self.assertEqual(projects.git(self.path, 'status', '--porcelain'), '')
+
+    def test_what_git_ignores_is_never_written_over(self):
+        git(self.path, 'add', '-f', '.env')
+        git(self.path, 'commit', '-qm', 'A mistake')
+        mistake = self.head()
+        git(self.path, 'rm', '-q', '--cached', '.env')
+        git(self.path, 'commit', '-qm', 'Out of Git')
+        (self.path / '.env').write_text('SECRET=real')
+        self.assertIn('.env is now a file that Git does not keep', self.order('point', mistake)['error'])
+        self.assertEqual(self.text('.env'), 'SECRET=real')
+
+    def test_nor_while_taking_it_out_of_git(self):
+        git(self.path, 'add', '-f', '.env')
+        git(self.path, 'commit', '-qm', 'A mistake')
+        (self.path / '.env').write_text('SECRET=2')
+        git(self.path, 'commit', '-qam', 'Another secret')
+        git(self.path, 'rm', '-q', '--cached', '.env')
+        (self.path / '.env').write_text('SECRET=real')
+        self.assertIn('.env is now a file that Git does not keep', self.order('one', self.head())['error'])
+        self.assertEqual(self.text('.env'), 'SECRET=real')
+
+    def test_later_changes_on_the_same_lines_stop_it(self):
+        self.save('price.txt', 'Ten\ntwo\nthree\n', 'Another price')
+        answer = self.order('one', self.louder)['error']
+        self.assertIn('Later changes touch the same lines of price.txt', answer)
+        self.assertEqual(self.text(), 'Ten\ntwo\nthree\n')
+
+    def test_nothing_happens_if_the_project_moved_after_looking(self):
+        mark = self.order('one', self.louder)['seen']['mark']
+        (self.path / 'price.txt').write_text('a new line')
+        self.assertEqual(self.order('one', self.louder, do=True, mark=mark)['error'], undo.AGAIN)
+        git(self.path, 'checkout', '-q', 'price.txt')
+        self.save('other.txt', 'x', 'Somebody else')
+        self.assertEqual(self.order('one', self.louder, do=True, mark=mark)['error'], undo.AGAIN)
+        self.assertEqual((self.order('one', self.louder, do=True)['error'], self.subjects()[0]), (undo.AGAIN, 'Somebody else'))
+
+    def test_if_git_fails_half_way_everything_is_as_it_was(self):
+        (self.path / 'price.txt').write_text('unsaved\n')
+        mark, before, real = self.order('one', self.louder)['seen']['mark'], self.head(), undo._run
+
+        def broken(path, *args, **more):
+            if args[0] == 'update-ref' and 'HEAD' in args:
+                raise undo.UndoError('The disk is full.')
+            return real(path, *args, **more)
+        with patch.object(undo, '_run', broken):
+            answer = self.order('one', self.louder, do=True, mark=mark)['error']
+        self.assertRegex(answer, r'The disk is full. What was not in Git is also in the branch saved/')
+        self.assertEqual((self.head(), self.text(), self.text('about.txt')), (before, 'unsaved\n', 'A shop\n'))
+
+    def test_what_cannot_be_undone_says_why(self):
+        git(self.path, 'branch', 'other', self.added)
+        for kind, commit, words in (('one', self.first, 'first change'), ('point', self.head(), 'Nothing would change'), ('one', 'f' * 40, 'not in the branch'),
+                                    ('one', '--help', 'not in the branch'), ('all', self.added, 'does not accept'), ('one', None, 'not in the branch')):
+            self.assertIn(words, self.order(kind, commit)['error'], kind)
+        (self.path / '.git/MERGE_HEAD').write_text(self.added)
+        self.assertIn('half done', self.order('one', self.louder)['error'])
+        (self.path / '.git/MERGE_HEAD').unlink()
+        git(self.path, 'checkout', '-q', '--detach')
+        self.assertIn('not on any branch', self.order('one', self.louder)['error'])
+
+    def test_a_merge_is_undone_whole(self):
+        git(self.path, 'checkout', '-qb', 'work', self.louder)
+        self.save('a.txt', 'a', 'A')
+        self.save('b.txt', 'b', 'B')
+        git(self.path, 'checkout', '-q', 'main')
+        git(self.path, 'merge', '-q', '--no-ff', '-m', 'Join work', 'work')
+        self.go('one', self.head())
+        self.assertEqual([(self.path / name).exists() for name in ('a.txt', 'b.txt', 'about.txt')], [False, False, True])
+
+    def test_hooks_do_not_run_and_strange_names_work(self):
+        for name in ('pre-commit', 'post-checkout', 'post-commit', 'reference-transaction', 'post-index-change'):
+            hook = self.path / '.git/hooks' / name
+            hook.parent.mkdir(exist_ok=True)
+            hook.write_text(f'#!/bin/sh\ntouch "{self.setup.root}/ran"\n')
+            hook.chmod(0o755)
+        self.save(':(top) año *.txt', 'x', 'Strange')
+        (self.setup.root / 'ran').unlink(missing_ok=True)
+        strange = self.head()
+        (self.path / ':(top) año *.txt').write_text('unsaved')
+        self.go('one', strange)
+        self.assertEqual(((self.path / ':(top) año *.txt').exists(), self.text('about.txt'), (self.setup.root / 'ran').exists()), (False, 'A shop\n', False))
+
+    def test_only_projects_that_live_in_the_projects_folder(self):
+        outside = repository(self.setup.root / 'elsewhere/site')
+        places.link(self.config, 'site', 'elsewhere/site')
+        git(outside, 'worktree', 'add', '-q', str(self.home / 'tree'), '-b', 'tree')
+        seen = places.discover(self.config)
+        self.assertLessEqual({'mine/shop', 'mine/site', 'mine/tree'}, set(seen))
+        self.assertEqual(set(places.changeable(self.config)), {'mine/shop'})
+        git(self.path, 'config', 'core.worktree', str(outside))
+        self.assertEqual(places.changeable(self.config), {})
+
+    def test_the_worker_answers_office_and_refuses_the_others(self):
+        posts = []
+        work = worker.Worker(self.config)
+        with patch.object(Office, 'post', lambda _, path, body: posts.append((path, body)) or {}):
+            work.attend({'undo': {'id': 4, 'project': 'mine/shop', 'kind': 'one', 'commit': self.louder}})
+            work.attend({'undo': {'id': 5, 'project': 'mine/shop', 'kind': 'one', 'commit': self.louder, 'do': True, 'mark': posts[0][1]['seen']['mark']}})
+            work.attend({'undo': {'id': 6, 'project': 'code/app', 'kind': 'one', 'commit': self.louder, 'do': True, 'mark': ''}})
+        self.assertEqual([(path, body['id'], body['do']) for path, body in posts], [('undo/', 4, False), ('undo/', 5, True), ('undo/', 6, True)])
+        self.assertEqual((posts[1][1]['done']['commit'], posts[2][1]['error']), (self.head(), 'This server does not let Office change that project.'))
 
 
 class OfficeTests(Case):

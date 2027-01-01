@@ -11,6 +11,7 @@ urlpatterns = [
     path('history/', api.history, name='history'),
     path('folders/', api.folders, name='folders'),
     path('programs/', api.programs, name='programs'),
+    path('undo/', api.undo, name='undo'),
     path('sign-in/', api.sign_in, name='sign-in'),
     path('claim/', api.claim, name='claim'),
     path('jobs/<uuid:key>/events/', api.events, name='events'),

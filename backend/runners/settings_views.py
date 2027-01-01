@@ -90,6 +90,8 @@ def confirm(request):
     if error:
         messages.error(request, error)
     after = request.POST.get('next', '')
+    if re.fullmatch(r'undo-[0-9]{1,15}', after):
+        return redirect('runners:undo', int(after.removeprefix('undo-')))
     return redirect('runners:project-new') if after == 'project-new' else back(after if after in TABS else 'servers')
 
 

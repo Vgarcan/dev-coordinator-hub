@@ -1,7 +1,7 @@
 """Check the private site and the public demo in a real browser, on loopback.
 
 Requires the Django environment, Playwright for Python and Google Chrome.
-CHROME_PATH selects another Chromium. DCH_ONLY=pages, widths, office, team, desk, alerts, spending, layout or plain runs one part, so they can run side by side.
+CHROME_PATH selects another Chromium. DCH_ONLY=pages, widths, office, team, desk, alerts, spending, layout, undo or plain runs one part, so they can run side by side.
 """
 from contextlib import contextmanager
 from functools import partial
@@ -279,7 +279,7 @@ def check(page, url):
 
 SCREENS = ('/', '/tasks/', '/tasks/?mode=board', '/conversations/', '/activity/', '/runners/goals/', '/runners/goals/1/', '/runners/questions/',
            '/runners/decisions/', '/runners/timeline/', '/runners/spending/', '/governance/',
-           '/runners/', '/runners/projects/3/', '/runners/agents/', '/runners/agents/1/', '/runners/projects/2/', '/runners/projects/2/history/', '/runners/projects/new/', '/runners/settings/', '/repositories/',
+           '/runners/', '/runners/projects/3/', '/runners/agents/', '/runners/agents/1/', '/runners/projects/2/', '/runners/projects/2/history/', '/runners/projects/2/history/' + 'a8' * 20 + '/', '/runners/undo/1/', '/runners/projects/new/', '/runners/settings/', '/repositories/',
            '/runners/questions/?tab=answered', '/runners/projects/2/?tab=team', '/runners/projects/2/?tab=knowledge', '/runners/spending/?tab=models',
            '/runners/spending/?tab=subscriptions', *(f'/runners/settings/?tab={part}' for part in ('projects', 'accounts', 'alerts', 'copies', 'changes')))
 
@@ -796,7 +796,7 @@ def check_spending(browser, address, session):
         for width in (320, 390, 768, 1280):
             page.set_viewport_size({'width': width, 'height': 844})
             assert page.evaluate('''() => {
-                const labels = [...document.querySelectorAll('.rn-day')].filter(day => day.textContent.trim()).map(day => {
+                const labels = [...document.querySelectorAll('.rn-when')].filter(day => day.textContent.trim()).map(day => {
                     const text = document.createRange(); text.selectNodeContents(day); return text.getBoundingClientRect() });
                 const edge = document.querySelector('.rn-columns').getBoundingClientRect().right;
                 return labels.length > 2 && labels.every((label, number) => label.right <= (labels[number + 1]?.left - 4 || edge + 1)) }'''), (period, width)
@@ -882,6 +882,38 @@ def check_layout(browser, address, session):
     print('Layout passed')
 
 
+def check_undo(browser, address, session):
+    """Going back: the files first, then the decision, and never without the phone code."""
+    errors = []
+    page = visitor(browser, address, session, errors, viewport={'width': 1280, 'height': 844})
+    main = page.locator('#main-content')
+    for width in (1280, 390):
+        page.set_viewport_size({'width': width, 'height': 844})
+        page.goto(address + '/runners/projects/2/history/')
+        edge = max(main.locator('.rn-graph').nth(number).evaluate('e => e.getBoundingClientRect().right') for number in range(3))
+        for day in main.locator('.rn-commits .rn-day').all():
+            box = day.bounding_box()
+            assert box['x'] >= edge and box['width'] > 60, (width, 'A day is drawn over the branches', box, edge)
+    main.locator('#going').get_by_role('link').click()
+    expect(page.locator('h1')).to_have_text('Undo: Write the email template')
+    first = main.locator('#file-1')
+    expect(first.locator('pre')).to_be_hidden()
+    first.locator('summary').click()
+    expect(first.locator('.rn-cut').first).to_contain_text('Recipes of the week')
+    expect(main.locator('#decide')).to_contain_text('yours stays only in that branch')
+    expect(main.get_by_role('button', name='Undo it')).to_be_disabled()
+    main.get_by_role('button', name='Leave it as it is').click()
+    page.wait_for_url('**/history/')
+    expect(main.locator('#going')).to_have_count(0)
+    main.get_by_role('link', name='Collect the recipes of the week').click()
+    expect(main.locator('#one')).to_contain_text('keeps the 2 changes that came after')
+    main.locator('#point').get_by_role('button', name='See what would change').click()
+    expect(page.locator('h1')).to_have_text('Return to: Collect the recipes of the week')
+    expect(main.locator('#undo')).to_contain_text('Waiting for the server')
+    assert not errors, errors
+    print('Going back passed')
+
+
 def check_plain(browser, address, session):
     """The same buttons work with JavaScript turned off."""
     page = visitor(browser, address, session, [], java_script_enabled=False, viewport={'width': 320, 'height': 720})
@@ -906,7 +938,7 @@ if __name__ == '__main__':
                 tab = browser.new_page(has_touch=True, is_mobile=True, device_scale_factor=2)
                 check(tab, url)
                 tab.close()
-        for name, journey in (('widths', check_widths), ('office', check_office), ('team', check_team), ('desk', check_desk), ('alerts', check_alerts), ('spending', check_spending), ('layout', check_layout), ('plain', check_plain)):
+        for name, journey in (('widths', check_widths), ('office', check_office), ('team', check_team), ('desk', check_desk), ('alerts', check_alerts), ('spending', check_spending), ('layout', check_layout), ('undo', check_undo), ('plain', check_plain)):
             if only in ('', name):
                 with office(month=name in ('spending', 'layout')) as (address, session):
                     journey(browser, address, session)

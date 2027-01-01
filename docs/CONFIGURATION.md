@@ -381,9 +381,30 @@ includes, what the main branch has and what is not on GitHub yet. **See branches
 - It only sends projects enabled in Settings, up to 40 branches and 80 changes: names, descriptions
   and dates. E-mail addresses, file names and the address of the repository stay on the host.
 - It does not connect to GitHub, so what is there is as the server last fetched it.
-- The screen only looks. Going back to an earlier state is not built yet (D-030).
+- Looking at this screen changes nothing. It needs runner 0.6.0 or later.
 
-It needs runner 0.6.0 or later.
+### Go back
+
+In a project that lives in the [projects folder](#projects-folder), press a change in its history to undo only that one or
+to return to that point. No model takes part. It needs runner 0.14.0 and Git 2.40 or later.
+
+1. The server works out which files would change, without touching the folder, and Office shows them with their lines.
+   Those names and lines do reach Office. It forgets them when you decide, or after one day.
+2. You confirm with the phone code. Nothing happens if the project has a new change since you looked, or if other files of
+   the list now have unsaved work.
+3. The server adds **one more change** to the branch in use. Nothing leaves the history, so you can undo that one too.
+
+- **Work that is not in Git** is copied first to a branch called `saved/` and the date. Files that the change does not touch
+  stay as they are. If it does touch one, the page warns you: the folder takes the new text and yours stays in that branch.
+  To see it: `git show saved/DATE:FILE`. To bring it back: `git restore --source saved/DATE FILE`.
+- **A file that Git ignores**, such as `.env`, is never written over. If one is in the way, nothing is done.
+- It stops and says why when later changes touch the same lines, when a merge or a rebase is half done, when the folder is
+  not on a branch, and with submodules or Git LFS.
+- It runs no hooks and no tests, sends nothing to GitHub and does not touch databases. If the project is running from that
+  folder, restart it yourself.
+- An answer that takes more than 10 minutes closes the request, so an old decision never runs later.
+- **Only the server decides where this is possible**: projects that are whole repositories inside the projects folder. Linked
+  ones and those in other allowed folders stay read only. Keep Office's own folder out of the projects folder.
 
 ### Goals
 

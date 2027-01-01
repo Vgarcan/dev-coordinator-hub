@@ -12,7 +12,7 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from . import budgets, desk, git_history, goals, lists, notebook, relays, tabs
+from . import budgets, desk, git_history, goals, lists, notebook, relays, tabs, undo
 from .glossary import IDEAS
 from .models import HISTORY_SINCE, Account, Agent, History, Job, Project, Relay, Runner
 from .office import active_projects, next_review, requests, waiting_relays, week_total, with_usage
@@ -95,10 +95,12 @@ def project(request, pk):
 
 @staff_member_required
 def history(request, pk):
-    """The branches and latest changes of a project. It only shows them."""
+    """The branches and latest changes of a project. Where its server allows it, each change of the branch in use can be undone."""
     item = get_object_or_404(Project.objects.select_related('runner', 'history'), pk=pk)
     picture = getattr(item, 'history', None)
+    can = item.changeable and item.enabled and item.available
     return render(request, 'runners/history.html', {
+        'can': can, 'mine': undo.places(picture.data)[1] if picture and can else (), 'going': item.undos.exclude(state__in=['done', 'failed']).first(),
         'tabs': tabs.of_project(item, 'history'),
         'project': item, 'picture': picture, 'data': picture and picture.data, 'needed': HISTORY_SINCE,
         **({'branches': git_history.branches(picture.data), 'timeline': git_history.timeline(picture.data)} if picture else {})})

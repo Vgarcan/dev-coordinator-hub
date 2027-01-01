@@ -39,6 +39,8 @@ class WorkspaceTests(RunnerBase):
     def test_every_button_needs_staff(self):
         for route in urlpatterns:
             kwargs = {'pk': 1} if '<int:pk>' in str(route.pattern) else {'key': uuid4()} if '<uuid:key>' in str(route.pattern) else {}
+            if '<slug:commit>' in str(route.pattern):
+                kwargs['commit'] = 'a' * 40
             address = reverse('runners:' + route.name, kwargs=kwargs)
             with self.subTest(route=route.name):
                 for answer in (Client().get(address), Client().post(address)):

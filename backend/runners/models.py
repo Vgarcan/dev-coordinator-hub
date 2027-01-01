@@ -297,6 +297,7 @@ class Project(models.Model):
     dirty = models.BooleanField(default=False)
     available = models.BooleanField(default=True)
     enabled = models.BooleanField(default=False)  # Switched on by the owner in Settings.
+    changeable = models.BooleanField(default=False)  # Its server says whether this site may ask it to go back. Never decided here.
     card = models.JSONField(null=True, blank=True)
     card_commit = models.CharField(max_length=64, blank=True)
     card_at = models.DateTimeField(null=True, blank=True)
@@ -395,6 +396,51 @@ class History(models.Model):
     mark = models.CharField(max_length=64)
     data = models.JSONField()
     seen = models.DateTimeField()
+
+
+class Undo(models.Model):
+    """Going back in a project. Its server looks first, the owner decides, and then the server adds one more change."""
+
+    class Kind(models.TextChoices):
+        ONE = 'one', 'Undo one change'
+        POINT = 'point', 'Return to a point'
+
+    class State(models.TextChoices):
+        ASKED = 'asked', 'Waiting for the server'
+        LOOKING = 'looking', 'Looking at what would change'
+        SEEN = 'seen', 'Waiting for you'
+        AGREED = 'agreed', 'Waiting for the server'
+        DOING = 'doing', 'Going back'
+        DONE = 'done', 'Done'
+        FAILED = 'failed', 'Not done'
+
+    project = models.ForeignKey(Project, related_name='undos', on_delete=models.CASCADE)
+    kind = models.CharField(max_length=5, choices=Kind.choices)
+    commit = models.CharField(max_length=64)
+    subject = models.CharField(max_length=200, blank=True)
+    user = models.CharField(max_length=150)
+    state = models.CharField(max_length=7, choices=State.choices, default=State.ASKED)
+    seen = models.JSONField(null=True, blank=True)  # What would change. Forgotten once it is done.
+    problem = models.CharField(max_length=300, blank=True)
+    made = models.CharField(max_length=64, blank=True)  # The change that went back.
+    saved = models.CharField(max_length=200, blank=True)  # The branch with the work that was not in Git.
+    created = models.DateTimeField(auto_now_add=True)
+    moved = models.DateTimeField()
+
+    class Meta:
+        ordering = ['-created', '-pk']
+
+    @property
+    def busy(self):
+        return self.state in (self.State.ASKED, self.State.LOOKING, self.State.AGREED, self.State.DOING)
+
+    @property
+    def key(self):
+        return str(self.pk)
+
+    @property
+    def title(self):
+        return f'{"Undo" if self.kind == self.Kind.ONE else "Return to"}: {self.subject or self.commit[:7]}'
 
 
 class Goal(models.Model):

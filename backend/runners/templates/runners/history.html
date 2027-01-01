@@ -5,9 +5,10 @@
 {% block content %}
 {% include 'runners/_project_head.html' %}
 {% if not picture %}<div class="dc-panel"><p class="dc-empty-state">{% if not project.enabled %}Enable this project in <a href="{% url 'runners:settings' %}?tab=projects">Settings</a> to see its history.{% else %}Nothing received yet. It takes about a minute, and the program on {{ project.runner.name }} has to be {{ needed }} or later.{% endif %}</p></div>
-{% else %}<div class="rn-split" id="history" data-live>
+{% else %}{% if going %}<section class="dc-panel rn-above" id="going"><a class="dc-event dc-act" href="{% url 'runners:undo' going.pk %}"><span class="dc-record-copy"><strong>{{ going.title }}</strong><small>{{ going.get_state_display }}</small></span><span class="dc-tag dc-state-review">Open</span></a></section>{% endif %}
+<div class="rn-split" id="history" data-live>
 <aside class="dc-stack">
-  <section class="dc-panel"><header class="dc-panel-head"><h2>Right now{% why 'branch' %}</h2><span class="dc-tag">Read only</span></header>
+  <section class="dc-panel"><header class="dc-panel-head"><h2>Right now{% why 'branch' %}</h2>{% if not can %}<span class="dc-tag">Read only</span>{% endif %}</header>
     <dl class="rn-now"><div><dt>Working on</dt><dd>{{ data.branch|default:"no branch" }}</dd></div>
       <div><dt>Not saved in Git</dt><dd>{% if data.changed %}{{ data.changed }} file{{ data.changed|pluralize }}{% else %}Nothing{% endif %}</dd></div>
       <div><dt>Open branches</dt><dd>{{ branches.open|length }}</dd></div></dl></section>
@@ -16,11 +17,12 @@
     {% if branches.inside %}<details class="rn-more" id="inside"><summary>Included in another branch ({{ branches.inside|length }})</summary>{% for row in branches.inside %}{% include 'runners/_branch.html' %}{% endfor %}</details>{% endif %}
     {% if branches.done %}<details class="rn-more" id="done"><summary>Already in {{ data.base }} ({{ branches.done|length }})</summary>{% for row in branches.done %}{% include 'runners/_branch.html' %}{% endfor %}</details>{% endif %}</section>
   <p class="rn-help">Seen {{ picture.seen|ago }}.</p></aside><div class="dc-stack rn-first">
-  <section class="dc-panel" id="changes"><header class="dc-panel-head"><h2>Changes</h2></header>
+  <section class="dc-panel" id="changes"><header class="dc-panel-head"><h2>Changes{% why 'undo' %}</h2></header>
+    {% if can %}<p class="dc-panel-inner rn-help">Press a change of {{ data.branch }} to undo it or to return to that point.</p>{% endif %}
     <ol class="rn-commits" style="--graph:{{ timeline.width }}px">{% for day in timeline.days %}{% for row in day.rows %}<li {% if row.merge %}class="rn-merge"{% endif %}>
       <span class="rn-graph" aria-hidden="true"><svg viewBox="0 0 {{ timeline.width }} 100" preserveAspectRatio="none">{% for line in row.lines %}<path class="lane{{ line.lane }}" d="{{ line.d }}"/>{% endfor %}</svg><i class="lane{{ row.lane }}" style="left:{{ row.x }}px"></i></span>
       <div class="rn-commit">{% if forloop.first %}<h3 class="rn-day">{{ day.title }}</h3>{% endif %}{% if row.names %}<p class="rn-names">{% for name in row.names %}<span class="dc-tag{% if name.base %} dc-state-done{% elif name.current %} dc-state-review{% endif %}">{{ name.name }}</span>{% endfor %}</p>{% endif %}
-        <strong>{{ row.subject|default:"No description" }}</strong>
+        <strong>{% if row.id in mine %}<a href="{% url 'runners:change' project.pk row.id %}">{{ row.subject|default:"No description" }}</a>{% else %}{{ row.subject|default:"No description" }}{% endif %}</strong>
         <small>{{ row.author }}{% if row.helpers %} with {{ row.helpers|join:", " }}{% endif %} · {{ row.at|date:"H:i" }} · <code>{{ row.id|slice:":7" }}</code>{% if row.unsent %} · <span class="rn-unsent">Not on {{ data.remote }}</span>{% endif %}</small></div></li>{% endfor %}{% endfor %}</ol>
     {% if data.more %}<p class="dc-panel-inner rn-help">These are the latest {{ data.commits|length }}. Git keeps the older ones.</p>{% endif %}
     {% if data.remote %}<p class="dc-panel-inner rn-help">What is on {{ data.remote }} is as the server last fetched it.</p>{% endif %}</section>

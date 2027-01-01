@@ -4,6 +4,16 @@ Every version that has been in use, newest first. Office and its runner share on
 be the [MVP](docs/ROADMAP.md), the second number grows with new features and the third with corrections.
 Each version has a Git tag, such as `v0.9.0`, so it can be looked at or put back.
 
+## 0.14.0 · 2027-01-01
+
+- Go back from any browser: in the history of a project, undo one change or return to a point. You see the files and their
+  lines first, and confirm with the phone code. It adds one more change, so nothing leaves the history and you can undo
+  that too. Work that was not in Git is kept first in a branch of its own. It uses no tokens.
+- Only for projects that live in the projects folder of the server. The others stay read only.
+- Corrected: in the history, the titles of the days were drawn over the branches since 0.10.0.
+
+Database changes: `0020`, the requests to go back and whether a server allows them.
+
 ## 0.13.0 · 2027-01-01
 
 - The agents can have their own copies of Claude and Codex, apart from the ones in the terminal. Office says when there

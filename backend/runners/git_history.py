@@ -50,6 +50,10 @@ def draw(commits, base):
     return drawn, _x(min(max((row['lane'] for row in drawn), default=0) + 1, LANES - 1)) + EDGE
 
 
+def when(row):
+    return timezone.localtime(datetime.fromtimestamp(row['time'], zones.utc))
+
+
 def branches(data):
     """Three groups: work that is still open, work that another branch carries, and work the main branch already has."""
     groups = {'open': [], 'inside': [], 'done': []}
@@ -69,11 +73,11 @@ def timeline(data):
     now = timezone.localdate()
 
     def day(row):
-        return timezone.localtime(datetime.fromtimestamp(row['time'], zones.utc)).date()
+        return when(row).date()
     days = []
     for date, items in groupby(rows, day):
         gone = (now - date).days
         days.append({'title': 'Today' if gone == 0 else 'Yesterday' if gone == 1 else date_format(date, 'j M' if date.year == now.year else 'j M Y'), 'rows': [
-            {**row, 'names': names.get(row['id'], []), 'at': timezone.localtime(datetime.fromtimestamp(row['time'], zones.utc)),
+            {**row, 'names': names.get(row['id'], []), 'at': when(row),
              'merge': len(row['parents']) > 1} for row in items]})
     return {'days': days, 'width': width}

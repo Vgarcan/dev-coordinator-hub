@@ -7,7 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from . import projects
+from . import projects, undo
 from .agent import plain
 from .config import NAME, ConfigError, check_folder
 
@@ -44,6 +44,11 @@ def links(config):
 def discover(config):
     """Every project Office may see on this server."""
     return {**{key: projects.describe(key, path) for key, path in links(config).items()}, **projects.discover(config.folders)}
+
+
+def changeable(config):
+    """The projects Office may ask to change: the ones that live in the projects folder. A link leads to somewhere else."""
+    return {key: item for key, item in projects.discover([config.places.folder]).items() if undo.own(item)} if config.places else {}
 
 
 def existing(config):

@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import time
@@ -38,7 +39,7 @@ from . import api_urls
 from .api import PAIRING, PAIRING_MAX, digest
 from .cards import clean_answer, clean_card, clean_note
 from . import alerts, budgets, copies, faces, git_history, goals, office, prices, spending
-from .models import Account, Agent, Change, Device, Entry, Goal, Job, JobEvent, Photo, Project, Relay, Runner, Start
+from .models import Account, Agent, Change, Device, Entry, Goal, History, Job, JobEvent, Photo, Project, Relay, Runner, Start, Undo
 from .templatetags.office import plain, rich
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'runner'))
@@ -236,7 +237,7 @@ class ProtocolTests(Base):
     def test_sign_in_is_handed_over_once_and_shows_only_the_provider(self):
         Account.objects.filter(pk=self.chat.pk).update(sign_in='requested', sign_in_at=timezone.now())
         Runner.objects.update(sync_wanted=True)
-        self.assertEqual(self.call('claim').json(), {'job': None, 'sync': True, 'sign_in': None, 'folder': None, 'back': None})
+        self.assertEqual(self.call('claim').json(), {'job': None, 'sync': True, 'sign_in': None, 'folder': None, 'back': None, 'undo': None})
         Runner.objects.update(sync_wanted=False)
         self.assertEqual([self.call('claim').json()['sign_in'] for _ in range(2)], ['chat', None])
         good = {'account': 'chat', 'state': 'waiting', 'link': 'https://auth.openai.com/codex/device', 'code': 'ABCD-12345'}
@@ -278,9 +279,9 @@ class ProtocolTests(Base):
     def test_progress_repeats_and_cancellation(self):
         job = self.job(state='running')
         body = {'events': [{'seq': 0, 'text': 'Reads README.md'}]}
-        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': False, 'sign_in': None, 'folder': None, 'back': None})
+        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': False, 'sign_in': None, 'folder': None, 'back': None, 'undo': None})
         Job.objects.update(cancel_requested=True)
-        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': True, 'sign_in': None, 'folder': None, 'back': None})
+        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': True, 'sign_in': None, 'folder': None, 'back': None, 'undo': None})
         self.assertEqual(JobEvent.objects.count(), 1)
         self.assertEqual(self.call('events', {'events': [{'seq': True, 'text': 'x'}]}, key=job.pk).status_code, 400)
 
@@ -1565,6 +1566,152 @@ class SpendingTests(Base):
 
 
 @isolated_views
+class UndoTests(Base):
+    """Going back: the server looks, the owner decides with the phone code, and the server does exactly that."""
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.staff)
+        self.ids = {name: name * 40 for name in 'abcd'}
+        Project.objects.filter(pk=self.project.pk).update(changeable=True, branch='main')
+
+        def row(name, parents, subject):
+            return {'id': self.ids[name], 'parents': [self.ids[item] for item in parents], 'time': 1_800_000_000, 'author': 'Ana', 'helpers': [], 'subject': subject, 'unsent': False}
+        History.objects.create(project=self.project, mark='1', seen=timezone.now(), data={
+            'branch': 'main', 'base': 'main', 'base_commit': self.ids['c'], 'remote': '', 'changed': 0, 'more': False,
+            'branches': [{'name': name, 'commit': self.ids[tip], 'here': True, 'inside': '', 'ahead': 0, 'behind': 0, 'unsent': 0} for name, tip in (('main', 'c'), ('other', 'd'))],
+            'commits': [row('d', 'b', 'Elsewhere'), row('c', 'b', 'Last'), row('b', 'a', 'Middle'), row('a', '', 'First')]})
+
+    def unlock(self, seconds=60):
+        session = self.client.session
+        session['settings_unlocked_until'] = time.time() + seconds
+        session.save()
+
+    def look(self, commit='b', kind='one'):
+        return self.client.post(reverse('runners:undo-look', args=[self.project.pk, self.ids[commit]]), {'kind': kind}, follow=True)
+
+    def seen(self, **values):
+        return {'mark': 'e' * 64, 'branch': 'main', 'unsaved': 2, 'more': 0, 'files': [
+            {'path': 'shop/<b>price</b>.py', 'state': 'changed', 'added': 1, 'removed': 1, 'binary': False, 'clash': True, 'patch': '@@ -1 +1 @@\n-<script>2\n+\t1\n'}], **values}
+
+    def order(self):
+        return self.call('claim').json()['undo']
+
+    def test_from_the_history_to_done(self):
+        page = self.client.get(reverse('runners:history', args=[self.project.pk]))
+        for name, shown in (('a', True), ('b', True), ('c', True), ('d', False)):
+            (self.assertContains if shown else self.assertNotContains)(page, reverse('runners:change', args=[self.project.pk, self.ids[name]]))
+        self.assertContains(self.client.get(reverse('runners:change', args=[self.project.pk, self.ids['b']])), 'keeps the 1 change that came after')
+        self.assertContains(self.look(), 'Waiting for the server')
+        item = Undo.objects.get()
+        self.assertEqual(self.order(), {'id': item.pk, 'project': 'code/app', 'kind': 'one', 'commit': self.ids['b'], 'do': False, 'mark': ''})
+        self.assertIsNone(self.order())
+        self.assertEqual(self.call('undo', {'id': item.pk, 'do': False, 'seen': self.seen()}).status_code, 200)
+        link = reverse('runners:undo', args=[item.pk])
+        page = self.client.get(link)
+        self.assertContains(page, 'shop/&lt;b&gt;price&lt;/b&gt;.py')
+        self.assertContains(page, '<span class="rn-cut">-&lt;script&gt;2</span>')
+        self.assertContains(page, 'has unsaved work')
+        self.assertContains(page, 'disabled>Undo it')
+        # Nothing is done without the phone code.
+        self.assertContains(self.client.post(link + 'confirm/', follow=True), 'Type the code from your phone first.')
+        self.assertIsNone(self.order())
+        self.unlock()
+        self.assertContains(self.client.post(link + 'confirm/', follow=True), 'Waiting for the server')
+        self.assertContains(self.client.post(link + 'confirm/', follow=True), 'decided already')
+        self.assertEqual(self.order(), {'id': item.pk, 'project': 'code/app', 'kind': 'one', 'commit': self.ids['b'], 'do': True, 'mark': 'e' * 64})
+        self.assertIsNone(self.order())
+        self.assertEqual(Change.objects.filter(text__startswith='code/app: undo “Middle”').count(), 1)
+        self.call('undo', {'id': item.pk, 'do': True, 'done': {'commit': 'f' * 40, 'saved': 'saved/2027-01-01-000000'}})
+        item.refresh_from_db()
+        self.assertEqual((item.state, item.made, item.seen), ('done', 'f' * 40, None))
+        self.assertContains(self.client.get(link), 'saved/2027-01-01-000000')
+
+    def test_the_lines_are_forgotten_when_nobody_decides(self):
+        self.look()
+        item = Undo.objects.get()
+        self.order()
+        self.call('undo', {'id': item.pk, 'do': False, 'seen': self.seen()})
+        for hours, state in ((23, 'seen'), (25, 'failed')):
+            Undo.objects.update(moved=timezone.now() - timedelta(hours=hours))
+            self.call('sync', {'version': '0.14.0', 'accounts': [], 'max_minutes': 15, 'projects': []})
+            item.refresh_from_db()
+            self.assertEqual((item.state, item.seen is None), (state, state == 'failed'))
+        self.assertContains(self.client.get(reverse('runners:undo', args=[item.pk])), 'You did not decide in a day.')
+
+    def test_the_server_decides_which_projects(self):
+        Project.objects.filter(pk=self.project.pk).update(changeable=False)
+        page = self.client.get(reverse('runners:history', args=[self.project.pk]))
+        self.assertContains(page, 'Read only')
+        self.assertNotContains(page, '/history/' + self.ids['b'])
+        self.assertEqual(self.look().status_code, 404)
+        inventory = {'version': '0.14.0', 'accounts': [], 'max_minutes': 15, 'projects': [{'key': 'code/app', 'branch': 'main', 'commit': 'a' * 40}]}
+        for told, kept in ((True, True), ('yes', False), (True, True), (None, False)):
+            inventory['projects'][0]['changeable'] = told
+            self.call('sync', inventory)
+            self.assertIs(Project.objects.get().changeable, kept)
+        # It stopped allowing it between the decision and the work.
+        Project.objects.update(changeable=True)
+        self.look()
+        Project.objects.update(changeable=False)
+        self.assertIsNone(self.order())
+        self.assertEqual(Undo.objects.get().state, 'failed')
+
+    def test_what_makes_no_sense_is_not_asked(self):
+        self.assertContains(self.look('a'), 'cannot be done')
+        self.assertContains(self.look('c', 'point'), 'cannot be done')
+        self.assertContains(self.look('b', 'all'), 'cannot be done')
+        self.assertEqual(self.look('d').status_code, 404)
+        self.assertFalse(Undo.objects.exists())
+        self.assertContains(self.look('a', 'point'), 'Return to: First')
+        self.look('b')
+        self.assertEqual(Undo.objects.count(), 1)  # A new look replaces the one before.
+        other = Client()
+        self.assertEqual(other.post(reverse('runners:undo-look', args=[self.project.pk, self.ids['b']]), {'kind': 'one'}).status_code, 302)
+        self.assertEqual(other.get(reverse('runners:undo', args=[Undo.objects.get().pk])).status_code, 302)
+        self.assertEqual(self.client.get(reverse('runners:undo-confirm', args=[Undo.objects.get().pk])).status_code, 405)
+
+    def test_an_old_decision_never_runs(self):
+        self.look()
+        item = Undo.objects.get()
+        for state, words in (('asked', 'Nothing was changed'), ('looking', 'Nothing was changed'), ('agreed', 'Nothing was changed'), ('doing', 'did not say how it went')):
+            Undo.objects.update(state=state, moved=timezone.now() - timedelta(minutes=11), seen=self.seen(), problem='')
+            self.assertIsNone(self.order())
+            self.assertContains(self.client.get(reverse('runners:undo', args=[item.pk])), words)
+            self.assertEqual(Undo.objects.get().state, 'failed')
+        # It did it, but its answer came late.
+        self.call('undo', {'id': item.pk, 'do': True, 'done': {'commit': 'f' * 40, 'saved': ''}})
+        self.assertEqual(Undo.objects.get().state, 'done')
+
+    def test_what_the_server_sends_is_checked(self):
+        self.look()
+        item = Undo.objects.get()
+        self.order()
+        bad = [self.seen(mark='x'), self.seen(files='x'), self.seen(files=[{**self.seen()['files'][0], 'patch': 'a\x00'}]), self.seen(files=[{**self.seen()['files'][0], 'state': 'x'}]),
+               self.seen(files=[{**self.seen()['files'][0], 'added': -1}]), None]
+        for data in bad:
+            self.assertEqual(self.call('undo', {'id': item.pk, 'do': False, 'seen': data}).status_code, 400)
+        self.assertEqual(self.call('undo', {'id': item.pk, 'do': True, 'done': {'commit': 'x'}}).status_code, 400)
+        # Another server cannot answer for this one, and saying it is done does not make it agreed.
+        Runner.objects.create(name='far', token_sha256=digest('y' * 43))
+        self.call('undo', {'id': item.pk, 'do': False, 'error': 'mine now'}, token='y' * 43)
+        self.call('undo', {'id': item.pk, 'do': True, 'done': {'commit': 'f' * 40, 'saved': ''}})
+        self.assertEqual(Undo.objects.get().state, 'looking')
+        self.call('undo', {'id': item.pk, 'do': False, 'error': 'Later changes touch the same lines of a.py.'})
+        self.assertContains(self.client.get(reverse('runners:undo', args=[item.pk])), 'Later changes touch the same lines of a.py.')
+
+    def test_leaving_it(self):
+        self.look()
+        item = Undo.objects.get()
+        self.assertRedirects(self.client.post(reverse('runners:undo-drop', args=[item.pk])), reverse('runners:history', args=[self.project.pk]))
+        self.assertFalse(Undo.objects.exists())
+        self.look()
+        Undo.objects.update(state='done')
+        self.client.post(reverse('runners:undo-drop', args=[Undo.objects.get().pk]))
+        self.assertTrue(Undo.objects.exists())
+
+
+@isolated_views
 class ProgramTests(Base):
     """Which Claude and ChatGPT programs the agents use. Office says it and can only ask for the copy from before."""
 
@@ -2182,7 +2329,8 @@ class SharedCacheTests(TestCase):
 
 try:
     from dch_runner import projects, worker
-    from tests.support import Installation, jail_works
+    from dch_runner import setup
+    from tests.support import Installation, git, jail_works, repository
     JAIL = jail_works()
 except (ImportError, OSError):
     JAIL = False
@@ -2211,6 +2359,35 @@ class EndToEndTests(LiveServerTestCase):
         agent, _ = Agent.objects.get_or_create(name='Ana', account=Account.objects.get(name='personal'))
         self.client.post(reverse('runners:request', args=[project.pk]), {'kind': 'card', 'agent': agent.pk})
         return Job.objects.first()
+
+    def test_undo_a_change_and_bring_it_back(self):
+        home = self.install.root / 'mine'
+        setup.projects_folder(self.install.file, home)
+        shop = repository(home / 'shop')
+        (shop / 'price.txt').write_text('10\n')
+        git(shop, 'add', '.')
+        git(shop, 'commit', '-qm', 'Raise the price')
+        (shop / 'notes.txt').write_text('not saved yet')
+        self.round()
+        project = Project.objects.get(key='mine/shop')
+        self.assertEqual([item.changeable for item in Project.objects.order_by('key')], [False, True])
+        self.client.post(reverse('runners:enable', args=[project.pk]))
+        for subject, exists in (('Raise the price', False), ('Undo: Raise the price', True)):
+            Runner.objects.update(sync_wanted=True)
+            self.round()
+            self.round()
+            row = next(row for row in History.objects.get(project=project).data['commits'] if row['subject'] == subject)
+            self.client.post(reverse('runners:undo-look', args=[project.pk, row['id']]), {'kind': 'one'})
+            self.round()
+            item = Undo.objects.first()
+            self.assertEqual((item.state, [file['path'] for file in item.seen['files']]), ('seen', ['price.txt']), item.problem)
+            self.client.post(reverse('runners:undo-confirm', args=[item.pk]))
+            self.round()
+            item.refresh_from_db()
+            self.assertEqual((item.state, item.problem, (shop / 'price.txt').exists()), ('done', '', exists))
+        self.assertEqual((shop / 'notes.txt').read_text(), 'not saved yet')
+        self.assertEqual(subprocess.run(['git', '-C', str(shop), 'log', '--format=%s'], capture_output=True, text=True).stdout.splitlines(),
+                         ['Bring back: Raise the price', 'Undo: Raise the price', 'Raise the price', 'uno'])
 
     def test_card_from_request_to_acceptance(self):
         self.round()
