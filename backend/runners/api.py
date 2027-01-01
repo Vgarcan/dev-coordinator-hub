@@ -3,7 +3,7 @@
 A runner calls these routes with its own token. The administrator gate skips this
 namespace, so every view here must be wrapped in ``runner_view``.
 """
-from base64 import b64encode
+from base64 import b64decode, b64encode
 import hashlib
 import json
 import re
@@ -18,12 +18,14 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
-from . import alerts, budgets, desk, notebook, prices, relays, undo as going_back, works
+from . import alerts, budgets, desk, notebook, pictures, prices, relays, undo as going_back, works
 from .cards import brief, clean_answer, clean_card, clean_note
+from .faces import PhotoError
 from .models import CODE_LIFETIME, WINDOWS, Account, History, Job, JobEvent, Picture, Project, Provider, Relay, Runner, Start, Undo, Work
 from .relays import notes_for, turn
 
 MAX_BODY = 512 * 1024
+MAX_PICTURE = 2_200_000
 MAX_PROJECTS = 500
 SEEN_EVERY = timedelta(seconds=30)  # Runners call every few seconds. Avoid a write each time.
 
@@ -44,7 +46,7 @@ def digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def runner_view(view):
+def runner_view(view, most=MAX_BODY):
     @csrf_exempt
     @wraps(view)
     def wrapped(request, **kwargs):
@@ -57,7 +59,7 @@ def runner_view(view):
         if request.method != 'POST':
             return JsonResponse({'error': 'Use POST'}, status=405)
         try:
-            if len(request.body) > MAX_BODY:
+            if len(request.body) > most:
                 raise BadRequest('Too large')
             body = json.loads(request.body)
             if not isinstance(body, dict):
@@ -511,6 +513,20 @@ def picture(runner, body, key, pk):
     if not found:
         raise BadRequest('Unknown picture')
     return JsonResponse({'data': b64encode(found.data).decode()})
+
+
+@partial(runner_view, most=MAX_PICTURE)
+def shown(runner, body, key):
+    """A picture that an agent took of its own change, for the owner."""
+    job = own_job(runner, key)
+    if job.state != Job.State.RUNNING or not job.works:
+        raise BadRequest('That work cannot send pictures')
+    data = body.get('data')
+    try:
+        pictures.take(job, text(body, 'name', 60), b64decode(data if isinstance(data, str) else '', validate=True))
+    except PhotoError as error:
+        raise BadRequest(str(error)) from None
+    return JsonResponse({'ok': True})
 
 
 def own_job(runner, key):

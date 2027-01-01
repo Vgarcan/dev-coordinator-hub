@@ -885,10 +885,12 @@ class Entry(models.Model):
 
 
 class Picture(models.Model):
-    """A picture sent in a thread. What is kept was made here from the file, without its place or other data."""
+    """A picture sent in a thread, or taken by an agent. What is kept was made here from the file, without its place or other data."""
 
     relay = models.ForeignKey(Relay, related_name='pictures', on_delete=models.CASCADE)
     entry = models.ForeignKey(Entry, null=True, blank=True, related_name='pictures', on_delete=models.CASCADE)  # Empty: with the first message.
+    job = models.ForeignKey('Job', null=True, blank=True, related_name='pictures', on_delete=models.CASCADE)  # Taken by an agent.
+    name = models.CharField(max_length=60, blank=True)
     data = models.BinaryField()
     width = models.PositiveSmallIntegerField()
     height = models.PositiveSmallIntegerField()

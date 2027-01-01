@@ -1,4 +1,4 @@
-from base64 import b64encode
+from base64 import b64decode, b64encode
 import contextlib
 import dataclasses
 import hashlib
@@ -1356,6 +1356,36 @@ class ChangeTests(Case):
             with patch.object(worker.shutil, 'disk_usage', lambda _: SimpleNamespace(free=next(free, 80 * 10**9))), patch.object(worker, 'weight', lambda _: size):
                 self.assertEqual(self.ask({'answer': 'x'})['error'], error)
         self.assertGreater(worker.weight(self.path), 1000)
+
+    def sent(self):
+        return {body['name']: b64decode(body['data']) for path, body in self.posts if path.endswith('/shown/')}
+
+    def test_pictures_for_the_owner(self):
+        take = lambda name, start=r'\xff\xd8\xff': f"printf '{start}rest' > /shown/{name}"
+        report = self.ask({'run': [*(take(f'{number}.jpg') for number in range(6)), take('no.jpg', 'text'), 'ln -s /etc/hostname /shown/00.jpg', take('last.txt')], 'answer': 'Look'}, room=5000)
+        self.assertEqual((report['state'], list(self.sent()), self.sent()['0']), ('done', ['0', '1', '2', '3'], b'\xff\xd8\xffrest'))
+
+        def refuse(path, body):  # Without them the work is as good.
+            if path.endswith('/shown/'):
+                raise OfficeError('no', 400)
+            return {}
+        self.assertEqual(self.ask({'run': [take('a.jpg')], 'write': {'shop.py': 'PRICE = 2\n'}}, reply=refuse)['state'], 'done')
+        self.assertEqual(self.ask({'run': [take('a.jpg')], 'fails': 'x'})['state'], 'failed')
+        self.assertEqual(list(self.sent()), ['a'])
+
+    @unittest.skipUnless(jail.browser(SimpleNamespace(browser='')), 'there is no browser here')
+    def test_an_agent_takes_a_picture_of_its_page(self):
+        page = {'page.html': '<body style="background:#c00"><h1>Cart</h1>'}
+        report = self.ask({'write': page, 'run': ['python3 -m http.server -b 127.0.0.1 8123 >/dev/null 2>&1 & picture http://127.0.0.1:8123/page.html the/cart 500 300', 'picture https://example.com x', 'picture']})
+        said = report['result']['answer']
+        self.assertTrue('Saved /shown/the-cart.jpg' in said and 'Only pages of this copy' in said and 'Use: picture' in said, said)
+        self.assertEqual(list(self.sent()), ['the-cart'])
+        self.assertGreater(len(self.sent()['the-cart']), 1000)
+        self.assertEqual([row['path'] for row in report['change']['files']], ['page.html'])
+        self.assertIn('picture http://127.0.0.1:8000/cart/ cart', self.prompts()[-1]['prompt'])
+        with patch.object(jail, 'browser', return_value=None):
+            self.ask({'answer': 'x'})
+        self.assertNotIn('picture http', self.prompts()[-1]['prompt'])
 
     def test_it_is_stopped_halfway_at_the_most_tokens_for_a_request(self):
         plan = {'write': {'shop.py': 'PRICE = 2\n'}, 'uses': [300, 300, 900]}

@@ -31,8 +31,15 @@ def save(relay, rows, entry=None):
         Picture.objects.create(relay=relay, entry=entry, **row)
 
 
+def take(job, name, data):
+    """Keep a picture that an agent took. One with the same name takes its place."""
+    if job.pictures.exclude(name=name).count() >= MOST:
+        raise faces.PhotoError('It already sent enough pictures.')
+    Picture.objects.update_or_create(relay=job.relay, job=job, name=name, defaults=clean(BytesIO(data)))
+
+
 def within_reach(relay):
-    """What its agents can open: the newest ones, oldest first, and whether each one came with the message they are working on."""
+    """What its agents can open: the newest ones that the owner sent, oldest first, and whether each one came with the message they are working on."""
     last = relay.opening
-    rows = list(relay.pictures.order_by('-pk').values_list('pk', 'entry')[:SENT])
+    rows = list(relay.pictures.filter(job=None).order_by('-pk').values_list('pk', 'entry')[:SENT])
     return [{'id': key, 'new': not last or bool(entry and entry >= last.pk)} for key, entry in reversed(rows)]

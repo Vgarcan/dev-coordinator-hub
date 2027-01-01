@@ -1,5 +1,5 @@
 """Ask Office for work, one job at a time, and report how it went."""
-from base64 import b64decode
+from base64 import b64decode, b64encode
 import fcntl
 import re
 import shutil
@@ -385,6 +385,7 @@ class Worker:
                         report['change'] = self.keep(job, project, start, work, before, {}, beat, None)
                     raise
                 finally:
+                    self.show(job, folder / 'shown')
                     log.seek(0)
                     if detail := log.read(4000).strip():
                         say(f'Error output of the agent: {detail}')
@@ -396,6 +397,14 @@ class Worker:
             report['result'] = result
         finally:
             changes.wipe(folder)
+
+    def show(self, job, folder):
+        """Send the pictures an agent took. Losing one is no reason to lose the work."""
+        for name, data in changes.shown(folder) if job.works else ():
+            try:
+                self.office.post(f'jobs/{job.id}/shown/', {'name': name, 'data': b64encode(data).decode()})
+            except OfficeError as error:
+                say(f'A picture was not sent: {error}')
 
     def keep(self, job, project, start, work, before, result, beat, tools):
         """Leave in its own branch what the agent changed, and run the tests on it. ``tools`` is None when it could not finish."""

@@ -17,6 +17,7 @@ urlpatterns = [
     path('claim/', api.claim, name='claim'),
     path('jobs/<uuid:key>/events/', api.events, name='events'),
     path('jobs/<uuid:key>/pictures/<int:pk>/', api.picture, name='picture'),
+    path('jobs/<uuid:key>/shown/', api.shown, name='shown'),
     path('jobs/<uuid:key>/hold/', api.hold, name='hold'),
     path('jobs/<uuid:key>/finish/', api.finish, name='finish'),
 ]

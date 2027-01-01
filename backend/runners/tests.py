@@ -1,4 +1,4 @@
-from base64 import b64decode
+from base64 import b64decode, b64encode
 from datetime import timedelta
 from html.parser import HTMLParser
 from importlib import import_module
@@ -40,7 +40,7 @@ from . import api_urls
 from .api import PAIRING, PAIRING_MAX, digest
 from .cards import clean_answer, clean_card, clean_note
 from . import alerts, budgets, copies, faces, git_history, goals, office, prices, spending, works
-from .models import Account, Agent, Change, Device, Entry, Goal, History, Job, JobEvent, Photo, Project, Relay, Runner, Start, Undo, Work
+from .models import Account, Agent, Change, Device, Entry, Goal, History, Job, JobEvent, Photo, Picture, Project, Relay, Runner, Start, Undo, Work
 from .needs import Needs
 from .templatetags.office import plain, rich
 
@@ -1732,6 +1732,25 @@ class WorkTests(OfficeCase):
         Work.objects.update(commit='c' * 40)  # An agent brought another one at that moment.
         self.assertFalse(works.move(read, 'ready', 'agreed'))
         self.assertEqual(Work.objects.get().state, 'ready')
+
+    def test_an_agent_shows_pictures_of_its_change(self):
+        relay = self.assigned()
+        job = self.call('claim').json()['job']
+        Image.new('RGB', (390, 844), '#345').save(out := io.BytesIO(), 'PNG')
+        good = b64encode(out.getvalue()).decode()
+        for body, status in (({'name': 'cart', 'data': good}, 200), ({'name': 'cart', 'data': good}, 200), ({'name': 'x', 'data': b64encode(b'text').decode()}, 400), ({'name': 'x', 'data': '%'}, 400), ({'name': '', 'data': good}, 400)):
+            self.assertEqual(self.call('shown', body, key=job['id']).status_code, status, body['name'])
+        for number in range(6):
+            self.call('shown', {'name': str(number), 'data': good}, key=job['id'])
+        self.assertEqual(Picture.objects.filter(job=job['id']).count(), 4)
+        self.call('finish', {'state': 'done', 'result': {**self.BLANK, 'action': 'answer', 'answer': 'Look'}, 'change': self.change(), 'tokens': {'input': 1, 'cached': 0, 'output': 0}}, key=job['id'])
+        self.assertContains(self.shown(relay), 'alt="cart, as Development sees it"', 1)
+        self.assertEqual(self.call('shown', {'name': 'late', 'data': good}, key=job['id']).status_code, 400)
+        self.post('reply', relay.pk, text='Bigger')
+        job = self.call('claim').json()['job']  # What it showed does not cost anything again.
+        self.assertEqual(job['pictures'], [])
+        Job.objects.filter(pk=job['id']).update(works=False)
+        self.assertEqual(self.call('shown', {'name': 'x', 'data': good}, key=job['id']).status_code, 400)
 
     def test_corrections_stop_at_the_maximum(self):
         Project.objects.update(budget=1500)

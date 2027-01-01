@@ -147,7 +147,12 @@ WORK = '''How to work:
 - When something behaves in another way, add or adapt its test. {test}
 - In "answer", say in a few sentences what changed for the people who use it, what you did not check and what is left. The
   files and their differences are shown next to it, so do not list them.
-- title: what you changed, as one line of at most 70 characters, such as "Let customers cancel an order". Empty if nothing.'''
+{show}- title: what you changed, as one line of at most 70 characters, such as "Let customers cancel an order". Empty if nothing.'''
+SHOW = '''- If the change can be seen on a screen, show it with up to {most} pictures. Start the project and take them in the same command, for example
+  `python manage.py runserver --noreload 127.0.0.1:8000 & picture http://127.0.0.1:8000/cart/ cart`. Add 1280 at the end to see it as on a
+  computer. They appear next to your answer, so open one only if you have to check it. Styles from other sites are missing there.
+'''
+SHOWS = 4  # Pictures that the owner receives from one agent.
 TEST = '''Run the tests with `{command}` and go on until they pass. They are run again when you finish.'''
 NO_TEST = 'Run the tests that the project describes, if it has any and they can run here.'
 PENDING = '''This copy already has a change made earlier in this conversation, “{title}”. The person responsible has not accepted it yet, and
@@ -355,13 +360,13 @@ def read_job(config, data):
     return job
 
 
-def task(job):
+def task(job, shows=False):
     """What this kind of job has to do, with only the choices it has left."""
     def listed(rows):
         return '\n'.join(f'- {row["name"]}: {row["purpose"]}' for row in rows)
     office = job.office or {'departments': [], 'people': [], 'hires': 0, 'questions': 0, 'department': '', 'informed': True}
     command = job.work.get('test', '').strip()
-    plan = WORK.format(test=TEST.format(command=command) if command else NO_TEST) if job.works else PLAN
+    plan = WORK.format(test=TEST.format(command=command) if command else NO_TEST, show=SHOW.format(most=SHOWS) if shows else '') if job.works else PLAN
     return TASKS[job.kind].format(
         language=job.language, prompt=job.prompt.strip(), learned=LEARNED, plan=plan, department=office['department'],
         departments=listed(office['departments']), answer=ANSWER if office['informed'] or not office['departments'] else '', ask=ASK if office['questions'] else '',
@@ -379,7 +384,7 @@ def shown(job, attached=False):
     return '\n'.join([PICTURES + ' Open the ones you need:', *rows]) + '\n'
 
 
-def write_prompt(job, files, partial, known=(), attached=False, pending=()):
+def write_prompt(job, files, partial, known=(), attached=False, pending=(), shows=False):
     parts = [DESK if job.kind == 'manage' else INTRO_WORK if job.works else INTRO]
     if job.instructions.strip():
         parts.append(f'Instructions for you from the person responsible:\n{job.instructions.strip()}\n')
@@ -389,7 +394,7 @@ def write_prompt(job, files, partial, known=(), attached=False, pending=()):
                                   after=f', before {job.turn["after"]}' if job.turn['after'] else ''))
     if job.task.strip():
         parts.append(TASK.format(task=job.task.strip()))
-    parts.append(task(job))
+    parts.append(task(job, shows))
     if job.thread.strip():
         parts.append(f'{THREAD}\n{job.thread.strip()}\n')
     if job.pictures:
@@ -466,13 +471,14 @@ def run(provider, config, account, job, work, files, partial, log, beat, count, 
     True when the owner asked to stop. ``count(tokens)`` gets what it has used so
     far and then what the program says at the end, also when the job fails.
     """
-    prompt = write_prompt(job, files, partial, known, provider.ATTACHES, pending)
+    browser = jail.browser(config) if job.works and not provider.CLOSES else None
+    prompt = write_prompt(job, files, partial, known, provider.ATTACHES, pending, bool(browser))
     shape = work.parent / 'schema.json'
     shape.write_text(json.dumps(schema(job)), encoding='utf-8')
     try:
         line = jail.command(config, account.program, provider.arguments(account, job), account_home=account.home,
                             work=work, files={provider.SCHEMA: shape, **{f'{jail.PICTURES}/{path.name}': path for path in pictures}},
-                            change=work.parent if job.works else None, closed=not provider.CLOSES, tools=tools)
+                            change=work.parent if job.works else None, closed=not provider.CLOSES, tools=tools, shows=browser)
         process = subprocess.Popen(line, env=provider.environment() | (provider.working(tools or {}) if job.works else {}), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=log, start_new_session=True, text=True, encoding='utf-8', errors='replace')
     except (jail.JailError, OSError) as error:

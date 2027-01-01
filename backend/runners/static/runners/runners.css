@@ -445,6 +445,7 @@ input[type=file]::file-selector-button { margin:0 12px 0 0; padding:5px 12px; bo
 .rn-previews img { width:100%; height:100%; object-fit:cover; display:block; }
 .rn-previews button::after { content:"×"; position:absolute; top:2px; right:2px; width:20px; height:20px; border-radius:50%; background:#172f56; color:#fff; font-size:15px; line-height:19px; }
 .rn-shown { display:flex; flex-wrap:wrap; gap:10px; }
+.rn-shown small { display:block; margin-top:4px; color:var(--dc-muted); font-size:13px; }
 .rn-shown img { display:block; height:auto; max-width:100%; border:1px solid var(--dc-line); border-radius:10px; }
 .rn-facts { display:grid; gap:12px; margin:0; }
 .rn-facts > div { display:flex; justify-content:space-between; gap:14px; }

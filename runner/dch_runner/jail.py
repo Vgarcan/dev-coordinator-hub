@@ -17,10 +17,12 @@ PICTURES = '/pictures'
 ACCOUNT = '/account'
 TOOLS = '/tools'
 SHARED = '/opt/agent/tmp'  # What commands find as /tmp. The program keeps its own files in the real one, and no command may touch them.
+SHOWN = '/shown'  # Where an agent that works leaves the pictures it wants the owner to see.
+BROWSER = '/opt/agent/browser'
 SHELLS = ('bash', 'sh', 'dash', 'zsh', 'ksh', 'fish')
 SYSTEM = ('/bin', '/sbin', '/lib', '/lib32', '/lib64')
 ETC = ('ssl', 'pki', 'ca-certificates', 'crypto-policies', 'resolv.conf', 'hosts',
-       'nsswitch.conf', 'localtime', 'alternatives', 'ld.so.cache')
+       'nsswitch.conf', 'localtime', 'alternatives', 'ld.so.cache', 'fonts')
 
 
 # Takes the place of every shell for an agent that works. A command that cannot be closed in does not run.
@@ -30,8 +32,19 @@ for real in /opt/agent/shells/*; do args+=(--ro-bind "$real" "/usr/bin/${{real##
 while IFS= read -r tool; do [ -n "$tool" ] && args+=(--ro-bind "{tools}/$tool" "{work}/$tool"); done < /opt/agent/tools
 case "$PWD" in {work}|{work}/*) here=$PWD;; *) here={work};; esac
 ulimit -c 0 -f {largest}
-exec {bwrap} --unshare-all --die-with-parent --ro-bind / / --bind {work} {work} --bind {shared} /tmp --dev /dev --proc /proc \\
+exec {bwrap} --unshare-all --die-with-parent --ro-bind / / --bind {work} {work} --bind {shared} /tmp --bind {shown} {shown} --dev /dev --proc /proc \\
   --tmpfs {account} --tmpfs /home --dir /home/agent "${{args[@]}}" --clearenv {settings} --chdir "$here" -- "$0" "$@"
+'''
+# What an agent uses to take a picture of a page that it has started in the same command.
+PICTURE = '''#!/usr/bin/bash
+[ $# -ge 2 ] || {{ echo "Use: picture ADDRESS NAME [WIDTH] [HEIGHT]" >&2; exit 2; }}
+case "$1" in http://127.0.0.1*|http://localhost*|file:///work/*) ;; *) echo "Only pages of this copy, such as http://127.0.0.1:8000/" >&2; exit 2;; esac
+if [[ "$1" =~ ^http://[^/:]+:([0-9]+) ]]; then for _ in $(seq 100); do (echo > "/dev/tcp/127.0.0.1/${{BASH_REMATCH[1]}}") 2>/dev/null && break; sleep 0.2; done; fi
+name=${{2//[^A-Za-z0-9_-]/-}} width=${{3//[^0-9]/}} height=${{4//[^0-9]/}}
+width=${{width:-390}} height=${{height:-844}}
+timeout 40 {browser} --no-sandbox --disable-gpu --disable-dev-shm-usage --hide-scrollbars --user-data-dir=/tmp/browser --virtual-time-budget=4000 \\
+  --window-size="$width,$height" --screenshot="{shown}/${{name:0:60}}.jpg" "$1" > /tmp/browser.log 2>&1
+[ -s "{shown}/${{name:0:60}}.jpg" ] && echo "Saved {shown}/${{name:0:60}}.jpg" || {{ tail -5 /tmp/browser.log >&2; exit 1; }}
 '''
 LARGEST = 1_000_000  # The size of a file that a command may write, in blocks of 1024 bytes.
 # Whatever an agent starts inherits these limits. When memory runs out, the system ends it before the runner.
@@ -52,10 +65,20 @@ def environment(**extra):
             'LANG': 'C.UTF-8', 'TERM': 'dumb', **extra}
 
 
+def browser(config):
+    """A browser that can take pictures: the one in the configuration, one of this computer or the newest that Playwright left. It installs none."""
+    if config.browser == 'none':
+        return None
+    found = [shutil.which(os.path.expanduser(name)) for name in ([config.browser] if config.browser else ['chromium', 'chromium-browser', 'google-chrome'])]
+    if not config.browser:
+        found += sorted(map(str, Path('~/.cache/ms-playwright').expanduser().glob('chromium_headless_shell-*/*/chrome-headless-shell')), key=lambda name: (len(name), name), reverse=True)
+    return next((Path(os.path.realpath(name)) for name in found if name and os.access(name, os.X_OK)), None)
+
+
 def inside(tools):
     """What a command of the project finds: the programs that are already installed for it, and nothing that leaves traces."""
     found = [f'{WORK}/{name}/{"bin" if name.endswith("venv") else ".bin"}' for name in tools]
-    return environment(PATH=':'.join([*found, '/usr/local/bin:/usr/bin:/bin']), PYTHONDONTWRITEBYTECODE='1', CI='1')
+    return environment(PATH=':'.join([*found, '/opt/agent/bin:/usr/local/bin:/usr/bin:/bin']), PYTHONDONTWRITEBYTECODE='1', CI='1')
 
 
 def program_path(program):
@@ -98,31 +121,39 @@ def _shells():
     return found
 
 
-def _closed(config, folder, tools):
+def _closed(config, folder, tools, shows):
     """Put a second jail in the place of every shell, so that no command an agent chooses has network or sees its session."""
     bwrap = os.path.realpath(shutil.which(config.bwrap) or '')
     if not bwrap.startswith('/usr/'):
         raise JailError('bubblewrap is not in /usr, so commands cannot be closed in.')
     script, listed = folder / 'closed', folder / 'tools'
     settings = ' '.join(f'--setenv {name} {shlex.quote(value)}' for name, value in inside(tools).items())
-    script.write_text(CLOSED.format(shared=SHARED, tools=TOOLS, work=WORK, account=ACCOUNT, largest=LARGEST, bwrap=bwrap, settings=settings), encoding='utf-8')
+    script.write_text(CLOSED.format(shared=SHARED, shown=SHOWN, tools=TOOLS, work=WORK, account=ACCOUNT, largest=LARGEST, bwrap=bwrap, settings=settings), encoding='utf-8')
     script.chmod(0o755)
     listed.write_text(''.join(f'{name}\n' for name in tools), encoding='utf-8')
-    line = ['--ro-bind', str(listed), '/opt/agent/tools', '--tmpfs', SHARED]
+    (folder / 'shown').mkdir(exist_ok=True)
+    line = ['--ro-bind', str(listed), '/opt/agent/tools', '--tmpfs', SHARED, '--bind', str(folder / 'shown'), SHOWN]
     for name, path in tools.items():
         line += ['--ro-bind', str(path), f'{TOOLS}/{name}']
     for real, name in _shells().items():
         line += ['--ro-bind', real, f'/opt/agent/shells/{name}']
     for real in _shells():
         line += ['--ro-bind', str(script), real]
+    if shows:
+        place = str(shows) if str(shows).startswith('/usr/') else f'{BROWSER}/{shows.name}'
+        (folder / 'picture').write_text(PICTURE.format(browser=shlex.quote(place), shown=SHOWN), encoding='utf-8')
+        (folder / 'picture').chmod(0o755)
+        line += ['--ro-bind', str(folder / 'picture'), '/opt/agent/bin/picture']
+        line += ['--ro-bind', str(shows.parent), BROWSER] if place != str(shows) else []
     return line
 
 
-def command(config, program, args, *, account_home, work=None, files=None, change=None, closed=True, tools=None):
+def command(config, program, args, *, account_home, work=None, files=None, change=None, closed=True, tools=None, shows=None):
     """Build the bubblewrap command for the program of an agent. The project copy and ``files`` are mounted read-only.
 
     ``change`` is a folder of this job, for an agent that works: the copy can be written and every shell opens the second jail.
     A program that closes its commands in by itself (``closed=False``) finds the ``tools`` of the project in the copy instead.
+    ``shows`` is a browser for taking pictures of what changed.
     """
     line = _base(config, network=True)
     executable = program_path(program)
@@ -139,7 +170,7 @@ def command(config, program, args, *, account_home, work=None, files=None, chang
         (change / 'empty').mkdir(exist_ok=True)
         line += ['--ro-bind', str(change / 'empty'), f'{WORK}/.git']
         if closed:
-            line += _closed(config, change, tools or {})
+            line += _closed(config, change, tools or {}, shows)
         else:
             for place, path in (tools or {}).items():
                 line += ['--ro-bind', str(path), f'{WORK}/{place}']

@@ -210,6 +210,7 @@ ones it finds and their versions.
 | `[programs] claude`, `[programs] codex` | name of the provider | Path of the official program |
 | `[sandbox] bwrap` | `"bwrap"` | bubblewrap program |
 | `[sandbox] read_only` | `[]` | Extra paths the agent may read |
+| `[sandbox] browser` | looks for one | Chromium or Chrome for the pictures that agents take. `"none"` turns them off |
 | `[[accounts]] name` | required | Local name of the account |
 | `[[accounts]] provider` | required | `"claude"` or `"codex"` |
 | `[[accounts]] home` | `~/.config/PROVIDER-profiles/NAME` | Session of that account |
@@ -483,6 +484,10 @@ the next step. The project manager never works, and neither does an agent that h
   the next message starts from the project as it is now. It is also refused when a file it needs has unsaved work.
 - The page marks the files that programs on your computer may use by themselves, such as `.claude/`, `.vscode/` or
   `.github/workflows/`. Read those before you accept.
+- When a change can be seen, the agent shows it with up to four pictures, next to its answer. It starts the project in its
+  closed sandbox and opens the page there, as a phone or as a computer. It needs Chromium, Chrome or the browser that
+  Playwright leaves in your computer: nothing is installed. Styles that a page takes from other sites are missing, because
+  there is no internet. Only Claude agents can do it for now: Codex closes its commands in too tightly to open a page.
 - When a difference is too long for the page, it says so, gives the command to read it on your server and asks again before
   accepting. Every file is always named.
 - Left out: links, files that Git ignores, files over 5 MB, and changes of more than 300 files or 20 MB.

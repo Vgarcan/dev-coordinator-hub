@@ -12,6 +12,8 @@ Each version has a Git tag, such as `v0.9.0`, so it can be looked at or put back
   **Discard** it, or write what should be different. Nothing reaches the project without you, and nothing goes to GitHub.
 - Write the test command of a project in its Team tab. The server runs it on a clean copy, and the agent corrects its own
   work up to twice when the tests fail because of it, always within the maximum of tokens.
+- Agents show what they changed: when it can be seen on a screen, they open the page inside their sandbox and put up to four
+  pictures next to their answer.
 - What an agent did before failing or reaching a limit is kept, and it goes on from there.
 - The Dashboard, the red numbers and the notices tell you that a change is ready.
 - What you write about a change that waits for you goes straight to the agent that made it, without passing through the
@@ -27,8 +29,8 @@ Each version has a Git tag, such as `v0.9.0`, so it can be looked at or put back
 - Corrected: saving something and opening another page at once took you back to the first one.
 
 Update the site first and then the runner, and its service with `runner/install.sh`, which now limits how many processes the
-agents can start. With an earlier runner, agents only read. Database change: `0024`, the changes of the agents, the permission
-of each one and the test command of each project.
+agents can start and keeps working when memory runs out. With an earlier runner, agents only read. Database changes: `0024`,
+the changes of the agents, the permission of each one and the test command of each project, and `0025`, their pictures.
 
 ## 0.16.0 · not in use yet
 

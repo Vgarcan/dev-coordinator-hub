@@ -118,6 +118,23 @@ The reader only sees "Something went wrong", so they cannot know what is missing
 Nothing else uses that date.""")
 
 
+def recipes(width=390, height=640):
+    """What an agent could show of its change: the list with the time of each recipe."""
+    from PIL import Image, ImageDraw, ImageFont
+    picture = Image.new('RGB', (width, height), '#f7f4ef')
+    draw, font = ImageDraw.Draw(picture), ImageFont.load_default
+    draw.rectangle((0, 0, width, 56), fill='#7a3b2e')
+    draw.text((20, 16), 'Cooking blog', fill='#ffffff', font=font(22))
+    for number, (name, time) in enumerate((('Lentil soup', '45 min'), ('Bread', ''), ('Rice with peas', '30 min'), ('Tomato salad', '10 min'))):
+        top = 84 + number * 92
+        draw.rounded_rectangle((20, top, width - 20, top + 72), 10, fill='#ffffff', outline='#dcd3ca', width=2)
+        draw.text((38, top + 24), name, fill='#2b2523', font=font(20))
+        draw.text((width - 110, top + 26), time, fill='#8a7f78', font=font(17))
+    out = BytesIO()
+    picture.save(out, 'PNG')
+    return out.getvalue()
+
+
 def screenshot():
     """What a reader could send: a page of the blog with an error on it."""
     from PIL import Image, ImageDraw, ImageFont
@@ -265,6 +282,8 @@ def fill(empty, month=False):
         turn(made, 1, 'manage', answered('assign', department='Development'), timedelta(minutes=13), 1_800)
         turn(made, 2, 'lead', answered('answer', answer='Each recipe has its time now, and the list shows it.'), timedelta(minutes=12), 9_400)
         last = turn(made, 3, 'lead', answered('answer', answer='The list failed for recipes without a time. They show nothing now, and there is a test for it.'), timedelta(minutes=10), 6_300)
+        for name, width in (('list', 390), ('list-computer', 900)):
+            made.pictures.create(job=last, name=name, **clean(BytesIO(recipes(width))))
         Work.objects.create(relay=made, job=last, branch=f'agents/{made.number}', base='a' * 40, commit='b' * 40, title='Show how long each recipe takes', moved=now,
                             test={'command': 'python manage.py test', 'ok': True, 'before': False, 'seconds': 14, 'tail': 'Found 23 tests.\n.......................\nRan 23 tests in 11.402s\n\nOK'}, files=[
                                 {'path': 'blog/models.py', 'state': 'changed', 'added': 1, 'removed': 0, 'binary': False,

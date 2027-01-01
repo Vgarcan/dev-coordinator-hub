@@ -11,9 +11,9 @@ SHOWN = 30  # Messages of a long thread. The earlier ones are one tap away.
 
 def told(relay):
     """Everything in a thread, oldest first. Each row says how to draw it."""
-    pictures = {}
+    pictures, taken = {}, {}
     for picture in relay.pictures.defer('data'):
-        pictures.setdefault(picture.entry_id, []).append(picture)
+        (taken if picture.job_id else pictures).setdefault(picture.job_id or picture.entry_id, []).append(picture)
     rows = [{'kind': 'owner', 'time': relay.created, 'text': relay.prompt, 'pictures': pictures.get(None, [])}]
     for entry in relay.entries.exclude(kind=Entry.Kind.DECISION):
         if entry.kind == Entry.Kind.COMMENT:
@@ -24,7 +24,8 @@ def told(relay):
             rows.append({'kind': 'owner', 'time': entry.answered, 'text': entry.answer, 'pictures': pictures.get(entry.pk, [])})
     for job in relay.jobs.select_related('project__runner').defer('instructions', 'prompt'):
         job.relay = relay
-        rows += [{**row, 'job': job, 'who': job.agent, 'time': job.finished or job.created} for row in _done(job, relay)]
+        rows += [{**row, 'job': job, 'who': job.agent, 'time': job.finished or job.created, 'pictures': () if number else taken.get(job.pk, ())}
+                 for number, row in enumerate(_done(job, relay))]
     rows += [{'kind': 'decided', 'time': work.moved, 'work': work} for work in relay.works.exclude(state__in=Work.OPEN)]
     return sorted(rows, key=lambda row: row['time'])
 

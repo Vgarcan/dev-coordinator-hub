@@ -62,6 +62,7 @@ class Config:
     programs: dict
     web_accounts: bool
     places: Places | None = None
+    browser: str = ''
 
     @property
     def private(self):
@@ -201,7 +202,7 @@ def load(path=None):
     url = check_url(_get(office, '[office]', 'url', str))
 
     limits = _table(data.get('limits', {}), '[limits]', ('timeout_minutes',))
-    sandbox = _table(data.get('sandbox', {}), '[sandbox]', ('bwrap', 'read_only'))
+    sandbox = _table(data.get('sandbox', {}), '[sandbox]', ('bwrap', 'read_only', 'browser'))
     state_home = os.environ.get('XDG_STATE_HOME') or '~/.local/state'
     state_dir = _path(_get(data, 'Configuration', 'state_dir', str, f'{state_home}/dch-runner'), base)
 
@@ -270,4 +271,5 @@ def load(path=None):
         poll_seconds=_number(office, '[office]', 'poll_seconds', 5, 1, 60),
         bwrap=_get(sandbox, '[sandbox]', 'bwrap', str, 'bwrap'), read_only=extra, state_dir=state_dir,
         programs=programs, web_accounts=_get(office, '[office]', 'web_accounts', bool, True), places=places,
+        browser=_get(sandbox, '[sandbox]', 'browser', str, ''),
     )

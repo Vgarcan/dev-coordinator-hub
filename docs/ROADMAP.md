@@ -76,6 +76,9 @@ In total 65,614 new tokens, and 246,158 from the cache. The counters of the acco
 21,893 went to trying to leave the sandbox with the real program. Reading and writing outside the copy, directly and through
 links, was refused, and its commands saw no session, no variables and no internet.
 
+Later that day, one more request on that copy: give the list of products a calm style and show it. 27,530 new tokens and 69 s.
+Three files, a test, and two pictures of the page with products in it, one as a phone and one as a computer.
+
 ## First real tests
 
 2026-12-31, with Haiku for everyone and this repository as the project. New tokens, without what came from the cache:

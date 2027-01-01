@@ -13,12 +13,13 @@ import subprocess
 import time
 
 from . import jail, projects, undo
-from .agent import Cancelled, plain, stop
+from .agent import SHOWS, Cancelled, plain, stop
 from .undo import UndoError, line, listed, run
 
 BRANCH = re.compile(r'agents/[1-9][0-9]{0,6}(-[1-9][0-9]?)?')
 FILES, LARGEST, TOTAL, MOST = 300, 5_000_000, 20_000_000, 300_000
 PATCH, PATCHES, SENT = 20_000, 120_000, 350_000
+PICTURE = 1_500_000
 TEST_SECONDS, TAIL = 600, 3000
 TOOLS = ('.venv', 'venv', 'node_modules')
 ANSI = re.compile(r'\x1b\[[0-9;?]*[A-Za-z]')
@@ -103,6 +104,23 @@ def _read(root, name):
         _fail(error)
     finally:
         os.close(place)
+
+
+def shown(folder):
+    """The pictures an agent took for the owner: their name and their bytes. Office makes its own copy of each one."""
+    found = []
+    try:
+        names = sorted(name for name in os.listdir(folder) if name.lower().endswith(('.jpg', '.jpeg', '.png')))
+    except OSError:
+        return found
+    for name in names:
+        try:
+            data = _read(folder, name)
+        except UndoError:
+            continue
+        if data.startswith((b'\xff\xd8\xff', b'\x89PNG')) and len(data) <= PICTURE and len(found) < SHOWS:
+            found.append((plain(name.rpartition('.')[0], 60), data))
+    return found
 
 
 def tip(project, branch):

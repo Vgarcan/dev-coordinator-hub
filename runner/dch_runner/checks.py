@@ -14,6 +14,7 @@ def run(config):
         yield 'Sandbox: commands of agents have no network and no session', ''
     except jail.JailError as error:
         yield 'Sandbox', str(error)
+    yield ('Browser for the pictures that agents take' if jail.browser(config) else 'No browser, so agents take no pictures'), ''
     for account in config.accounts:
         try:
             jail.program_path(account.program)

@@ -98,8 +98,8 @@ def arguments(account, job):
             '--no-session-persistence', '--max-turns', '120' if job.works else '60', '--json-schema', json.dumps(schema(job))]
     if job.works:
         args += ['--permission-mode', 'acceptEdits', '--allowedTools', 'Bash']
-    if job.pictures and job.kind != 'manage':
-        args += ['--add-dir', jail.PICTURES]
+    if folders := [*([jail.PICTURES] if job.pictures and job.kind != 'manage' else []), *([jail.SHOWN] if job.works else [])]:
+        args += ['--add-dir', *folders]
     if model := job.model or account.model:
         args += ['--model', model]
     if job.effort:
