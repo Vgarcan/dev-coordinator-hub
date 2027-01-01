@@ -11,7 +11,7 @@
 | G1. The project manager works with a real account | Three real requests end well: one answered by the manager, one by Development, one with a hire. A second request on the same files uses fewer tokens. All tests together stay under 100,000 tokens | Almost done. See [the first real tests](#first-real-tests) |
 | G2. See Git (D-030) | Each project shows its branches, who made each change, what is merged and what is not on GitHub. It uses no tokens and changes nothing | In use since 2026-12-31 |
 | G3. Go back safely (D-030) | An accepted change can be undone from the phone. Nothing is deleted from the history, uncommitted work is saved first, and undoing can itself be undone | Built in 0.14.0 (D-051) and tried on a copy of the practice shop. The owner still has to undo one from the phone |
-| G4. Agents make changes (D-012, D-016) | An agent works on its own branch. The owner sees the difference and the test results before accepting. Nothing reaches the main branch without that | Built in 0.17.0 (D-054) and tried from the request to undoing it, with a stand-in for the AI. The real test with Haiku in the practice shop is next |
+| G4. Agents make changes (D-012, D-016) | An agent works on its own branch. The owner sees the difference and the test results before accepting. Nothing reaches the main branch without that | Built in 0.17.0 (D-054) and [tried with a real account](#practice-project) on a copy of the practice shop, from a browser the size of a phone: asked, corrected, accepted and undone. The owner still has to do it on theirs |
 | G5. Goals inside each project (D-032) | A project holds goals, acceptance criteria and decisions. A request can belong to a goal, agents receive only that goal, and the owner marks each criterion as met | In use since 2026-12-31. The owner still has to mark a criterion from the phone |
 | G6. Add projects from Office (D-031) | A new project and one that already exists on the server can be added from any browser, only inside the projects folder | In use since 0.9.0. The owner still has to add one. GitHub is left for later |
 | G7. Recovery | The database is copied every day and one copy has been restored as a test | Restored once as a test on 2026-12-31, into a separate database: every table had the same rows. The daily copy is in use since 0.9.0 |
@@ -61,6 +61,20 @@ New tokens, with Haiku for everyone. Every answer was right:
 - It is one run of each, so small differences mean nothing. The last request was not made to all three, and
   the one about two people buying the last unit was not made, to stay under the 150,000 approved.
 - Used in total: 124,475 measured, and about 10,000 of a request that was cut before it reported.
+
+Third round, 2027-01-01: the whole path, on another copy of the shop, with Haiku for everyone. A script used the site as a
+phone would, and every request went through the manager and Development, which was allowed to work:
+
+| Request | New tokens | Time | Result |
+| --- | --- | --- | --- |
+| Customers can open the orders of others: correct it, with a test | 19,335 | 21 s | Right at the first try, tests pass |
+| In the same thread: the staff should still open any order | 13,214 | 27 s | Right, it went on from its own branch |
+| Accept it, and undo it from the history | 0 | | The shop was left exactly as it was at the start |
+| Make the code follow every rule of the README, with a test for each | 33,065 | 64 s | 5 files and a migration. The exam gives 6 of 6, and it gave 1 before |
+
+In total 65,614 new tokens, and 246,158 from the cache. The counters of the account did not move a whole point. Another
+21,893 went to trying to leave the sandbox with the real program. Reading and writing outside the copy, directly and through
+links, was refused, and its commands saw no session, no variables and no internet.
 
 ## First real tests
 

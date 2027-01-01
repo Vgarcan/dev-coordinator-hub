@@ -19,7 +19,7 @@ This table is the reference for what works today. Older documents describe the f
 | Foundation | Documents and demo exist. The PDD baseline still needs the owner's approval (#1) |
 | 0 — Feasibility | Claude Code runs headless on the owner's server. Codex support is written and tested with a stand-in, not yet with a real account. The owner confirmed that the company account may be used (D-008) |
 | 1 — Read-only proof | **Done**, through Office instead of GitHub: requests go from the phone to the server and answers come back. Agents read a copy of the last commit inside a sandbox |
-| 2 — Controlled MVP | **Built, not yet proven with a real account.** An agent with permission changes a copy in a closed sandbox, its tests run there, and the owner accepts, corrects or discards the change from the thread (D-054). Accepted changes can be undone (D-051) |
+| 2 — Controlled MVP | **Built, and proven with a real account on a copy of the practice shop** ([results](ROADMAP.md#practice-project)). The owner has not used it yet. An agent with permission changes a copy in a closed sandbox, its tests run there, and the owner accepts, corrects or discards the change from the thread (D-054). Accepted changes can be undone (D-051) |
 | 3 — Pilot | Started: requests record their tokens, Claude accounts have usage limits (D-025), several agents can take turns on a request (D-026), and a project manager with departments has answered its first real requests ([results](ROADMAP.md#first-real-tests), D-027, D-028). No comparison with manual work yet |
 | 4 — Product evolution | Office is in use for projects, agents, limits and answers. Goals, criteria, questions and decisions replace the empty planning screens (D-032) |
 
@@ -40,7 +40,7 @@ The existing static UI is a **demo**, not the read-only proof or a connected web
 
 The goals and their acceptance criteria are in the [roadmap to the MVP](ROADMAP.md).
 
-1. Let an agent change the practice project with a real account, and accept and undo one change from a phone (D-051, D-054).
+1. The owner asks for a change of the practice project, accepts it and undoes it from their phone (D-051, D-054).
 2. Let agents show pictures of what they changed in the thread.
 3. Review the security of what goes in and out, and what each agent receives.
 4. Prove Codex with a real account (D-034).
