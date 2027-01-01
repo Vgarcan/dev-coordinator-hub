@@ -33,18 +33,19 @@ class QuietHandler(SimpleHTTPRequestHandler):
 
 @contextmanager
 def pages():
-    """Serve only the public files from a temporary Pages document root."""
+    """Serve only the public files, where GitHub Pages serves them from the main branch."""
     with TemporaryDirectory() as temp:
         prefix = Path(temp) / 'dev-coordinator-hub'
         static = prefix / 'backend/dashboard/static'
         static.mkdir(parents=True)
-        (prefix / 'index.html').symlink_to(ROOT / 'docs/demo.html')
+        (prefix / 'docs').mkdir()
+        (prefix / 'docs/demo.html').symlink_to(ROOT / 'docs/demo.html')
         (static / 'dashboard').symlink_to(ROOT / 'backend/dashboard/static/dashboard')
         handler = partial(QuietHandler, directory=temp)
         with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server:
             Thread(target=server.serve_forever, daemon=True).start()
             try:
-                yield f'http://127.0.0.1:{server.server_port}/{prefix.name}/'
+                yield f'http://127.0.0.1:{server.server_port}/{prefix.name}/docs/demo.html'
             finally:
                 server.shutdown()
 

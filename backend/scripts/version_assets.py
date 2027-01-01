@@ -19,7 +19,7 @@ def digest(path):
 def updates():
     demo = STATIC / 'js/demo.js'
     source = demo.read_text()
-    revised = re.sub(r"(fetch\('backend/dashboard/static/dashboard/data/workspace.json)(?:\?v=[a-f0-9]+)?(')",
+    revised = re.sub(r"(fetch\('\.\./backend/dashboard/static/dashboard/data/workspace.json)(?:\?v=[a-f0-9]+)?(')",
                      lambda match: match[1] + '?v=' + digest(STATIC / 'data/workspace.json') + match[2], source)
     yield demo, source, revised
     # The JS digest must use the revised JSON reference during a write pass.

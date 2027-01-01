@@ -17,11 +17,11 @@ An auditable, human-supervised development coordinator: ask for work from the ph
 
 ## Try the public demo
 
-[Dev Coordination Hub — GitHub Pages](https://vgarcan.github.io/dev-coordinator-hub/)
+[Dev Coordination Hub — GitHub Pages](https://vgarcan.github.io/dev-coordinator-hub/docs/demo.html)
 
-The **read-only cockpit** groups nine modules under Planning, Delivery and Coordination. Select [Design System](https://vgarcan.github.io/dev-coordinator-hub/#overview?project=ui) to follow a user story through its sprint, work items and discussion. The public demo uses fictional data only.
+The **read-only cockpit** groups nine modules under Planning, Delivery and Coordination. Select [Design System](https://vgarcan.github.io/dev-coordinator-hub/docs/demo.html#overview?project=ui) to follow a user story through its sprint, work items and discussion. The public demo uses fictional data only.
 
-Tap **Guide** in the top bar (bottom bar on phones) for a short tour. In [Work](https://vgarcan.github.io/dev-coordinator-hub/#tasks), expand a message count to follow a discussion or preview a sample reply locally. Nothing is sent or saved.
+Tap **Guide** in the top bar (bottom bar on phones) for a short tour. In [Work](https://vgarcan.github.io/dev-coordinator-hub/docs/demo.html#tasks), expand a message count to follow a discussion or preview a sample reply locally. Nothing is sent or saved.
 
 Agents work inside the private site. Nothing outside it can send them work or read their messages.
 

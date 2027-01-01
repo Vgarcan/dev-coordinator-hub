@@ -101,7 +101,7 @@
   function gallery(items=[]) {
     const allowed=new Set(['work-390.jpg','work-1280.jpg']);
     return '<div class="dc-evidence-grid">'+items.filter(item=>allowed.has(item.file)).map(item=>{
-      const url='backend/dashboard/static/dashboard/evidence/'+item.file;
+      const url='../backend/dashboard/static/dashboard/evidence/'+item.file;
       return '<figure><a href="'+url+'" target="_blank" rel="noopener"><img loading="lazy" src="'+url+'" alt="'+e(item.caption)+'"></a><figcaption>'+e(item.caption)+'</figcaption></figure>';
     }).join('')+'</div>';
   }
@@ -362,7 +362,7 @@
   async function load() {
     loading.hidden=false;
     try {
-      const response=await fetch('backend/dashboard/static/dashboard/data/workspace.json?v=8bc321efc510',{cache:'no-store'});
+      const response=await fetch('../backend/dashboard/static/dashboard/data/workspace.json?v=8bc321efc510',{cache:'no-store'});
       if(!response.ok) throw new Error('Could not fetch examples');
       data=await response.json();
       for (const group of data.modules) {
