@@ -43,6 +43,7 @@ The goals and their acceptance criteria are in the [roadmap to the MVP](ROADMAP.
 1. The owner asks for a change of the practice project, accepts it and undoes it from their phone (D-051, D-054).
 2. The owner makes the limited key of GitHub, brings a repository and sends a change (D-055).
 3. The owner reads the files of a project from their phone, and decides whether they also want to change them there (D-037).
+4. The owner keeps a test key of a service they use and checks a change with it (D-038).
 
 ## Definition of done
 

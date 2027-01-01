@@ -7,8 +7,11 @@ import ipaddress
 import re
 import socket
 import threading
+import time
 
 HEAD, WAIT, IDLE, AT_ONCE = 8192, 15, 120, 20
+# Ways to write an address of the old kind inside one of the new kind, and the private ones of before.
+INSIDE = [ipaddress.ip_network(net) for net in ('::/96', '64:ff9b::/96', '64:ff9b:1::/48', '2001::/32', '2002::/16', 'fec0::/10')]
 ASKED = re.compile(rb'CONNECT ([A-Za-z0-9.-]{1,253}):([0-9]{1,5}) HTTP/1\.[01]')
 
 
@@ -20,7 +23,19 @@ def outside(host, port):
         about = getattr(about, 'ipv4_mapped', None) or about
         if not about.is_global or about.is_multicast:
             raise OSError('It leads to this computer or to the network around it.')
+        if about.version == 6 and any(about in net for net in INSIDE) or _own(about):
+            raise OSError('It leads to this computer or to the network around it.')
     return found
+
+
+def _own(about):
+    """Whether it is an address of this computer, which only then can be taken."""
+    with socket.socket(socket.AF_INET6 if about.version == 6 else socket.AF_INET, socket.SOCK_DGRAM) as trial:
+        try:
+            trial.bind((str(about), 0))
+            return True
+        except OSError:
+            return False
 
 
 class Gate:
@@ -49,6 +64,7 @@ class Gate:
 
     def _wait(self):
         while True:
+            self.turns.acquire()  # The rest wait outside, where they take nothing from the runner.
             try:
                 inner = self.door.accept()[0]
             except OSError:
@@ -59,12 +75,10 @@ class Gate:
         outer = None
         self.open.add(inner)
         try:
-            with self.turns:
-                inner.settimeout(WAIT)
-                outer, rest = self._ask(inner)
-                if outer:
-                    self.open.add(outer)
-                    self._carry(inner, outer, rest)
+            outer, rest = self._ask(inner)
+            if outer:
+                self.open.add(outer)
+                self._carry(inner, outer, rest)
         except OSError:
             pass
         finally:
@@ -72,11 +86,13 @@ class Gate:
                 if item:
                     self.open.discard(item)
                     item.close()
+            self.turns.release()
 
     def _ask(self, inner):
         """Read what it wants and open it, or say no."""
-        data = b''
+        data, end = b'', time.monotonic() + WAIT
         while b'\r\n\r\n' not in data:
+            inner.settimeout(max(.01, end - time.monotonic()))  # All of it in that time, and not each letter.
             piece = inner.recv(4096)
             data += piece
             if not piece or len(data) > HEAD:
@@ -89,6 +105,7 @@ class Gate:
                 self.refused.append(name)
             inner.sendall(b'HTTP/1.1 403 Not an address of these keys\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
             return None, b''
+        inner.settimeout(WAIT)
         host, port = name.rsplit(':', 1)
         for address in self._places(host, int(port)):
             try:

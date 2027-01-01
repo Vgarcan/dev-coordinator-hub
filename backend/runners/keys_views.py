@@ -22,7 +22,7 @@ def deciding(view):
     def wrapped(request, pk):
         project = get_object_or_404(Project.objects.select_related('runner'), pk=pk)
         problem = ('Type the code from your phone first.' if not unlocked(request) else
-                   'This server cannot keep keys for this project.' if not keys.possible(project) else view(request, project))
+                   'This server cannot give variables to this project.' if not keys.possible(project) else view(request, project))
         if problem:
             messages.error(request, problem)
         return redirect('runners:keys', pk)
@@ -36,7 +36,7 @@ def index(request, pk):
     rows, trials = keys.listed(project), list(project.trials.all()[:3])
     name = request.GET.get('name', '')
     return render(request, 'runners/keys.html', {
-        'project': project, 'tabs': tabs.of_project(project, 'team'), 'possible': keys.possible(project), 'rows': rows, 'trials': trials,
+        'project': project, 'tabs': tabs.of_project(project, 'team'), 'possible': keys.possible(project), 'ready': keys.ready(project), 'order': keys.order(project), 'rows': rows, 'trials': trials,
         'edit': next((row for row in rows if row['name'] == name), None), 'real': [row for row in rows if row['held']],
         'reach': sorted({host for items in project.held.values() for host in items}), 'changes': keys.changes(project), 'chosen': lists.number(request, 'change'),
         'busy': any(trial.is_open for trial in trials), 'moving': any(row['item'] and row['item'].moving for row in rows),
@@ -47,22 +47,24 @@ def index(request, pk):
 def save(request, project):
     """Keep a variable. Its real key arrives closed, and waits here until the server takes it."""
     name, test, closed = request.POST.get('name', '').strip(), request.POST.get('test', '').strip(), request.POST.get('sealed', '')
-    sealed, held = keys.sealed(closed) if closed else None, name in project.held
+    sealed, held, proof = keys.sealed(closed) if closed else None, name in project.held, request.POST.get('proof', '')
     if not keys.valid(name):
         return 'Write a name such as SHOP_API_KEY: capital letters, numbers and underscores. A few names belong to the system.'
     if len(test) > keys.TEST or not test.isprintable():
         return f'The test value has to be one line of {keys.TEST} characters at most.'
     if keys.REAL.search(test):
         return 'That test value looks like a real key, and agents would read it. Write it as the real key and leave an invented one for them.'
-    if closed and not sealed:
+    if closed and not (sealed and keys.PROOF.fullmatch(proof)):
         return 'The real key did not arrive closed, so it was not kept. Load the page again and type it once more.'
+    if sealed and not keys.ready(project):
+        return f'{project.runner.name} has no keys password yet.'
     if not test and not sealed and not held:
         return 'Write a test value, a real key or both.'
     with transaction.atomic():
         Project.objects.select_for_update().get(pk=project.pk)
         if not project.variables.filter(name=name).exists() and project.variables.count() >= keys.MANY:
             return f'A project can have {keys.MANY} at most.'
-        values = {'test': test, 'leaving': False, 'problem': '', 'moved': timezone.now(), 'mark': keys.mark(), **({'sealed': sealed} if sealed else {})}
+        values = {'test': test, 'leaving': False, 'problem': '', 'moved': timezone.now(), 'mark': keys.mark(), **({'sealed': sealed, 'proof': proof} if sealed else {})}
         Variable.objects.update_or_create(project=project, name=name, defaults=values)
     note(request, f'{project.title}: {name} saved{", with a new real key on its way to " + project.runner.name if sealed else ""}.')
 
@@ -89,17 +91,24 @@ def command(request, project):
 
 @deciding
 def check(request, project):
-    """Run it once, on exactly what was on the screen."""
+    """Run it once, on exactly what was on the screen and signed there."""
     keys.settle()
+    proof = request.POST.get('proof', '')
     chosen = request.POST.get('change', '')
     work = keys.changes(project).filter(commit=chosen).first() if chosen else None
     if not project.check_command or not project.held:
         return 'Write the command of the check and keep a real key first.'
+    if not keys.ready(project):
+        return f'{project.runner.name} has no keys password yet.'
+    if request.POST.get('order') != keys.order(project):
+        return 'The project, its command or a test value has changed since you looked. Read it again.'
+    if not keys.PROOF.fullmatch(proof):
+        return 'The check was not signed in your browser, so it was not asked for. Load the page again and type the keys password.'
     if chosen and not work:
         return 'That change is not the one you were looking at. Read it again.'
     with transaction.atomic():
         Project.objects.select_for_update().get(pk=project.pk)
         if project.trials.filter(state__in=Trial.OPEN).exists():
             return 'A check is running already.'
-        keys.check(project, request.user.get_username(), work)
+        keys.check(project, request.user.get_username(), proof, work)
     note(request, f'{project.title}: check with the real keys of {f"“{work.title}”" if work else "the project as it is"}.')

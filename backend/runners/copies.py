@@ -50,9 +50,12 @@ def _run(line, **extra):
     return result.stdout
 
 
+PRIVATE = ('runners_reading', 'runners_trial')  # What was read of the projects, or said with real keys.
+
+
 def _postgres(path):
     data = connection.settings_dict
-    line = ['pg_dump', '--format=custom', '--file', str(path), '--exclude-table-data=public.runners_reading', '--exclude-table-data=public.runners_trial']  # What is read of the projects, or said with real keys.
+    line = ['pg_dump', '--format=custom', '--file', str(path), *(f'--exclude-table-data=public.{table}' for table in PRIVATE)]
     # The password travels in the environment, so it does not appear in the list of processes.
     _run(line, PGDATABASE=str(data['NAME']), PGUSER=data['USER'], PGPASSWORD=data['PASSWORD'], PGHOST=data['HOST'], PGPORT=str(data['PORT']))
     if 'TABLE DATA public runners_project ' not in _run(['pg_restore', '--list', str(path)]):
@@ -64,6 +67,10 @@ def _sqlite(path):
     copy = sqlite3.connect(path)
     try:
         connection.connection.backup(copy)
+        for table in PRIVATE:
+            copy.execute(f'DELETE FROM {table}')
+        copy.commit()
+        copy.execute('VACUUM')  # Deleted rows stay in the file until then.
         if copy.execute('PRAGMA integrity_check').fetchone() != ('ok',):
             raise CopyError('The copy is damaged.')
     finally:

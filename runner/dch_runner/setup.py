@@ -127,7 +127,10 @@ def projects_folder(path, folder, existing=()):
     before = path.read_text(encoding='utf-8')
     rest = re.sub(r'(?m)^\[projects\][^\n]*\n(?:(?!\[)[^\n]*(?:\n|\Z))*', '', before)
     roots = ', '.join(toml_text(Path(item).expanduser().resolve()) for item in existing)
-    write_private(path, f'{rest.rstrip()}\n\n[projects]\nfolder = {toml_text(name)}\nexisting = [{roots}]\n')
+    # Saying no to the keys of projects is a decision of its own, so choosing the folder again does not undo it.
+    places = load(path).places
+    closed = 'keys = false\n' if places and not places.keys else ''
+    write_private(path, f'{rest.rstrip()}\n\n[projects]\nfolder = {toml_text(name)}\nexisting = [{roots}]\n{closed}')
     try:
         return load(path)
     except ConfigError:

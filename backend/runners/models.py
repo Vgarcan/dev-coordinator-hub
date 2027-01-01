@@ -24,6 +24,7 @@ THREADS_SINCE = (0, 16)
 WORKS_SINCE = (0, 17)
 GITHUB_SINCE = (0, 18)
 FILES_SINCE = (0, 19)
+KEYS_SINCE = (0, 20)
 HISTORY_SINCE = '0.6.0'
 HIRES = QUESTIONS = 3  # The most of each after a message of the owner.
 FRESH = timedelta(minutes=5)  # How long to trust a reading of the plan that says no, or says nothing.
@@ -121,6 +122,11 @@ class Runner(models.Model):
     def can_work(self):
         """Whether its program knows how to keep what agents change, test it and join it."""
         return self.at_least(WORKS_SINCE)
+
+    @property
+    def knows_keys(self):
+        """Whether its program gives the variables of a project to its commands."""
+        return self.at_least(KEYS_SINCE)
 
     @property
     def knows_github(self):
@@ -474,6 +480,7 @@ class Variable(models.Model):
     name = models.CharField(max_length=64)
     test = models.CharField(max_length=500, blank=True)
     sealed = models.JSONField(null=True, blank=True)  # On its way to the server, which is the only one that can open it.
+    proof = models.CharField(max_length=100, blank=True)  # That it was the owner: signed in the browser with a password that never comes here.
     leaving = models.BooleanField(default=False)  # The server still has to forget it.
     mark = models.CharField(max_length=32, blank=True)  # Says which order an answer is about.
     problem = models.CharField(max_length=300, blank=True)
@@ -503,6 +510,8 @@ class Trial(models.Model):
     commit = models.CharField(max_length=64)
     title = models.CharField(max_length=150, blank=True)
     command = models.CharField(max_length=200)
+    given = models.JSONField(default=dict, blank=True)  # The test values of that moment, which are signed too.
+    proof = models.CharField(max_length=100, blank=True)
     state = models.CharField(max_length=7, choices=State.choices, default=State.ASKED)
     ok = models.BooleanField(default=False)
     said = models.JSONField(null=True, blank=True)  # How it ended, how long it took and where it tried to go.

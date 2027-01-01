@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from . import __version__, checks, github, jail, places, programs, projects, providers, setup
+from . import __version__, checks, github, jail, keys, places, programs, projects, providers, setup
 from .config import PROVIDERS, ConfigError, default_path, load
 from .office import Office, OfficeError
 from .worker import run
@@ -64,6 +64,24 @@ def github_key(path, options):
         else:
             print('It will not. To change it: dch-runner github --public yes')
     print('Office will show them within a minute, in New project.')
+
+
+def keys_password(path, options):
+    config = load(path)
+    if not config.places:
+        raise ConfigError('First choose the folder for projects: dch-runner projects ~/projects')
+    if not keys.allowed(config):
+        raise ConfigError(f'This server does not keep keys of projects. See "keys" in {path}')
+    if keys.stamp(config) and input('There is a keys password already. Make a new one? The old one stops working, and the keys stay. [y/N] ').strip().lower() not in ('y', 'yes'):
+        return 0
+    try:
+        keys.public(config)
+        made = keys.password(config)
+    except keys.KeyProblem as error:
+        print(f'Error: {error}', file=sys.stderr)
+        return 1
+    print(f'The keys password of {config.name}:\n\n    {made}\n\nKeep it now in the password manager of your phone: it is not shown again.')
+    print('Office asks for it when you keep a real key or use them. It stays in your browser, and Office never receives it.')
 
 
 def pair(path, options):
@@ -185,6 +203,7 @@ def main(argv=None):
     item = commands.add_parser('github', help='gives Office a limited key of GitHub, to bring projects and send changes')
     item.add_argument('--forget', action='store_true', help='removes the key from this server')
     item.add_argument('--public', choices=('yes', 'no'), help='whether Office may send to public repositories')
+    commands.add_parser('keys', help='makes the password that signs the use of the real keys of projects')
     item = commands.add_parser('login', help='signs in to an account, in this terminal')
     item.add_argument('account')
     commands.add_parser('doctor', help='checks this server')
@@ -205,7 +224,7 @@ def main(argv=None):
     try:
         if options.command == 'run':
             return run(load(path), once=options.once)
-        return {'setup': install, 'pair': pair, 'scan': scan, 'allow': allow, 'projects': projects_folder, 'github': github_key, 'login': login,
+        return {'setup': install, 'pair': pair, 'scan': scan, 'allow': allow, 'projects': projects_folder, 'github': github_key, 'keys': keys_password, 'login': login,
                 'doctor': doctor, 'service': service, 'update': update, 'back': back}[options.command](path, options)
     except (ConfigError, OfficeError, jail.JailError) as error:
         print(f'Error: {error}', file=sys.stderr)

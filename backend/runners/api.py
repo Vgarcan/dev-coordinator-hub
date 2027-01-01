@@ -215,8 +215,8 @@ def read_held(row):
 
 
 def read_seal(body):
-    """What closes a key for this server. It is public: with it nobody can open anything."""
-    if not re.fullmatch(r'[A-Za-z0-9+/]{0,1200}={0,2}', text(body, 'seal', 1200, required=False)):
+    """What closes a key for this server, and the proof that it is its own. It is public: with it nobody can open or sign anything."""
+    if not re.fullmatch(r'(?:[A-Za-z0-9+/]{1,1100}={0,2}\.[A-Za-z0-9+/]{16,40}={0,2}\.[A-Za-z0-9+/]{43}=)?', text(body, 'seal', 1200, required=False)):
         raise BadRequest('Invalid seal')
     return body.get('seal', '')
 

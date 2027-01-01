@@ -64,7 +64,7 @@ class WorkspaceTests(RunnerBase):
         Entry.objects.create(project=managed, relay=relay, kind='question', author='head', text='Which?')
         History.objects.create(project=managed, mark='m', seen=timezone.now(), data={
             'branch': 'x', 'base': 'main', 'base_commit': '', 'remote': '', 'changed': 0, 'more': False, 'branches': [], 'commits': []})
-        Runner.objects.update(places={'folder': 'mine', 'existing': ['site']}, version='0.19.0')
+        Runner.objects.update(places={'folder': 'mine', 'existing': ['site']}, version='0.20.0')
         type(managed).objects.filter(pk=managed.pk).update(changeable=True, commit='a' * 40)
         Project.objects.filter(pk=managed.pk).update(held={'SHOP_KEY': []}, check_command='make pay')
         Runner.objects.update(seal='TUlJQ')

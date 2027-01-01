@@ -4,28 +4,29 @@
 {% block crumb %} / <a href="{% url 'runners:index' %}">Projects</a>{% endblock %}
 {% block content %}
 {% include 'runners/_project_head.html' %}
-{% if not possible %}<div class="dc-panel"><p class="dc-empty-state">{% if not project.runner.can_work or not project.changeable %}Only projects in the projects folder of {{ project.runner.name }} can have keys.{% else %}{{ project.runner.name }} does not keep keys yet. Its program has to be 0.20 or later, with openssl installed.{% endif %}</p></div>
+{% if not possible %}<div class="dc-panel"><p class="dc-empty-state">{% if not project.runner.can_work or not project.changeable %}Only projects in the projects folder of {{ project.runner.name }} can have keys.{% else %}{{ project.runner.name }} cannot give variables to a project yet. Its program has to be 0.20 or later.{% endif %}</p></div>
 {% else %}
 {% if not unlocked %}{% include 'runners/_unlock.html' with next=after reason='To change or use them,' %}{% endif %}
 <div class="rn-split"><div class="dc-stack">
   <section class="dc-panel" id="keys" data-live{% if moving %} data-open{% endif %}><header class="dc-panel-head"><h2>Keys and variables{% why 'keys' %}</h2>{% if unlocked and edit %}<a href="{% url 'runners:keys' project.pk %}#write">Add another →</a>{% endif %}</header>
     {% for row in rows %}<div class="rn-row"><span class="rn-copy rn-lines"><strong class="rn-name">{{ row.name }}</strong>
       <small>{% if row.test %}Agents use <code>{{ row.test|truncatechars:60 }}</code>{% else %}Agents only know its name{% endif %}</small>
-      <small>{% if row.item.leaving %}{{ project.runner.name }} has to forget it…{% elif row.item.sealed is not None %}The real key is on its way to {{ project.runner.name }}…{% elif row.held %}Real key on {{ project.runner.name }}, {% if row.hosts %}only for {{ row.hosts|join:", " }}{% else %}with no way out{% endif %}{% else %}No real key{% endif %}</small>
+      <small>{% if row.item.leaving %}{{ project.runner.name }} has to forget it…{% elif row.item.sealed is not None %}The real key is on its way to {{ project.runner.name }}…{% elif row.held %}Real key on {{ project.runner.name }}, {% if row.hosts %}for {{ row.hosts|join:", " }}{% else %}for no address{% endif %}{% else %}No real key{% endif %}</small>
       {% if row.item.problem %}<small class="rn-problem">{{ row.item.problem }}</small>{% endif %}</span>
       {% if unlocked and not row.item.leaving %}<a class="dc-button" href="?name={{ row.name }}#write">Edit</a>{% endif %}</div>
     {% empty %}<p class="dc-empty-state">If this project reads keys or settings from its environment, write them here. Agents get an invented value and never the real one.</p>{% endfor %}</section>
 
   {% if unlocked %}<section class="dc-panel" id="write"><header class="dc-panel-head"><h2>{% if edit %}Edit {{ edit.name }}{% else %}Add one{% endif %}</h2></header>
-    <form class="dc-panel-inner rn-form" method="post" action="{% url 'runners:key-save' project.pk %}" data-seal="{{ project.runner.seal }}" data-project="{{ project.key }}">{% csrf_token %}
+    <form class="dc-panel-inner rn-form" method="post" action="{% url 'runners:key-save' project.pk %}" data-sign="key" data-seal="{{ project.runner.seal }}" data-project="{{ project.key }}">{% csrf_token %}
       <div class="rn-full"><label for="key-name">Name</label><input id="key-name" name="name" maxlength="64" value="{{ edit.name }}" {% if edit %}readonly{% endif %} placeholder="SHOP_API_KEY" pattern="[A-Z][A-Z0-9_]+" title="Capital letters, numbers and underscores" autocapitalize="characters" autocomplete="off" spellcheck="false" required></div>
       <div class="rn-full"><label for="key-test">Test value, for agents and tests</label><input id="key-test" name="test" maxlength="500" value="{{ edit.test }}" placeholder="test-key-123" autocapitalize="none" autocomplete="off" spellcheck="false">
         <p class="rn-help">Agents read it, so it reaches the company of their AI. Invent it.</p></div>
-      <div class="rn-full"><label for="key-real">{% if edit.held %}New real key, to replace the one on {{ project.runner.name }}{% else %}Real key, if it has one{% endif %}</label><textarea class="rn-covered" id="key-real" rows="2" data-real autocapitalize="none" autocomplete="off" spellcheck="false"></textarea>
+      {% if ready %}<div class="rn-full"><label for="key-real">{% if edit.held %}New real key, to replace the one on {{ project.runner.name }}{% else %}Real key, if it has one{% endif %}</label><textarea class="rn-covered" id="key-real" rows="2" data-real autocapitalize="none" autocomplete="off" spellcheck="false"></textarea>
         <p class="rn-help">It is closed in this browser. Only {{ project.runner.name }} can open it, and nobody can read it back.</p></div>
       <div class="rn-full"><label for="key-hosts">The real key may only go to</label><input id="key-hosts" data-hosts value="{{ edit.hosts|join:", " }}" placeholder="api.example.com" inputmode="url" autocapitalize="none" autocomplete="off" spellcheck="false">
         <p class="rn-help">Up to 5 addresses. To change them, type the key again. Empty means nowhere.</p></div>
-      <input type="hidden" name="sealed"><p class="dc-error rn-full" data-wrong role="alert" hidden></p>
+      {% include 'runners/_word.html' with id='key-word' real_only=True %}<input type="hidden" name="sealed">
+      {% else %}<p class="rn-help rn-full">To keep real keys too, run <code>dch-runner keys</code> once in the terminal of {{ project.runner.name }}. It gives you a password that this page asks for.</p>{% endif %}
       <button class="dc-button dc-button-primary">Save</button></form>
     {% if edit %}<form class="dc-panel-inner" method="post" action="{% url 'runners:key-remove' project.pk %}">{% csrf_token %}<button class="dc-button" name="name" value="{{ edit.name }}" data-title="Remove {{ edit.name }}?" data-confirm="{% if edit.held %}{{ project.runner.name }} forgets its real key too. Nobody can read it back, so keep your own copy.{% else %}Agents and tests stop finding it.{% endif %}">Remove</button></form>{% endif %}</section>{% endif %}
 </div><aside class="dc-stack"><section class="dc-panel" id="check" data-live{% if busy or moving %} data-open{% endif %}><header class="dc-panel-head"><h2>Check with the real keys{% why 'check' %}</h2></header>
@@ -33,12 +34,13 @@
   {% else %}{% if project.check_command %}<div class="dc-panel-inner dc-stack">
     <ul class="rn-points"><li>Runs <code>{{ project.check_command }}</code> on {{ project.runner.name }}, once.</li>
       <li>It gets {% for row in real %}{{ row.name }}{% if not forloop.last %}, {% endif %}{% endfor %}.</li>
-      <li>{% if reach %}It can only connect to {{ reach|join:", " }}.{% else %}It cannot connect to anything.{% endif %}</li>
+      <li>{% if reach %}It can only connect to {{ reach|join:", " }}.{% if real|length > 1 and reach|length > 1 %} Each of them could receive any of these keys.{% endif %}{% else %}It cannot connect to anything.{% endif %}</li>
       <li>Only you see how it ends.</li></ul>
     {% if busy %}<p class="rn-now" aria-live="polite">{% if project.runner.online %}{{ trials.0.get_state_display }}…{% else %}{{ project.runner.name }} is not connected now.{% endif %}</p>
-    {% elif unlocked %}<form class="rn-form" method="post" action="{% url 'runners:key-check' project.pk %}">{% csrf_token %}
-      <div class="rn-full"><label for="check-what">What to check</label><select id="check-what" name="change"><option value="">The project as it is now</option>{% for work in changes %}<option value="{{ work.commit }}" {% if work.pk == chosen %}selected{% endif %}>Change: {{ work.title|truncatechars:60 }}</option>{% endfor %}</select></div>
-      <button class="dc-button dc-button-primary" data-title="Use the real keys now?" data-confirm="The code of the project receives them. If you chose a change, read it whole first: an agent wrote it.">Check it</button></form>{% endif %}
+    {% elif unlocked and ready %}<form class="rn-form" method="post" action="{% url 'runners:key-check' project.pk %}" data-sign="check" data-seal="{{ project.runner.seal }}" data-project="{{ project.key }}">{% csrf_token %}<input type="hidden" name="order" value="{{ order }}">
+      <div class="rn-full"><label for="check-what">What to check</label><select id="check-what" name="change"><option value="">The project as it is now</option>{% for work in changes %}<option value="{{ work.commit }}" data-branch="{{ work.branch }}" {% if work.pk == chosen %}selected{% endif %}>Change: {{ work.title|truncatechars:60 }}</option>{% endfor %}</select></div>
+      {% include 'runners/_word.html' with id='check-word' %}
+      <button class="dc-button dc-button-primary" data-title="Use the real keys now?" data-confirm="It runs “{{ project.check_command }}”, and the code of the project receives them. If you chose a change, read it whole first: an agent wrote it.">Check it</button></form>{% endif %}
     {% for work in changes %}<p class="rn-help"><a href="{% url 'runners:relay' work.relay_id %}#decide">Read “{{ work.title|truncatechars:60 }}” first →</a></p>{% endfor %}</div>{% endif %}
   {% for trial in trials %}{% if not trial.is_open %}<div class="rn-row"><span class="rn-copy rn-lines"><strong>{% if trial.state == 'failed' %}Not checked{% elif trial.ok %}It works{% else %}<span class="rn-problem">It does not work</span>{% endif %}</strong>
     <small>{{ trial.title|default:"The project" }} · <code>{{ trial.commit|slice:":7" }}</code> · {{ trial.created|ago }}</small>

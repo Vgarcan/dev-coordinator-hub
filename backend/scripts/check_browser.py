@@ -1153,7 +1153,8 @@ def half():
     """What closes a key for the server of this journey. The other half stays here, as it does in a real one."""
     from dch_runner import keys
     SERVER.path.parent.mkdir(exist_ok=True)
-    return keys.public(SERVER)
+    SERVER.word = keys.password(SERVER)
+    return keys.seal(SERVER)
 
 
 def check_keys(browser, address, session):
@@ -1176,9 +1177,9 @@ def check_keys(browser, address, session):
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (name, width)
             page.screenshot(path=EVIDENCE / f'{name}-{width}.png', full_page=True)
 
-    def write(name, test, value='', hosts=''):
-        for label, words in (('Name', name), ('Test value, for agents and tests', test), ('Real key, if it has one', value), ('The real key may only go to', hosts)):
-            main.get_by_label(label).fill(words)
+    def write(name, test, value='', hosts='', word=''):
+        for label, words in (('Name', name), ('Test value, for agents and tests', test), ('Real key, if it has one', value), ('The real key may only go to', hosts), ('Keys password', word)):
+            main.locator('#write').get_by_label(label, exact=True).fill(words)
         main.locator('#write').get_by_role('button', name='Save').click()
     page.goto(address + '/runners/projects/2/?tab=team')
     page.evaluate('window.sameDocument = true')
@@ -1188,21 +1189,25 @@ def check_keys(browser, address, session):
     shot('keys-empty')
     write('SHOP_MODE', 'test')
     expect(main.locator('#keys')).to_contain_text('Agents use test')
-    write('PAYMENTS_KEY', 'pay-test-1234', 'short')
-    expect(main.locator('[data-wrong]')).to_contain_text('between 8 and 4000')
-    write('PAYMENTS_KEY', 'pay-test-1234', real, 'not an address')
-    expect(main.locator('[data-wrong]')).to_contain_text('up to 5 addresses')
-    write('PAYMENTS_KEY', 'pay-test-1234', real, 'https://api.example.com/v1/, pay.example.com:8443')
+    write('PAYMENTS_KEY', 'pay-test-1234', real)
+    expect(main.locator('#write [data-wrong]')).to_contain_text('Type the keys password')
+    write('PAYMENTS_KEY', 'pay-test-1234', real, 'api.example.com', 'abcd-efgh-jkmn-pqrs')
+    expect(main.locator('#write [data-wrong]')).to_contain_text('not the keys password')
+    write('PAYMENTS_KEY', 'pay-test-1234', 'short', word=SERVER.word)
+    expect(main.locator('#write [data-wrong]')).to_contain_text('between 8 and 4000')
+    write('PAYMENTS_KEY', 'pay-test-1234', real, 'not an address', SERVER.word)
+    expect(main.locator('#write [data-wrong]')).to_contain_text('up to 5 addresses')
+    write('PAYMENTS_KEY', 'pay-test-1234', real, 'https://api.example.com/v1/, pay.example.com:8443', SERVER.word.upper())
     expect(main.locator('#keys')).to_contain_text('on its way to home')
     shot('keys-sent')
     order = server('claim')['key']
     answer = keys.attend(SERVER, order)
     assert keys.values(SERVER, 'code/cooking-blog')['PAYMENTS_KEY'] == (real, ['api.example.com', 'pay.example.com:8443']), answer
-    for piece in ('Zk83hQpLw92m', 'BEGIN SAMPLE'):
+    for piece in ('Zk83hQpLw92m', 'BEGIN SAMPLE', SERVER.word[:9], SERVER.word[:9].upper()):
         assert not [data for data in sent if piece in data], 'The key left the browser open'
     assert page.evaluate("[...document.querySelectorAll('input, textarea')].every(field => !field.value.includes('Zk83h'))")
     server('keys', id=order['id'], mark=order['mark'], **answer)
-    expect(main.locator('#keys')).to_contain_text('Real key on home, only for api.example.com, pay.example.com:8443', timeout=8000)  # The page finds out by itself.
+    expect(main.locator('#keys')).to_contain_text('Real key on home, for api.example.com, pay.example.com:8443', timeout=8000)  # The page finds out by itself.
     main.get_by_label('Command of the check').fill('python manage.py check_payments')
     main.locator('#check').get_by_role('button', name='Save').click()
     expect(main.locator('#check')).to_contain_text('It can only connect to api.example.com')
@@ -1213,10 +1218,21 @@ def check_keys(browser, address, session):
     shot('keys-dark')
     page.evaluate("delete document.documentElement.dataset.dcTheme")
     main.get_by_role('button', name='Check it').click()
-    expect(page.locator('#dc-detail-dialog')).to_contain_text('an agent wrote it')
+    expect(main.locator('#check [data-wrong]')).to_contain_text('Type the keys password')
+    main.locator('#check').get_by_label('Keys password').fill(SERVER.word)
+    main.get_by_role('button', name='Check it').click()
+    expect(page.locator('#dc-detail-dialog')).to_contain_text('It runs “python manage.py check_payments”')
+    page.locator('#dc-detail-dialog').get_by_role('button', name='Cancel').click()
+    main.get_by_label('What to check').select_option(label='The project as it is now')  # What was signed was another thing.
+    main.get_by_label('What to check').select_option(label='Change: Show how long each recipe takes')
+    main.get_by_role('button', name='Check it').click()
+    expect(main.locator('#check [data-wrong]')).to_contain_text('Type the keys password')
+    main.locator('#check').get_by_label('Keys password').fill(SERVER.word)
+    main.get_by_role('button', name='Check it').click()
     page.locator('#dc-detail-dialog').get_by_role('button', name='Check it').click()
     expect(main.locator('#check')).to_contain_text('Waiting for the server')
     order = server('claim')['check']
+    keys.approve(SERVER, 'code/cooking-blog', *(order[name] for name in ('branch', 'commit', 'command', 'given', 'proof')))  # The server agrees with the browser.
     assert (order['branch'][:7], order['given']) == ('agents/', {'SHOP_MODE': 'test', 'PAYMENTS_KEY': 'pay-test-1234'}), order
     server('checks', id=order['id'], ok=False, seconds=4, tail='Connecting with ••••••••\nPayment refused: the currency is missing', hosts=['api.example.com'], refused=['stats.example.net:443'])
     expect(main.locator('#check')).to_contain_text('It does not work', timeout=8000)

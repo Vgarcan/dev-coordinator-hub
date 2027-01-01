@@ -10,6 +10,7 @@ import os
 import re
 import stat
 import subprocess
+import threading
 import time
 
 from . import gate, jail, keys, projects, undo
@@ -219,15 +220,24 @@ def pending(project, commit):
     return title, [plain(name, 200) for name in listed(path, 'diff-tree', '-r', '-z', '--name-only', '--no-renames', line(path, 'merge-base', project.commit, commit), commit)][:60]
 
 
+def _listen(source, said):
+    """Keep the end of what a command says, in memory: it could hold a key, and a file would stay if this computer stopped."""
+    with source:
+        while data := source.read1(65536):
+            said[:] = (said + data)[-8 * TAIL:]
+
+
 def _attempt(config, project, words, folder, tools, beat, given, seconds, way=None, secrets=()):
     """Run a command on a clean copy of a commit, in a closed zone. Returns whether it went well and how it ended."""
-    copy, log = folder / 'trial', folder / 'trial.log'
+    copy, said = folder / 'trial', bytearray()
     projects.snapshot(project, copy)
     began = time.monotonic()
     try:
-        with open(log, 'wb') as out, jail.handed(given) as file:
+        with jail.handed(given) as file:
             process = subprocess.Popen(jail.alone(config, words, copy, tools, file, way), env=jail.inside(tools), stdin=subprocess.DEVNULL,
-                                       stdout=out, stderr=subprocess.STDOUT, start_new_session=True, pass_fds=() if file is None else (file,))
+                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True, pass_fds=() if file is None else (file,))
+            listener = threading.Thread(target=_listen, args=(process.stdout, said), daemon=True)
+            listener.start()
             try:
                 while process.poll() is None and time.monotonic() - began < seconds:
                     if beat([]):
@@ -240,12 +250,10 @@ def _attempt(config, project, words, folder, tools, beat, given, seconds, way=No
             finally:
                 if process.poll() is None:
                     stop(process)
-        with open(log, 'rb') as out:
-            out.seek(max(0, os.path.getsize(log) - 8 * TAIL))
-            said = ANSI.sub('', out.read().decode('utf-8', 'replace'))
+                listener.join(10)
     finally:
         wipe(copy)
-        log.unlink(missing_ok=True)
+    said = ANSI.sub('', said.decode('utf-8', 'replace'))
     said = ''.join(char if char in '\n\t' or char.isprintable() else ' ' for char in said).strip()
     said = (keys.cover(said, secrets) if secrets else said)[-TAIL:]
     if late:
@@ -270,7 +278,7 @@ def check(config, project, words, folder, given, find=gate.outside):
     way = folder / 'gate'
     with gate.Gate(way, hosts, find) as door:
         result = _attempt(config, project, words, folder, found, lambda lines: False, told, CHECK_SECONDS, way, secrets)
-        return result | {'hosts': hosts, 'refused': [keys.cover(name, secrets) for name in door.refused]}
+        return result | {'hosts': hosts, 'refused': keys.cover('\n'.join(door.refused), secrets, loose=True).split('\n') if door.refused else []}
 
 
 def wipe(folder):

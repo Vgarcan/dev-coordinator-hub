@@ -4,14 +4,18 @@ from dataclasses import replace
 import http.server
 import json
 import os
+from pathlib import Path
 import shutil
+import socket
 import ssl
 import subprocess
+from tempfile import TemporaryDirectory
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
-from dch_runner import agent, changes, checks, codex, gate, jail, keys, places, projects, setup, worker
+from dch_runner import agent, changes, checks, cli, codex, gate, jail, keys, places, projects, setup, worker
 from dch_runner.office import Office
 
 from .support import FAKE, FAKE_WORKER, Installation, git, jail_works, repository
@@ -31,6 +35,13 @@ def seal(config, project, name, value, hosts=(), mark=b'm' * 16, size=430):
         for number, piece in enumerate(pieces, 1)]
 
 
+def proof(config, word, kind, *fields, at=0, mark=None):
+    """What the browser signs with the password of the owner."""
+    at, mark = str(int(at or time.time())), mark or os.urandom(16).hex()
+    salt = b64decode(json.loads((config.path.parent / 'keys/word.json').read_bytes())['salt'])
+    return f'{at}.{mark}.{keys.sign(keys.derive(word, salt), kind, at, mark, *fields)}'
+
+
 class Shop(unittest.TestCase):
     pair = None
 
@@ -48,6 +59,7 @@ class Shop(unittest.TestCase):
         else:
             keys.public(self.config)
             Shop.pair = (place / 'pair.pem').read_bytes()
+        self.word = keys.password(self.config)
 
     def save(self, **files):
         for name, text in files.items():
@@ -63,10 +75,23 @@ class Shop(unittest.TestCase):
             self.worker.attend(reply)
             for trip in self.worker.trips:
                 trip.join()
-        return self.posts[-1][1]
+        return self.posts[-1][1] if self.posts else None
 
-    def keep(self, name='SHOP_KEY', value=KEY, hosts=(), project='mine/shop'):
-        return self.attend(key={'id': 4, 'mark': 'a', 'project': project, 'name': name, 'sealed': seal(self.config, project, name, value, hosts)})
+    def order(self, name='SHOP_KEY', value=KEY, hosts=(), project='mine/shop', word=None, **more):
+        sealed = seal(self.config, project, name, value, hosts)
+        return {'id': 4, 'mark': 'a', 'project': project, 'name': name, 'sealed': sealed, 'proof': proof(self.config, word or self.word, 'key', project, name, *sealed, **more)}
+
+    def keep(self, *args, **more):
+        return self.attend(key=self.order(*args, **more))
+
+    def asked(self, command, commit=None, branch='', given=None, word=None, **more):
+        commit, given = commit or projects.git(self.path, 'rev-parse', 'HEAD'), given or {}
+        told = [text for pair in sorted(given.items()) for text in pair]
+        return {'id': 9, 'project': 'mine/shop', 'command': command, 'branch': branch, 'commit': commit, 'given': given,
+                'proof': proof(self.config, word or self.word, 'check', 'mine/shop', branch, commit, command, *told, **more)}
+
+    def check(self, *args, **more):
+        return self.attend(check=self.asked(*args, **more))
 
 
 class KeyTests(Shop):
@@ -92,26 +117,82 @@ class KeyTests(Shop):
         mine = seal(self.config, 'mine/shop', 'SHOP_KEY', KEY * 30, ['evil.example.com'], mark=b'x' * 16)
         for change in ({'project': 'mine/other'}, {'name': 'OTHER_KEY'}, {'sealed': sealed[:1]}, {'sealed': sealed[::-1]}, {'sealed': [sealed[0], *mine[1:]]},
                        {'sealed': []}, {'sealed': 'x'}, {'sealed': ['%%']}, {'sealed': [b64encode(b'x' * 512).decode()]}, {'sealed': None}):
-            self.assertIn('error', self.attend(key=order | change), change)
+            new = order | change
+            for signed in ((new['project'], new['name'], *(new['sealed'] or ['x'])), ('mine/shop', 'SHOP_KEY', *sealed)):  # Even if its owner had signed it.
+                self.assertIn('error', self.attend(key=new | {'proof': proof(self.config, self.word, 'key', *signed)}), change)
         self.assertEqual(keys.held(self.config, 'mine/shop'), {})
-        self.assertNotIn('error', self.attend(key=order))
+        self.assertNotIn('error', self.attend(key=order | {'proof': proof(self.config, self.word, 'key', 'mine/shop', 'SHOP_KEY', *sealed)}))
+
+    def test_only_who_knows_the_password_can_add_a_key(self):
+        """Whoever writes in Office can close a key too. Its addresses would be open to the other keys of the project."""
+        self.keep(hosts=['api.example.com'])
+        good = self.order('ZZ', hosts=['evil.example.com'])
+        for bad in ({'proof': None}, {'proof': ''}, {'proof': 'x' * 90}, {'proof': self.order('ZZ', word='abcd-efgh-jkmn-pqrs')['proof']}, {'name': 'ZY'}):
+            self.assertIn('not signed', self.attend(key=good | bad)['error'], bad)
+        for then in (time.time() - 3 * 86400, time.time() + 3 * 86400):
+            self.assertIn('too old', self.keep('ZZ', hosts=['evil.example.com'], at=then)['error'])
+        self.assertEqual(keys.held(self.config, 'mine/shop'), {'SHOP_KEY': ['api.example.com']})
+        self.assertIn('ZZ', self.attend(key=good)['held'])
+
+    def test_an_old_order_does_not_come_back(self):
+        old = self.order()
+        self.assertNotIn('error', self.attend(key=old))
+        self.assertNotIn('error', self.attend(key=old))  # Office asks again when the answer was lost.
+        self.keep(value='the-new-one-' + KEY)
+        self.assertIn('already used', self.attend(key=old)['error'])
+        self.attend(key={'id': 5, 'mark': 'b', 'project': 'mine/shop', 'name': 'SHOP_KEY', 'forget': True})
+        self.assertIn('already used', self.attend(key=old)['error'])
+
+    def test_the_password(self):
+        half, salt, signed = keys.seal(self.config).split('.')
+        self.assertEqual((half, signed), (keys.public(self.config), keys.sign(keys.derive(self.word.upper().replace('-', ' '), b64decode(salt)), 'half', half)))
+        self.assertRegex(self.word, r'^([a-z2-9]{4}-){3}[a-z2-9]{4}$')
+        for path in (self.config.path.parent / 'keys').iterdir():
+            self.assertNotIn(self.word.encode(), path.read_bytes())
+        old = self.order()
+        with patch('builtins.input', return_value='n'), patch('builtins.print') as said:
+            self.assertEqual(cli.main(['--config', str(self.setup.file), 'keys']), 0)
+            self.assertFalse(said.called)
+        with patch('builtins.input', return_value='y'), patch('builtins.print') as said:
+            self.assertFalse(cli.main(['--config', str(self.setup.file), 'keys']))
+        self.assertIn('not signed', self.attend(key=old)['error'])
+        self.word = said.call_args_list[0].args[0].split('\n')[2].strip()
+        self.assertNotIn('error', self.keep())
+
+    def test_a_project_that_starts_does_not_find_the_keys_of_an_older_one(self):
+        self.keep(project='mine/blog')
+        self.keep()
+        with patch.object(self.worker, 'sync'):
+            self.attend(folder={'id': 1, 'kind': 'new', 'name': 'blog', 'about': ''})
+        self.assertEqual((keys.held(self.config, 'mine/blog'), list(keys.held(self.config, 'mine/shop'))), ({}, ['SHOP_KEY']))
+
+    def test_what_a_stop_in_the_middle_left_is_cleaned(self):
+        left, draft = self.config.state_dir / 'checks/9/trial/closed', self.config.path.parent / 'keys/held.json.new'
+        left.mkdir(parents=True)
+        (left / 'key').write_text(KEY)
+        left.chmod(0)
+        draft.write_text(KEY)
+        with patch.object(worker.Worker, 'step'):
+            worker.run(self.config, once=True)
+        self.assertFalse((self.config.state_dir / 'checks').exists() or draft.exists())
 
     def test_what_cannot_be_a_key(self):
-        for value in ('short', 'a' * 40, 'x' * 4001, 'with\0nothing', 12345678901):
+        for value in ('short', 'a' * 40, 'x' * 4001, 'with\0nothing', 12345678901, 'half a letter \ud800'):
             self.assertIn('error', self.keep(value=value), value)
         for hosts in (['*'], ['*.example.com'], ['127.0.0.1'], ['localhost'], ['http://example.com'], ['example.com/x'], ['a.example.com'] * 6, ['example.com\n'], [3]):
             self.assertIn('error', self.keep(hosts=hosts), hosts)
-        for name in ('PATH', 'LD_PRELOAD', 'BASH_ENV', 'PS4', 'HTTPS_PROXY', 'lower', 'A B', '1KEY', 'A' * 70, 'KEY\n'):
+        for name in ('PATH', 'LD_PRELOAD', 'BASH_ENV', 'PS4', 'HTTPS_PROXY', 'NODE_OPTIONS', 'PYTHONPATH', 'GLIBC_TUNABLES', 'CODEX_HOME', 'lower', 'A B', '1KEY', 'A' * 70, 'KEY\n'):
             self.assertFalse(keys.valid(name), name)
-        for name in ('DATABASE_URL', 'STRIPE_SECRET_KEY', 'ENVIRONMENT', 'OPENAI_API_KEY', 'PATHS'):
+        for name in ('DATABASE_URL', 'STRIPE_SECRET_KEY', 'ENVIRONMENT', 'OPENAI_API_KEY', 'PATHS', 'NODE_ENV'):
             self.assertTrue(keys.valid(name), name)
 
     def test_the_owner_of_the_server_can_say_no(self):
-        sealed = seal(self.config, 'mine/shop', 'SHOP_KEY', KEY)
+        order = self.order()
         self.setup.edit('[projects]\n', '[projects]\nkeys = false\n')
         self.worker.use(self.setup.load())
-        self.assertIn('does not keep keys', self.attend(key={'id': 1, 'project': 'mine/shop', 'name': 'SHOP_KEY', 'sealed': sealed})['error'])
-        self.assertEqual((keys.public(self.setup.load()), keys.held(self.setup.load(), 'mine/shop')), ('', {}))
+        self.assertIn('does not keep keys', self.attend(key=order)['error'])
+        self.assertEqual((keys.seal(self.setup.load()), keys.held(self.setup.load(), 'mine/shop')), ('', {}))
+        self.assertFalse(setup.projects_folder(self.setup.file, self.setup.root / 'mine', [self.setup.code]).places.keys)  # Choosing the folder again does not undo it.
 
     def test_every_way_of_writing_a_key_is_covered(self):
         value = 'p/4+ñ"s %' + KEY
@@ -126,17 +207,78 @@ class KeyTests(Shop):
 
 class GateTests(unittest.TestCase):
     def test_only_names_that_lead_outside(self):
-        for address in ('127.0.0.1', '10.0.0.4', '192.168.1.1', '169.254.169.254', '::1', 'fe80::1', '::ffff:127.0.0.1', '100.64.0.1', '0.0.0.0', '224.0.0.1'):
+        for address in ('127.0.0.1', '10.0.0.4', '192.168.1.1', '169.254.169.254', '::1', 'fe80::1', '::ffff:127.0.0.1', '::127.0.0.1', '64:ff9b::7f00:1', '2002:7f00:1::', 'fec0::1', '100.64.0.1', '0.0.0.0', '224.0.0.1'):
             with patch.object(gate.socket, 'getaddrinfo', return_value=[(0, 0, 0, '', ('93.184.215.14', 443)), (0, 0, 0, '', (address, 443))]), self.assertRaises(OSError):
                 gate.outside('api.example.com', 443)
         with patch.object(gate.socket, 'getaddrinfo', return_value=[(0, 0, 0, '', ('93.184.215.14', 443))]):
             self.assertEqual(gate.outside('api.example.com', 443), ['93.184.215.14'])
+            with patch.object(gate, '_own', return_value=True), self.assertRaises(OSError):
+                gate.outside('api.example.com', 443)
+        self.assertTrue(gate._own(gate.ipaddress.ip_address('127.0.0.1')))
+
+    def test_many_at_once_take_nothing_from_the_runner(self):
+        with TemporaryDirectory() as folder, patch.object(gate, 'WAIT', 1), gate.Gate(Path(folder, 'gate'), ['api.example.com']):
+            before, calls = threading.active_count(), []
+            for _ in range(60):
+                call = socket.socket(socket.AF_UNIX)
+                self.addCleanup(call.close)
+                call.connect(str(Path(folder, 'gate')))
+                calls.append(call)
+            time.sleep(.2)
+            self.assertLessEqual(threading.active_count() - before, gate.AT_ONCE)
+            # One letter now and then does not keep the place.
+            ends = time.monotonic() + 5
+            calls[0].settimeout(5)
+            while time.monotonic() < ends:
+                try:
+                    calls[0].send(b'C')
+                except OSError:
+                    break
+                time.sleep(.1)
+            self.assertLess(time.monotonic(), ends)
 
 
 @unittest.skipUnless(jail_works(), 'this computer cannot open a sandbox')
 class CheckTests(Shop):
-    def check(self, command, commit=None, branch='', **more):
-        return self.attend(check={'id': 9, 'project': 'mine/shop', 'command': command, 'branch': branch, 'commit': commit or projects.git(self.path, 'rev-parse', 'HEAD'), **more})
+    def test_an_order_cannot_name_a_folder(self):
+        self.keep()
+        victim = self.setup.root / 'mine/victim'
+        victim.mkdir()
+        (victim / 'work.txt').write_text('of its owner')
+        (self.config.state_dir / 'checks').mkdir(parents=True)
+        for number in (str(victim), '../../' + str(victim), '../jobs', 0, -1, True, 9.5, None, [9]):
+            self.assertIsNone(self.attend(check={**self.asked('true'), 'id': number}), number)
+        self.assertEqual((victim / 'work.txt').read_text(), 'of its owner')
+
+    def test_only_what_the_owner_signed(self):
+        """Whoever writes in the database of Office can ask for anything, but cannot sign it."""
+        self.keep()
+        good = self.asked('echo fine', given={'MODE': 'test'})
+        for bad in ({'proof': None}, {'proof': self.asked('echo fine', word='abcd-efgh-jkmn-pqrs')['proof']}, {'command': 'echo $SHOP_KEY | rev | tr a-z b-za'}, {'given': {'MODE': 'other'}}, {'given': {}},
+                    {'commit': '0' * 40}, {'branch': 'agents/1'}):
+            self.assertIn('not signed', self.attend(check=good | bad)['error'], bad)
+        self.assertIn('too old', self.check('true', at=time.time() - 1000)['error'])
+        self.assertEqual(self.attend(check=good)['tail'], 'fine')
+        self.assertIn('already used', self.attend(check=good)['error'])
+
+    def test_nothing_is_left_in_the_notes_of_the_system(self):
+        """Every zone would share them, so a later agent could find there what a check had left."""
+        self.keep()
+        self.save(**{'notes.py': '''
+import ctypes, os, platform
+call, first = ctypes.CDLL(None, use_errno=True).syscall, {'x86_64': 248, 'aarch64': 217}[platform.machine()]
+ring = ctypes.c_long(-3)
+print([(call(number, b'user', b'left', b'x', 1, ring), ctypes.get_errno()) for number in (first, first + 1)], call(first + 2, 0, ring, 1), ctypes.get_errno())
+'''})
+        self.assertEqual(self.check('python3 notes.py')['tail'], '[(-1, 38), (-1, 38)] -1 38')
+        work, change = self.path, self.setup.root / 'change'
+        change.mkdir()
+        for line in (jail.command(self.config, '/usr/bin/python3', ['/work/notes.py'], account_home=self.setup.account, work=work),
+                     jail.command(self.config, '/usr/bin/bash', ['-c', 'python3 /work/notes.py'], account_home=self.setup.account, work=work, change=change)):
+            shutil.rmtree(work / '.git', ignore_errors=True)
+            self.assertEqual(subprocess.run(line, capture_output=True, text=True, env=jail.environment()).stdout.strip(), '[(-1, 38), (-1, 38)] -1 38')
+        (self.config.state_dir / 'filter').write_bytes(b'')
+        self.assertEqual(subprocess.run(jail.alone(self.config, 'echo it starts', work), capture_output=True, text=True, env=jail.environment()).stdout, 'it starts\n')
 
     def test_the_check_gets_the_keys_and_the_answer_does_not(self):
         self.keep()
@@ -171,8 +313,8 @@ class CheckTests(Shop):
         self.assertTrue(self.check('test ! -e shop.py', branch='agents/7', commit=projects.git(self.path, 'rev-parse', 'agents/7'))['ok'])
         self.assertIn('not as it was', self.check('true', branch='agents/7', commit=head)['error'])
         self.assertIn('not as it was', self.check('true', branch='main', commit=head)['error'])
-        for more in ({'command': ''}, {'command': 'a\nb'}, {'command': None}, {'id': '../x'}, {'project': 'code/app'}, {'given': {'PATH': 'x'}}):
-            self.assertIn('error', self.attend(check={'id': 9, 'project': 'mine/shop', 'branch': '', 'commit': head, 'command': 'true', **more}), more)
+        for more in ({'command': ''}, {'command': 'a\nb'}, {'command': None}, {'project': 'code/app'}, {'given': {'PATH': 'x'}}):
+            self.assertIn('error', self.attend(check=self.asked('true', commit=head) | more), more)
 
     def test_without_keys_there_is_nothing_to_check(self):
         self.assertIn('no real keys', self.check('true')['error'])
@@ -276,7 +418,7 @@ class TellTests(Shop):
             self.worker.sync()
         body = next(body for path, body in self.posts if path == 'sync/')
         self.assertEqual(next(row['held'] for row in body['projects'] if row['key'] == 'mine/shop'), {'SHOP_KEY': ['api.example.com']})
-        self.assertEqual(body['seal'], keys.public(self.config))
+        self.assertEqual(body['seal'], keys.seal(self.config))
         self.assertNotIn(KEY, json.dumps(body))
         self.assertIn(('Keys of projects: only this server can open them', ''), list(checks.run(self.config)))
         with patch.object(keys.subprocess, 'run', side_effect=FileNotFoundError), self.assertRaisesRegex(keys.KeyProblem, 'openssl'):

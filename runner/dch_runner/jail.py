@@ -10,8 +10,10 @@ import os
 from pathlib import Path
 import shlex
 import shutil
+import struct
 import subprocess
 from tempfile import TemporaryDirectory
+import threading
 
 from .config import PIECES
 
@@ -55,8 +57,46 @@ LARGEST = 1_000_000  # The size of a file that a command may write, in blocks of
 LIMITED = f'ulimit -c 0 -f {LARGEST}; echo 800 > /proc/self/oom_score_adj; exec "$@"'
 
 
+# The system keeps small notes in memory for its programs (add_key, request_key and keyctl), and every zone would share them: what
+# one leaves, another could find. For each kind of computer, its name for the system and the numbers of those three.
+NOTES = {'x86_64': (0xC000003E, (248, 249, 250)), 'aarch64': (0xC00000B7, (217, 218, 219))}
+# Opens the filter where no other file is, and hands it over. Without it, nothing starts.
+FILTERED = 'exec {filter}<"$1" || exit 1; program=$2; shift 2; exec "$program" --seccomp "$filter" "$@"'
+
+
 class JailError(Exception):
     pass
+
+
+def filtered():
+    """Whether this computer is of a kind whose notes can be closed."""
+    return os.uname().machine in NOTES
+
+
+def _filter(config):
+    """A small program for the system, which answers that those three do not exist. So it does to calls written for another kind of computer."""
+    system, notes = NOTES[os.uname().machine]
+    rules = [(0x20, 0, 0, 4), (0x15, 1, 0, system), (0x06, 0, 0, 0x50000 | 38), (0x20, 0, 0, 0)]  # Which kind of call, and which one.
+    rules += [(0x35, 0, 1, 0x40000000), (0x06, 0, 0, 0x50000 | 38)] if system == 0xC000003E else []  # The other way of writing them.
+    for number in notes:
+        rules += [(0x15, 0, 1, number), (0x06, 0, 0, 0x50000 | 38)]
+    data = b''.join(struct.pack('=HBBI', *rule) for rule in [*rules, (0x06, 0, 0, 0x7FFF0000)])
+    path = config.state_dir / 'filter'
+    try:
+        if path.read_bytes() == data:
+            return path
+    except OSError:
+        pass
+    config.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    draft = path.with_name(f'filter.{os.getpid()}.{threading.get_ident()}')
+    draft.write_bytes(data)
+    os.replace(draft, path)
+    return path
+
+
+def started(config, line):
+    """The same program, without the notes that the system keeps for everybody."""
+    return ['/usr/bin/bash', '-c', FILTERED, 'bash', str(_filter(config)), *line] if filtered() else line
 
 
 def limited(line):
@@ -185,6 +225,7 @@ def command(config, program, args, *, account_home, work=None, files=None, chang
     for inside_path, path in (files or {}).items():
         line += ['--ro-bind', str(path), inside_path]
     line += ['--', name, *args]
+    line = started(config, line)
     return limited(line) if change else line
 
 
@@ -204,7 +245,7 @@ def alone(config, words, work, tools=None, given=None, gate=None):
         start = [PYTHON, '-I', '/opt/agent/bridge.py', '/opt/agent/gate']
     for name, path in (tools or {}).items():
         line += ['--ro-bind', str(path), f'{WORK}/{name}']
-    return limited([*line, '--', *start, '/usr/bin/bash', '-c', words])
+    return limited(started(config, [*line, '--', *start, '/usr/bin/bash', '-c', words]))
 
 
 @contextmanager

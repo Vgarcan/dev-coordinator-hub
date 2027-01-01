@@ -22,7 +22,7 @@ TERMS = {
               'It only looks: no file changes and no tokens are used. Your server covers passwords and keys before it sends a file here, and what you open is forgotten a day later.',
               'There is nothing to undo.'),
     'keys': ('Keys and variables', 'What a project reads from its environment, such as the key of a payment service. Each one can have a test value, which agents and tests use, and a real key.',
-             'The real key is closed in your browser and only the server of the project can open it. This site, its copies and your agents never have it. Changing anything here needs the code of your phone.',
+             'The real key is closed in your browser and only the server of the project can open it. This site, its copies and your agents never have it. Changing anything here needs the code of your phone, and a real key also the keys password, which your server gave you.',
              'Yes, change or remove them at any time. A real key cannot be read back, so keep your own copy.'),
     'check': ('Check with the real keys', 'Runs one command of yours on the server with the real keys, to see that the project works with the services it uses.',
               'The code of the project receives the keys, so read a change before you check it. It can only connect to the addresses you wrote with each key. You see the result with the keys covered, and agents never do. It uses no tokens.',

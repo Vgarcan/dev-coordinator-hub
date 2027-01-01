@@ -1,0 +1,3 @@
+<div class="rn-full"><label for="{{ id }}">Keys password</label><input type="text" value="Keys of {{ project.runner.name }}" autocomplete="username" hidden><input id="{{ id }}" type="password" data-word autocapitalize="none" autocomplete="current-password" spellcheck="false">
+  <p class="rn-help">{% if real_only %}Only to keep a real key. {% endif %}The one that {{ project.runner.name }} gave you. It signs this in your browser and never leaves it.</p></div>
+  <input type="hidden" name="proof"><p class="dc-error rn-full" data-wrong role="alert" hidden></p>

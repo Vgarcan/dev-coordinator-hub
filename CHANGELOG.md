@@ -4,6 +4,22 @@ Every version that has been in use, newest first. Office and its runner share on
 be the [MVP](docs/ROADMAP.md), the second number grows with new features and the third with corrections.
 Each version has a Git tag, such as `v0.9.0`, so it can be looked at or put back.
 
+## 0.20.0 · 2027-01-01
+
+- Keys and variables of a project, in its **Team** tab. Each one can have a test value, which agents and the automatic tests find
+  in the environment, and a real key, which they never see.
+- A real key is closed in your browser and only your server can open it. Office, its copies and GitHub never have it. With it you
+  write the addresses it may go to.
+- `dch-runner keys` makes the keys password, once, in the terminal of the server. Your browser signs with it each real key and each
+  check, and Office never receives it. The server does nothing with a real key that is not signed.
+- **Check with the real keys** runs a command of yours on the project or on a change that waits for you, when you ask for it. It
+  can only connect to those addresses, tells you where else it tried to go and covers the keys in what it shows. Only you see it.
+- Agents know which variables have a real key, so they write code that works without it in the tests.
+- No program in a closed zone can leave notes in the system for another one.
+- Copies of a SQLite database leave out what was read of the projects, as those of PostgreSQL did.
+
+Update the site first and then the runner. Real keys need `openssl` on the server. Database change: `0028`, the variables and the checks.
+
 ## 0.19.0 · 2027-01-01
 
 - See the files of a project. Its new **Files** tab has the folders, a search by name and what is inside each file: code with

@@ -186,7 +186,7 @@ def options(config, name, program):
 
 def used_options(name):
     """The options this runner gives the program, taken from its own code."""
-    job = type('Job', (), {'kind': 'ask', 'model': 'x', 'effort': 'x', 'office': None, 'pictures': ((1, True),), 'works': True})
+    job = type('Job', (), {'kind': 'ask', 'model': 'x', 'effort': 'x', 'office': None, 'pictures': ((1, True),), 'works': True, 'work': {'given': {'NAME': 'x'}}})
     account = type('Account', (), {'model': ''})
     return {word for word in (word.split('=')[0] for word in providers.MODULES[name].arguments(account, job)) if OPTION.fullmatch(word)}
 

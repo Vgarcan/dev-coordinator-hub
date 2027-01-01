@@ -1,9 +1,11 @@
 """The variables of a project: a test value that agents use, and a real key that only its server has. See dch_runner/keys.py.
 
-A real key passes through here closed in the browser of the owner, and is forgotten when the server has it. What a check with
+A real key passes through here closed in the browser of the owner, and is forgotten when the server has it. Both the keys and the
+checks are signed there with a password that Office never receives, so writing in this database is not enough to ask for one. What a check with
 real keys said is only for the owner: no agent ever receives it, and the copies of the database leave it out.
 """
 from datetime import timedelta
+import json
 import re
 import secrets
 
@@ -14,7 +16,9 @@ from . import works
 from .models import Trial, Variable, Work
 
 NAME = re.compile(r'[A-Z][A-Z0-9_]{1,63}')
-TAKEN = re.compile(r'PATH|HOME|SHELL|PWD|USER|TERM|LANG|ENV|IFS|PS4|CI|(?:LD|DYLD|BASH|SHELLOPTS|LC)(?:_.*)?|.*_PROXY|NODE_USE_ENV_PROXY|PYTHONDONTWRITEBYTECODE')
+TAKEN = re.compile(r'PATH|HOME|SHELL|PWD|USER|TERM|LANG|ENV|IFS|PS4|CI|(?:LD|DYLD|BASH|SHELLOPTS|LC)(?:_.*)?|.*_PROXY|(?:PYTHON|CODEX_|CLAUDE_|GIT_|GLIBC_|PERL5|RUBY)[A-Z0-9_]*'
+                   r'|NODE_(?:OPTIONS|PATH|USE_ENV_PROXY|EXTRA_CA_CERTS)|BASHOPTS|GCONV_PATH|LOCPATH|NLSPATH|TMPDIR|_?JAVA_(?:TOOL_)?OPTIONS')
+PROOF = re.compile(r'[1-9][0-9]{9}\.[0-9a-f]{32}\.[A-Za-z0-9+/]{43}=')
 HOST = re.compile(r'[a-z0-9.-]{4,253}(?::[1-9][0-9]{0,4})?')
 # The shape that services give to their real keys. One of these must never become a test value.
 REAL = re.compile(r'gh[pousr]_[A-Za-z0-9]{30}|github_pat_|glpat-|sk-ant-|sk-(?:proj|svcacct|admin)-|sk-[A-Za-z0-9]{40}|[sr]k_live_|whsec_|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30}|GOCSPX-'
@@ -28,8 +32,18 @@ def valid(name):
 
 
 def possible(project):
-    """Whether its server can keep keys for it and run its checks."""
-    return bool(works.possible(project) and project.runner.seal)
+    """Whether its server gives variables to what runs in it."""
+    return bool(works.possible(project) and project.runner.knows_keys)
+
+
+def ready(project):
+    """Whether its server also keeps real keys: its owner has made the password there."""
+    return bool(possible(project) and project.runner.seal)
+
+
+def order(project):
+    """What the owner signs to check the project, as they see it. It has to come back the same."""
+    return json.dumps({'project': project.key, 'command': project.check_command, 'commit': project.commit, 'given': sorted(given(project).items())}, ensure_ascii=False)
 
 
 def listed(project):
@@ -62,7 +76,7 @@ def hosts(rows):
 def wanted(runner):
     """Hand over a closed key, or a name to forget. Twice is harmless, so it goes on until the server answers."""
     item = Variable.objects.filter(Q(sealed__isnull=False) | Q(leaving=True), project__runner=runner, project__available=True).select_related('project').order_by('moved').first()
-    return item and {'id': item.pk, 'mark': item.mark, 'project': item.project.key, 'name': item.name, **({'forget': True} if item.leaving else {'sealed': item.sealed})}
+    return item and {'id': item.pk, 'mark': item.mark, 'project': item.project.key, 'name': item.name, **({'forget': True} if item.leaving else {'sealed': item.sealed, 'proof': item.proof})}
 
 
 def settle():
@@ -74,10 +88,10 @@ def settle():
     Trial.objects.filter(moved__lt=now - KEPT).delete()
 
 
-def check(project, user, work=None):
-    """Ask for a check with the real keys, on a change that waits for the owner or on the project as it is."""
+def check(project, user, proof, work=None):
+    """Carry a check with the real keys that the owner has signed, on a change that waits for the owner or on the project as it is."""
     trial = Trial.objects.create(project=project, branch=work.branch if work else '', commit=work.commit if work else project.commit,
-                                 title=work.title if work else '', command=project.check_command, user=user, moved=timezone.now())
+                                 title=work.title if work else '', command=project.check_command, given=given(project), proof=proof, user=user, moved=timezone.now())
     old = project.trials.values_list('pk', flat=True)[LATEST:]
     project.trials.filter(pk__in=list(old)).exclude(state__in=Trial.OPEN).delete()
     return trial
@@ -92,12 +106,12 @@ def to_check(runner):
     item = waiting.select_related('project__runner').order_by('moved').first()
     if not item:
         return None
-    if not (item.project.usable and possible(item.project)):
+    if not (item.project.usable and ready(item.project)):
         Trial.objects.filter(pk=item.pk, state=Trial.State.ASKED).update(state=Trial.State.FAILED, moved=timezone.now(), problem='This project cannot be checked from here now.')
         return None
     if not Trial.objects.filter(pk=item.pk, state=Trial.State.ASKED).update(state=Trial.State.RUNNING, moved=timezone.now()):
         return None
-    return {'id': item.pk, 'project': item.project.key, 'branch': item.branch, 'commit': item.commit, 'command': item.command, 'given': given(item.project)}
+    return {'id': item.pk, 'project': item.project.key, 'branch': item.branch, 'commit': item.commit, 'command': item.command, 'given': item.given, 'proof': item.proof}
 
 
 def changes(project):

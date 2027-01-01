@@ -77,7 +77,7 @@ class Worker:
         self.usage, self.unmetered = {}, set()
         self.providers, self.checks, self.web_accounts = [], [], []
         self.signing_in = {}
-        self.offered, self.seal = [], ''
+        self.offered, self.seal, self.sealed = [], '', None
         self.use(config)
 
     def use(self, config):
@@ -176,12 +176,14 @@ class Worker:
             self.checks = [{'name': agent.plain(name, 120), 'problem': agent.plain(problem)}
                            for name, problem in checks.run(self.file)]
             self.offered = list(places.existing(self.config))
+            self.next_review = time.monotonic() + REVIEW_SECONDS
+        if review or keys.stamp(self.config) != self.sealed:
+            self.sealed = keys.stamp(self.config)
             try:
-                self.seal = keys.public(self.config)
+                self.seal = keys.seal(self.config)
             except (keys.KeyProblem, OSError) as error:
                 self.seal = ''
                 say(f'Keys of projects: {error}')
-            self.next_review = time.monotonic() + REVIEW_SECONDS
         for item in self.config.accounts:
             # An account that has just signed in shows its figures at once.
             if self.ready[item.name] and (review or item.name not in self.usage):
@@ -237,6 +239,7 @@ class Worker:
         elif isinstance(order, dict):
             say(f'Project requested from Office: {agent.plain(order.get("name"), 60)}')
             problem = places.arrange(self.config, order)
+            self.fresh(order, problem)
             if problem:
                 try:
                     self.office.post('folders/', {'id': order.get('id'), 'error': problem})
@@ -271,6 +274,14 @@ class Worker:
         self.signing_in[name] = threading.Thread(target=work, daemon=True)
         self.signing_in[name].start()
 
+    def fresh(self, order, problem):
+        """A project that starts now does not find the keys of an older one with its name."""
+        if not problem and self.config.places:
+            try:
+                keys.drop(self.config, f'{self.config.places.folder.name}/{order.get("name")}')
+            except (keys.KeyProblem, OSError) as error:
+                say(f'Keys of projects: {error}')
+
     def outside(self, work, order, turn=None):
         """GitHub may take minutes. It goes on beside everything else, one thing at a time. So does a check with real keys."""
         def run():
@@ -285,6 +296,7 @@ class Worker:
         say(f'Bringing {agent.plain(order.get("source"), 150)} from GitHub, requested from Office')
         try:
             problem = github.attend_bring(self.config, (self.github or {}).get('repos', {}), order)
+            self.fresh(order, problem)
         except Exception as error:  # Nobody foresaw it, and the owner is waiting.
             traceback.print_exc()
             problem = f'The runner could not go on: {type(error).__name__}. Its own record says more.'
@@ -361,8 +373,11 @@ class Worker:
 
     def check(self, order):
         """Run the check of the owner with the real keys, on a change that they have read. No agent takes part or sees how it went."""
+        number = order.get('id')
+        if type(number) is not int or number < 1:
+            return say('Office asked for something this runner does not accept.')  # It names a folder, so nothing is done before looking at it.
         say(f'Checking {agent.plain(order.get("project"), 80)} with its real keys, requested from Office')
-        folder = self.config.state_dir / 'checks' / str(order.get('id'))
+        folder = self.config.state_dir / 'checks' / str(number)
         try:
             answer = self.checked(order, folder)
         except (keys.KeyProblem, changes.UndoError, projects.ProjectError, jail.JailError, AgentError) as error:
@@ -379,14 +394,16 @@ class Worker:
         if not project:
             raise keys.KeyProblem('This server does not check that project with real keys.')
         words, branch, commit = order.get('command'), order.get('branch'), order.get('commit')
-        if type(order.get('id')) is not int or not isinstance(words, str) or not 0 < len(words) <= 200 or not words.isprintable():
+        if not isinstance(words, str) or not 0 < len(words) <= 200 or not words.isprintable() or not isinstance(branch, str) or not isinstance(commit, str):
             raise keys.KeyProblem('Office asked for something this runner does not accept.')
+        given = agent.read_given(order.get('given') or {})
+        keys.approve(self.config, project.key, branch, commit, words, given, order.get('proof'))
         if branch:
-            project = changes.starting(project, str(branch), str(commit))
+            project = changes.starting(project, branch, commit)
         elif commit != project.commit:
             raise keys.KeyProblem('The project has changed since you looked. Load the page again.')
         folder.mkdir(parents=True, mode=0o700)
-        return changes.check(self.config, project, words, folder, agent.read_given(order.get('given') or {}))
+        return changes.check(self.config, project, words, folder, given)
 
     def tell(self, path, answer):
         """Say how something went in a project. The history shows it, even if the answer was lost."""
@@ -621,7 +638,8 @@ def run(config, once=False):
         except OSError:
             raise ConfigError('A runner is already working with this configuration.') from None
         for name in ('jobs', 'checks'):
-            shutil.rmtree(config.state_dir / name, ignore_errors=True)
+            changes.wipe(config.state_dir / name)
+        keys.sweep(config)
         github.sweep(config)
         worker = Worker(config)
         if once:

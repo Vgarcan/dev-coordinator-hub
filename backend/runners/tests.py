@@ -35,6 +35,7 @@ from django.test.utils import CaptureQueriesContext
 from django.test import Client, LiveServerTestCase, RequestFactory, SimpleTestCase, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import escape
 from PIL import Image
 
 from . import api_urls
@@ -240,7 +241,7 @@ class ProtocolTests(Base):
     def test_sign_in_is_handed_over_once_and_shows_only_the_provider(self):
         Account.objects.filter(pk=self.chat.pk).update(sign_in='requested', sign_in_at=timezone.now())
         Runner.objects.update(sync_wanted=True)
-        self.assertEqual(self.call('claim').json(), {'job': None, 'sync': True, 'sign_in': None, 'folder': None, 'back': None, 'undo': None, 'join': None, 'send': None, 'read': None, 'soon': False})
+        self.assertEqual(self.call('claim').json(), {'job': None, 'sync': True, 'sign_in': None, 'folder': None, 'back': None, 'undo': None, 'join': None, 'send': None, 'read': None, 'key': None, 'check': None, 'soon': False})
         Runner.objects.update(sync_wanted=False)
         self.assertEqual([self.call('claim').json()['sign_in'] for _ in range(2)], ['chat', None])
         good = {'account': 'chat', 'state': 'waiting', 'link': 'https://auth.openai.com/codex/device', 'code': 'ABCD-12345'}
@@ -282,9 +283,9 @@ class ProtocolTests(Base):
     def test_progress_repeats_and_cancellation(self):
         job = self.job(state='running')
         body = {'events': [{'seq': 0, 'text': 'Reads README.md'}]}
-        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': False, 'sign_in': None, 'folder': None, 'back': None, 'undo': None, 'join': None, 'send': None, 'read': None, 'soon': False})
+        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': False, 'sign_in': None, 'folder': None, 'back': None, 'undo': None, 'join': None, 'send': None, 'read': None, 'key': None, 'check': None, 'soon': False})
         Job.objects.update(cancel_requested=True)
-        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': True, 'sign_in': None, 'folder': None, 'back': None, 'undo': None, 'join': None, 'send': None, 'read': None, 'soon': False})
+        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': True, 'sign_in': None, 'folder': None, 'back': None, 'undo': None, 'join': None, 'send': None, 'read': None, 'key': None, 'check': None, 'soon': False})
         self.assertEqual(JobEvent.objects.count(), 1)
         self.assertEqual(self.call('events', {'events': [{'seq': True, 'text': 'x'}]}, key=job.pk).status_code, 400)
 
@@ -1642,15 +1643,19 @@ class Changing(OfficeCase):
 class KeyTests(Changing):
     """Variables with a test value, and real keys that only pass through here closed."""
     CLOSED = ','.join(['QUJD' * 171] * 2)
+    SIGNED = f'1798800000.{"ab" * 16}.{"A" * 43}='
 
     def setUp(self):
         super().setUp()
-        Runner.objects.update(version='0.20.0', seal='TUlJQ', last_seen=timezone.now())
+        Runner.objects.update(version='0.20.0', seal='TUlJQ.c2FsdA==.cHJvb2Y=', last_seen=timezone.now())
         self.unlock()
         self.link = reverse('runners:keys', args=[self.project.pk])
 
     def save(self, name='SHOP_KEY', test='fake-1', sealed='', **more):
-        return self.post('key-save', self.project.pk, name=name, test=test, sealed=sealed, **more)
+        return self.post('key-save', self.project.pk, **{'name': name, 'test': test, 'sealed': sealed, 'proof': self.SIGNED if sealed else '', **more})
+
+    def ask(self, change='', **more):
+        return self.post('key-check', self.project.pk, **{'change': change, 'order': keys.order(Project.objects.get()), 'proof': self.SIGNED, **more})
 
     def orders(self):
         reply = self.call('claim').json()
@@ -1673,10 +1678,10 @@ class KeyTests(Changing):
         self.assertNotContains(page, 'QUJDQUJD')
         self.assertNotIn('QUJD', Change.objects.first().text)
         order = self.kept({'SHOP_KEY': ['api.example.com']})
-        self.assertEqual((order['project'], order['name'], order['sealed']), ('code/app', 'SHOP_KEY', self.CLOSED.split(',')))
+        self.assertEqual((order['project'], order['name'], order['sealed'], order['proof']), ('code/app', 'SHOP_KEY', self.CLOSED.split(','), self.SIGNED))
         item = Variable.objects.get()
         self.assertEqual((item.sealed, item.test, self.orders()[0]), (None, 'fake-1', None))
-        self.assertContains(self.look(), 'Real key on casa, only for api.example.com')
+        self.assertContains(self.look(), 'Real key on casa, for api.example.com')
         # A new test value leaves the real one alone, and an old answer changes nothing.
         self.save(test='fake-2')
         self.save(sealed=self.CLOSED)
@@ -1700,7 +1705,7 @@ class KeyTests(Changing):
     def test_what_is_refused(self):
         live = 'sk_' + 'live_' + 'a1' * 12
         for values, words in (({'name': 'lower'}, 'Write a name such as'), ({'name': 'PATH'}, 'Write a name such as'), ({'name': 'HTTPS_PROXY'}, 'Write a name such as'), ({'test': live}, 'looks like a real key'),
-                              ({'test': ''}, 'Write a test value'), ({'test': 'x' * 501}, 'one line of 500'), ({'sealed': live}, 'did not arrive closed'), ({'sealed': ','.join(['QUJD' * 171] * 17)}, 'did not arrive closed')):
+                              ({'test': ''}, 'Write a test value'), ({'test': 'x' * 501}, 'one line of 500'), ({'sealed': live}, 'did not arrive closed'), ({'sealed': ','.join(['QUJD' * 171] * 17)}, 'did not arrive closed'), ({'sealed': self.CLOSED, 'proof': 'x'}, 'did not arrive closed'), ({'name': 'NODE_OPTIONS'}, 'Write a name such as')):
             page = self.save(**values)
             self.assertContains(page, words)
             self.assertNotContains(page, live)
@@ -1724,10 +1729,22 @@ class KeyTests(Changing):
         self.assertEqual((Variable.objects.count(), Trial.objects.count(), Project.objects.get().check_command), (0, 0, 'make pay'))
         self.assertEqual(Client().get(self.link).status_code, 302)
         self.unlock()
-        for change, words in (({'seal': ''}, 'does not keep keys yet'), ({'version': '0.16.0'}, 'Only projects in the projects folder')):
+        for change, words in (({'version': '0.19.0'}, 'cannot give variables to a project yet'), ({'version': '0.16.0'}, 'Only projects in the projects folder')):
             Runner.objects.update(**change)
             self.assertContains(self.look(), words)
-            self.assertContains(self.save(), 'cannot keep keys for this project')
+            self.assertContains(self.save(), 'cannot give variables to this project')
+
+    def test_without_the_password_there_are_only_test_values(self):
+        self.held()
+        Runner.objects.update(seal='')
+        page = self.look()
+        self.assertContains(page, '<code>dch-runner keys</code>')
+        for words in ('id="key-real"', 'type="password"', '>Check it<'):
+            self.assertNotContains(page, words)
+        self.assertContains(self.save('OTHER_KEY', sealed=self.CLOSED), 'has no keys password yet')
+        self.assertContains(self.ask(), 'has no keys password yet')
+        self.assertContains(self.save('MODE', 'dev'), 'Agents use <code>dev</code>')
+        self.assertEqual((Variable.objects.count(), Trial.objects.count()), (1, 0))
 
     def test_agents_receive_test_values_and_names(self):
         self.save('SHOP_KEY', 'fake-1')
@@ -1748,14 +1765,19 @@ class KeyTests(Changing):
         work = Work.objects.get()
         self.assertContains(self.shown(relay), f'{self.link}?change={work.pk}#check')
         page = self.look(change=work.pk)
-        for words in ('<code>make pay</code>', 'It can only connect to api.example.com', f'value="{"b" * 40}" selected', 'Read “Let customers cancel” first'):
+        for words in ('<code>make pay</code>', 'It can only connect to api.example.com', f'value="{"b" * 40}" data-branch="agents/1" selected', 'Read “Let customers cancel” first'):
             self.assertContains(page, words)
-        self.assertContains(self.post('key-check', self.project.pk, change='c' * 40), 'not the one you were looking at')
-        self.assertContains(self.post('key-check', self.project.pk, change='b' * 40), 'Waiting for the server')
-        self.assertContains(self.post('key-check', self.project.pk), 'running already')
+        self.assertContains(self.ask('c' * 40), 'not the one you were looking at')
+        self.assertContains(self.ask('b' * 40, proof=''), 'was not signed in your browser')
+        seen = keys.order(Project.objects.get())
+        self.assertContains(page, f'name="order" value="{escape(seen)}"')
         Variable.objects.create(project=self.project, name='MODE', test='dev', moved=timezone.now())
+        self.assertContains(self.ask('b' * 40, order=seen), 'has changed since you looked')
+        self.assertContains(self.ask('b' * 40), 'Waiting for the server')
+        self.assertContains(self.ask(), 'running already')
+        Variable.objects.update(test='changed later')  # What was signed is what goes.
         order = self.orders()[1]
-        self.assertEqual({**order, 'id': 0}, {'id': 0, 'project': 'code/app', 'branch': 'agents/1', 'commit': 'b' * 40, 'command': 'make pay', 'given': {'MODE': 'dev'}})
+        self.assertEqual({**order, 'id': 0}, {'id': 0, 'project': 'code/app', 'branch': 'agents/1', 'commit': 'b' * 40, 'command': 'make pay', 'given': {'MODE': 'dev'}, 'proof': self.SIGNED})
         self.assertIsNone(self.orders()[1])
         self.assertContains(self.shown(relay), 'Checking it with your real keys')
         answer = {'id': order['id'], 'ok': False, 'seconds': 4, 'tail': 'paid <b>••••••••</b>', 'hosts': ['api.example.com'], 'refused': ['evil.example.com:443']}
@@ -1769,21 +1791,21 @@ class KeyTests(Changing):
         self.assertNotContains(self.shown(relay), 'paid')
 
     def test_checks_end_and_are_forgotten(self):
-        self.assertContains(self.post('key-check', self.project.pk), 'Write the command of the check')
+        self.assertContains(self.ask(), 'Write the command of the check')
         self.held()
         self.assertContains(self.post('key-command', self.project.pk, command='  make   pay2 '), 'make pay2')
         for number in range(7):
-            self.post('key-check', self.project.pk)
+            self.ask()
             order = self.orders()[1]
             self.assertEqual((order['branch'], order['commit'], order['command']), ('', 'a' * 40, 'make pay2'))
             self.call('checks', {'id': order['id'], 'error': 'The project has changed since you looked.'})
         self.assertEqual(Trial.objects.count(), 5)
         self.assertContains(self.look(), 'The project has changed since you looked.')
-        self.post('key-check', self.project.pk)
+        self.ask()
         Trial.objects.filter(state='asked').update(moved=timezone.now() - timedelta(minutes=11))
         self.assertIsNone(self.orders()[1])
         self.assertContains(self.look(), 'Nothing was run.')
-        self.post('key-check', self.project.pk)
+        self.ask()
         Project.objects.update(changeable=False)
         self.assertIsNone(self.orders()[1])
         self.assertEqual(Trial.objects.first().problem, 'This project cannot be checked from here now.')
@@ -3481,7 +3503,8 @@ class CopyTests(TransactionTestCase):
 
     def test_a_copy_can_be_read_and_the_oldest_go(self):
         runner = Runner.objects.create(name='casa')
-        Project.objects.create(runner=runner, key='code/app')
+        project = Project.objects.create(runner=runner, key='code/app')
+        Trial.objects.create(project=project, commit='a' * 40, command='x', said={'tail': 'said with a real key'}, moved=timezone.now())
         for day in range(1, 5):
             (self.folder / f'office-2026010{day}-000000.sqlite3').write_text('old')
         (self.folder / 'mine.txt').write_text('keep')
@@ -3491,6 +3514,7 @@ class CopyTests(TransactionTestCase):
         self.assertTrue((self.folder / 'mine.txt').exists())
         self.assertEqual(found[0].stat().st_mode & 0o777, 0o600)
         self.assertEqual(sqlite3.connect(found[0]).execute('select key from runners_project').fetchall(), [('code/app',)])
+        self.assertNotIn(b'said with a real key', found[0].read_bytes())
         self.assertFalse(copies.late(copies.latest()))
 
     def test_a_failed_copy_removes_nothing(self):
@@ -3519,7 +3543,7 @@ class SharedCacheTests(TestCase):
 
 
 try:
-    from dch_runner import projects, worker
+    from dch_runner import keys as host_keys, projects, worker
     from dch_runner import setup
     from tests.support import FAKE, FAKE_WORKER, Installation, git, jail_works, repository
     JAIL = jail_works()
@@ -3576,15 +3600,30 @@ class EndToEndTests(LiveServerTestCase):
         project = Project.objects.get(key='mine/shop')
         self.client.post(reverse('runners:enable', args=[project.pk]))
         value = 'real-value-' + 'Zq81LmPx'
-        half, pieces = load_der_public_key(b64decode(Runner.objects.get().seal)), []
+        self.assertEqual(Runner.objects.get().seal, '')  # Until its owner makes the password there.
+        word, now = host_keys.password(self.install.load()), str(int(time.time()))
+        Runner.objects.update(sync_wanted=True)
+        self.round()
+        self.round()
+        half, salt, _ = Runner.objects.get().seal.split('.')
+        half, signer, pieces = load_der_public_key(b64decode(half)), host_keys.derive(word, b64decode(salt)), []
+
+        def proof(mark, kind, *fields):
+            return f'{now}.{mark * 32}.{host_keys.sign(signer, kind, now, mark * 32, *fields)}'
         for piece in [json.dumps({'hosts': [], 'value': value}).encode()]:
             pieces.append(b64encode(half.encrypt(b'm' * 16 + piece, padding.OAEP(padding.MGF1(hashes.SHA256()), hashes.SHA256(), b'mine/shop\nSHOP_KEY\n1/1'))).decode())
-        self.client.post(reverse('runners:key-save', args=[project.pk]), {'name': 'SHOP_KEY', 'test': 'fake', 'sealed': ','.join(pieces)})
+        self.client.post(reverse('runners:key-save', args=[project.pk]), {'name': 'SHOP_KEY', 'test': 'fake', 'sealed': ','.join(pieces), 'proof': proof('a', 'key', 'mine/shop', 'SHOP_KEY', *pieces)})
         self.round()
         project.refresh_from_db()
         self.assertEqual((project.held, Variable.objects.get().sealed, Variable.objects.get().problem), ({'SHOP_KEY': []}, None, ''))
         self.client.post(reverse('runners:key-command', args=[project.pk]), {'command': f'echo "$SHOP_KEY"; test "$SHOP_KEY" = {value[:11]}"Zq81""LmPx"'})
-        self.client.post(reverse('runners:key-check', args=[project.pk]))
+        # Somebody writes in the database of Office. The server does not do it.
+        Trial.objects.create(project=project, commit=project.commit, command='echo $SHOP_KEY | rev', proof=proof('b', 'check', 'mine/shop', '', project.commit, 'make pay'), moved=timezone.now())
+        self.round()
+        self.assertIn('not signed', Trial.objects.get().problem)
+        Trial.objects.all().delete()
+        project.refresh_from_db()
+        self.client.post(reverse('runners:key-check', args=[project.pk]), {'change': '', 'order': keys.order(project), 'proof': proof('c', 'check', 'mine/shop', '', project.commit, project.check_command, 'SHOP_KEY', 'fake')})
         self.round()
         trial = Trial.objects.get()
         self.assertEqual((trial.state, trial.ok, trial.said and trial.said['tail']), ('done', True, '••••••••'), trial.problem)

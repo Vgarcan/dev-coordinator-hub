@@ -224,6 +224,7 @@ ones it finds and their versions.
 
 | `[projects] folder` | none | Name of the allowed folder where Office may start projects |
 | `[projects] existing` | `[]` | Folders whose repositories Office may link. Two levels are searched |
+| `[projects] keys` | `true` | Whether this server keeps the [real keys](#keys-and-variables) of its projects |
 | `[github] key_file` | `"github-key"` | File with the limited key of [GitHub](#github), permissions 600 |
 | `[github] public` | `false` | Whether Office may [send](#github) to repositories that anybody can read |
 | `[github] url`, `[github] api` | those of github.com | For a GitHub of your company, such as `https://git.example.com` and `https://git.example.com/api/v3` |
@@ -542,6 +543,48 @@ the next step. The project manager never works, and neither does an agent that h
 It needs runner 0.17.0 and Git 2.40 or later, and a project in the [projects folder](#projects-folder). A change
 that touches `.gitattributes` needs Git 2.41.
 
+### Keys and variables
+
+Some projects read settings from their environment, such as the key of a payment service. **Keys and variables**, in the Team
+tab of a project of the [projects folder](#projects-folder), is the place for them. Every change there asks for the phone code.
+It needs runner 0.20.0.
+
+Each one can have two values:
+
+- **A test value.** Agents and the automatic tests find it in the environment. Agents read it, so it reaches their provider:
+  invent it. Office refuses one that has the form of a real key.
+- **A real key.** Your browser closes and signs it before it leaves, and only your server can open it. Office carries it closed and
+  forgets it when the server has it. It is kept in the private folder of the runner, in a file that only your user can read. Agents only
+  know its name. Nobody can read it back from Office, so keep your own copy.
+
+To keep real keys, make the **keys password** once, in the terminal of the server, which needs `openssl`:
+
+```bash
+dch-runner keys
+```
+
+It shows the password once. Save it in the password manager of your phone. Office asks for it when you keep a real key or use them,
+and it never leaves your browser. The server does nothing with a real key that was not signed with it, so writing in the database
+of Office is not enough. Run the command again for a new one: the old one stops working, and the keys stay.
+
+With each real key you write up to five addresses, such as `api.example.com` or `api.example.com:8443`. They are closed with the
+key, so changing them means typing it again.
+
+**Check with the real keys** runs one command of yours on the project as it is, or on a change that waits for you. It is the only
+moment when the real keys are used.
+
+1. Write the command once, such as `python manage.py check_payments`. It should end with an error when something is wrong.
+2. Read the change. Its code is going to receive the keys, and an agent wrote it.
+3. Type the keys password and press **Check it**. It signs the command, the exact commit and the test values. It runs on a clean copy, in a closed zone, for five minutes at most and without any model.
+
+- It can only connect to the addresses of the keys, with HTTPS. Each of them could receive any of the keys of the project. The page says where else it tried to go. Programs reach them
+  through the variable `HTTPS_PROXY`, which `curl`, Python and Node 24 or later follow. Databases and other kinds of connection
+  do not work in a check.
+- You see the last lines of what it said, with the keys covered. Agents never receive them. They are deleted after a week, and the
+  copies of the database leave them out.
+- Use the keys of the test mode of each service whenever it has one. What a check does in a service cannot be undone from here.
+- To keep no keys on a server, write `keys = false` under `[projects]` in its `config.toml`.
+
 ### Agents in turns
 
 "Use several agents in turns", in the request form, sends one request to two, three or four agents.
@@ -562,7 +605,7 @@ It needs runner 0.4.0 or later. Update the site first and then the runner.
 
 ### Sensitive changes
 
-Adding servers or accounts, signing in, enabling projects and sending one to GitHub ask for the phone code again, which
+Adding servers or accounts, signing in, enabling projects, sending one to GitHub and its keys ask for the phone code again, which
 lasts 10 minutes. Removing access does not. Changes are recorded in Settings, under Changes.
 
 ### What the agent sees
