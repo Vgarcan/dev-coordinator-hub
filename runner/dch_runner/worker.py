@@ -9,7 +9,7 @@ import threading
 import time
 import traceback
 
-from . import __version__, agent, changes, checks, files, github, history, jail, places, programs, projects, providers, signin, undo
+from . import __version__, agent, changes, checks, files, github, history, jail, keys, places, programs, projects, providers, signin, undo
 from .agent import AgentError, Cancelled, NoUsage
 from .config import PIECES, ConfigError, load
 from .office import Office, OfficeError
@@ -70,13 +70,14 @@ class Worker:
         self.stopping = False
         self.next_inventory = self.next_review = self.next_look = self.next_github = 0
         self.github, self.github_key, self.away, self.trips = None, None, threading.Lock(), []
+        self.trying = threading.Lock()
         self.soon = False  # Somebody is looking at files now, so the next round comes sooner.
         self.latest = {}
         self.ready = {}
         self.usage, self.unmetered = {}, set()
         self.providers, self.checks, self.web_accounts = [], [], []
         self.signing_in = {}
-        self.offered = []
+        self.offered, self.seal = [], ''
         self.use(config)
 
     def use(self, config):
@@ -175,6 +176,11 @@ class Worker:
             self.checks = [{'name': agent.plain(name, 120), 'problem': agent.plain(problem)}
                            for name, problem in checks.run(self.file)]
             self.offered = list(places.existing(self.config))
+            try:
+                self.seal = keys.public(self.config)
+            except (keys.KeyProblem, OSError) as error:
+                self.seal = ''
+                say(f'Keys of projects: {error}')
             self.next_review = time.monotonic() + REVIEW_SECONDS
         for item in self.config.accounts:
             # An account that has just signed in shows its figures at once.
@@ -195,7 +201,8 @@ class Worker:
                           **({'usage': self.usage[item.name]} if item.name in self.usage else {})}
                          for item in self.config.accounts],
             'projects': [{'key': item.key, 'branch': item.branch[:200], 'commit': item.commit,
-                          'dirty': item.dirty, 'changeable': item.key in changeable} for item in found.values()],
+                          'dirty': item.dirty, 'changeable': item.key in changeable, 'held': self.kept(item.key)} for item in found.values()],
+            'seal': self.seal,
         })
         self.next_inventory = time.monotonic() + INVENTORY_SECONDS
         self.tell_history(found, reply.get('history'))
@@ -204,6 +211,12 @@ class Worker:
             self.web_accounts = rows
             self.use(self.file)
             self.next_inventory = 0
+
+    def kept(self, key):
+        try:
+            return keys.held(self.config, key)
+        except keys.KeyProblem:
+            return {}
 
     def tell_history(self, found, wanted):
         """Send branches and changes of the projects Office asks for, when they are not the ones it has."""
@@ -237,6 +250,10 @@ class Worker:
             self.undo(order)
         if isinstance(order := reply.get('join'), dict):
             self.join(order)
+        if isinstance(order := reply.get('key'), dict):
+            self.key(order)
+        if isinstance(order := reply.get('check'), dict):
+            self.outside(self.check, order, self.trying)
         self.soon = reply.get('soon') is True
         if isinstance(order := reply.get('read'), dict):
             self.read(order)
@@ -254,10 +271,10 @@ class Worker:
         self.signing_in[name] = threading.Thread(target=work, daemon=True)
         self.signing_in[name].start()
 
-    def outside(self, work, order):
-        """GitHub may take minutes. It goes on beside everything else, one thing at a time."""
+    def outside(self, work, order, turn=None):
+        """GitHub may take minutes. It goes on beside everything else, one thing at a time. So does a check with real keys."""
         def run():
-            with self.away:
+            with turn or self.away:
                 work(order)
             self.next_inventory = 0
         self.trips = [*(trip for trip in self.trips if trip.is_alive()), threading.Thread(target=run, daemon=True)]
@@ -333,6 +350,43 @@ class Worker:
             self.office.post('files/', {'id': order.get('id'), **answer})
         except OfficeError as error:
             say(f'Files of {agent.plain(order.get("project"), 80)}: {error}')  # Office says by itself that there was no answer.
+
+    def key(self, order):
+        """Keep or forget a real key of a project. Only its name is ever written down."""
+        say(f'{"Forgetting" if order.get("forget") is True else "Keeping"} the key {agent.plain(order.get("name"), 64)} of {agent.plain(order.get("project"), 80)}, requested from Office')
+        answer = keys.attend(self.config, order)
+        if problem := answer.get('error'):
+            say(problem)
+        self.tell('keys/', {'id': order.get('id'), 'mark': order.get('mark'), **answer})
+
+    def check(self, order):
+        """Run the check of the owner with the real keys, on a change that they have read. No agent takes part or sees how it went."""
+        say(f'Checking {agent.plain(order.get("project"), 80)} with its real keys, requested from Office')
+        folder = self.config.state_dir / 'checks' / str(order.get('id'))
+        try:
+            answer = self.checked(order, folder)
+        except (keys.KeyProblem, changes.UndoError, projects.ProjectError, jail.JailError, AgentError) as error:
+            answer = {'error': agent.plain(error, 300)}
+        except Exception as error:  # Nothing of it is printed: what went wrong could carry a key.
+            answer = {'error': f'The runner could not go on: {type(error).__name__}.'}
+        finally:
+            changes.wipe(folder)
+        say(answer.get('error') or ('It passed' if answer['ok'] else 'It did not pass'))
+        self.tell('checks/', {'id': order.get('id'), **answer})
+
+    def checked(self, order, folder):
+        project = places.changeable(self.config).get(str(order.get('project'))) if keys.allowed(self.config) else None
+        if not project:
+            raise keys.KeyProblem('This server does not check that project with real keys.')
+        words, branch, commit = order.get('command'), order.get('branch'), order.get('commit')
+        if type(order.get('id')) is not int or not isinstance(words, str) or not 0 < len(words) <= 200 or not words.isprintable():
+            raise keys.KeyProblem('Office asked for something this runner does not accept.')
+        if branch:
+            project = changes.starting(project, str(branch), str(commit))
+        elif commit != project.commit:
+            raise keys.KeyProblem('The project has changed since you looked. Load the page again.')
+        folder.mkdir(parents=True, mode=0o700)
+        return changes.check(self.config, project, words, folder, agent.read_given(order.get('given') or {}))
 
     def tell(self, path, answer):
         """Say how something went in a project. The history shows it, even if the answer was lost."""
@@ -493,10 +547,10 @@ class Worker:
             if words and tools is not None:
                 if beat([f'Keeps its work in {branch}.', f'Runs the tests: {words}']):
                     raise Cancelled
-                change['test'] = test = {'command': words, **changes.test(self.config, project, made, words, work.parent, tools, beat)}
+                change['test'] = test = {'command': words, **changes.test(self.config, project, made, words, work.parent, tools, beat, job.work['given'])}
                 # Tests that failed before cannot be blamed on the change, and correcting them was not the request.
                 test['before'] = bool(not test['ok'] and start == project
-                                      and not changes.test(self.config, project, project.commit, words, work.parent, tools, beat)['ok'])
+                                      and not changes.test(self.config, project, project.commit, words, work.parent, tools, beat, job.work['given'])['ok'])
             return change
         except (changes.UndoError, projects.ProjectError, jail.JailError, OSError) as error:
             raise AgentError('keep', str(error)) from None
@@ -566,7 +620,8 @@ def run(config, once=False):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             raise ConfigError('A runner is already working with this configuration.') from None
-        shutil.rmtree(config.state_dir / 'jobs', ignore_errors=True)
+        for name in ('jobs', 'checks'):
+            shutil.rmtree(config.state_dir / name, ignore_errors=True)
         github.sweep(config)
         worker = Worker(config)
         if once:

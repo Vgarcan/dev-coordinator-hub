@@ -1,7 +1,7 @@
 """Check the private site and the public demo in a real browser, on loopback.
 
 Requires the Django environment, Playwright for Python and Google Chrome.
-CHROME_PATH selects another Chromium. DCH_ONLY=pages, widths, office, team, desk, threads, alerts, spending, layout, undo, send, files, work, level, trail or plain runs one part, so they can run side by side.
+CHROME_PATH selects another Chromium. DCH_ONLY=pages, widths, office, team, desk, threads, alerts, spending, layout, undo, send, files, keys, work, level, trail or plain runs one part, so they can run side by side.
 """
 from contextlib import contextmanager
 from base64 import b64encode
@@ -13,12 +13,15 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 from threading import Thread
+from types import SimpleNamespace
+import sys
 
 from playwright.sync_api import expect, sync_playwright
 
 from office_sample import TOKEN, office
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'runner'))
 EVIDENCE = ROOT / 'backend/browser-evidence'
 EVIDENCE.mkdir(exist_ok=True)
 
@@ -1146,6 +1149,96 @@ def check_files(browser, address, session):
     print('The files of a project passed')
 
 
+def half():
+    """What closes a key for the server of this journey. The other half stays here, as it does in a real one."""
+    from dch_runner import keys
+    SERVER.path.parent.mkdir(exist_ok=True)
+    return keys.public(SERVER)
+
+
+def check_keys(browser, address, session):
+    """A real key is closed in the browser, and only the server can open it. Then a change is checked with it."""
+    from dch_runner import keys
+    errors, sent = [], []
+    page = visitor(browser, address, session, errors, viewport={'width': 1280, 'height': 844})
+    page.on('request', lambda request: sent.append(request.post_data or '') if request.method == 'POST' else None)
+    main = page.locator('#main-content')
+    real = '-----BEGIN SAMPLE-----\n' + 'ñ4"/+ Zk83hQpLw92m' * 40 + '\n-----END SAMPLE-----'
+
+    def server(path, **body):
+        answer = page.request.post(f'{address}/runner/v1/{path}/', data=body, headers={'Authorization': f'Bearer {TOKEN}'})
+        assert answer.ok, (path, answer.status, answer.text())
+        return answer.json()
+
+    def shot(name):
+        for width in (320, 390, 768, 1280):
+            page.set_viewport_size({'width': width, 'height': 844})
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (name, width)
+            page.screenshot(path=EVIDENCE / f'{name}-{width}.png', full_page=True)
+
+    def write(name, test, value='', hosts=''):
+        for label, words in (('Name', name), ('Test value, for agents and tests', test), ('Real key, if it has one', value), ('The real key may only go to', hosts)):
+            main.get_by_label(label).fill(words)
+        main.locator('#write').get_by_role('button', name='Save').click()
+    page.goto(address + '/runners/projects/2/?tab=team')
+    page.evaluate('window.sameDocument = true')
+    shot('keys-team')
+    main.get_by_role('link', name='Keys and variables').click()
+    expect(main.locator('#keys')).to_contain_text('Agents get an invented value')
+    shot('keys-empty')
+    write('SHOP_MODE', 'test')
+    expect(main.locator('#keys')).to_contain_text('Agents use test')
+    write('PAYMENTS_KEY', 'pay-test-1234', 'short')
+    expect(main.locator('[data-wrong]')).to_contain_text('between 8 and 4000')
+    write('PAYMENTS_KEY', 'pay-test-1234', real, 'not an address')
+    expect(main.locator('[data-wrong]')).to_contain_text('up to 5 addresses')
+    write('PAYMENTS_KEY', 'pay-test-1234', real, 'https://api.example.com/v1/, pay.example.com:8443')
+    expect(main.locator('#keys')).to_contain_text('on its way to home')
+    shot('keys-sent')
+    order = server('claim')['key']
+    answer = keys.attend(SERVER, order)
+    assert keys.values(SERVER, 'code/cooking-blog')['PAYMENTS_KEY'] == (real, ['api.example.com', 'pay.example.com:8443']), answer
+    for piece in ('Zk83hQpLw92m', 'BEGIN SAMPLE'):
+        assert not [data for data in sent if piece in data], 'The key left the browser open'
+    assert page.evaluate("[...document.querySelectorAll('input, textarea')].every(field => !field.value.includes('Zk83h'))")
+    server('keys', id=order['id'], mark=order['mark'], **answer)
+    expect(main.locator('#keys')).to_contain_text('Real key on home, only for api.example.com, pay.example.com:8443', timeout=8000)  # The page finds out by itself.
+    main.get_by_label('Command of the check').fill('python manage.py check_payments')
+    main.locator('#check').get_by_role('button', name='Save').click()
+    expect(main.locator('#check')).to_contain_text('It can only connect to api.example.com')
+    main.get_by_label('What to check').select_option(label='Change: Show how long each recipe takes')
+    shot('keys')
+    page.emulate_media(color_scheme='dark')
+    page.evaluate("document.documentElement.dataset.dcTheme = 'dark'")
+    shot('keys-dark')
+    page.evaluate("delete document.documentElement.dataset.dcTheme")
+    main.get_by_role('button', name='Check it').click()
+    expect(page.locator('#dc-detail-dialog')).to_contain_text('an agent wrote it')
+    page.locator('#dc-detail-dialog').get_by_role('button', name='Check it').click()
+    expect(main.locator('#check')).to_contain_text('Waiting for the server')
+    order = server('claim')['check']
+    assert (order['branch'][:7], order['given']) == ('agents/', {'SHOP_MODE': 'test', 'PAYMENTS_KEY': 'pay-test-1234'}), order
+    server('checks', id=order['id'], ok=False, seconds=4, tail='Connecting with ••••••••\nPayment refused: the currency is missing', hosts=['api.example.com'], refused=['stats.example.net:443'])
+    expect(main.locator('#check')).to_contain_text('It does not work', timeout=8000)
+    main.get_by_text('What it said').click()
+    expect(main.locator('#check pre')).to_contain_text('the currency is missing')
+    shot('keys-checked')
+    main.locator('#check').get_by_role('link', name='Read “Show how long each recipe takes” first').click()
+    expect(main.locator('#decide')).to_contain_text('It does not work with your real keys')
+    shot('keys-change')
+    main.get_by_role('link', name='See the check').click()
+    main.locator('#keys').get_by_role('link', name='Edit').first.click()
+    expect(main.get_by_label('Name')).to_have_value('PAYMENTS_KEY')
+    expect(main.get_by_label('The real key may only go to')).to_have_value('api.example.com, pay.example.com:8443')
+    shot('keys-edit')
+    main.locator('#write').get_by_role('button', name='Remove').click()
+    page.locator('#dc-detail-dialog').get_by_role('button', name='Remove').click()
+    expect(main.locator('#keys')).to_contain_text('home has to forget it')
+    assert page.evaluate('window.sameDocument === true'), 'Unexpected page reload'
+    assert not errors, errors
+    print('The keys of a project passed')
+
+
 def check_work(browser, address, session):
     """What an agent changed, on a phone: read it with its tests and accept it."""
     errors = []
@@ -1318,7 +1411,8 @@ def check_plain(browser, address, session):
 
 if __name__ == '__main__':
     only = os.environ.get('DCH_ONLY', '')
-    with sync_playwright() as playwright:
+    with TemporaryDirectory() as private, sync_playwright() as playwright:
+        SERVER = SimpleNamespace(path=Path(private, 'server/config.toml'), places=SimpleNamespace(keys=True))
         path = os.environ.get('CHROME_PATH')
         browser = playwright.chromium.launch(**({'executable_path': path} if path else {'channel': 'chrome'}))
         if only in ('', 'pages'):
@@ -1326,8 +1420,8 @@ if __name__ == '__main__':
                 tab = browser.new_page(has_touch=True, is_mobile=True, device_scale_factor=2)
                 check(tab, url)
                 tab.close()
-        for name, journey in (('widths', check_widths), ('office', check_office), ('team', check_team), ('desk', check_desk), ('threads', check_threads), ('alerts', check_alerts), ('spending', check_spending), ('layout', check_layout), ('undo', check_undo), ('send', check_send), ('files', check_files), ('work', check_work), ('level', check_level), ('trail', check_trail), ('plain', check_plain)):
+        for name, journey in (('widths', check_widths), ('office', check_office), ('team', check_team), ('desk', check_desk), ('threads', check_threads), ('alerts', check_alerts), ('spending', check_spending), ('layout', check_layout), ('undo', check_undo), ('send', check_send), ('files', check_files), ('keys', check_keys), ('work', check_work), ('level', check_level), ('trail', check_trail), ('plain', check_plain)):
             if only in ('', name):
-                with office(month=name in ('spending', 'layout')) as (address, session):
+                with office(month=name in ('spending', 'layout'), seal=half() if name == 'keys' else '') as (address, session):
                     journey(browser, address, session)
         browser.close()

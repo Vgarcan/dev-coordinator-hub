@@ -18,10 +18,10 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
-from . import alerts, budgets, desk, files, notebook, pictures, prices, relays, undo as going_back, works
+from . import alerts, budgets, desk, files, keys, notebook, pictures, prices, relays, undo as going_back, works
 from .cards import brief, clean_answer, clean_card, clean_note
 from .faces import PhotoError
-from .models import CODE_LIFETIME, WINDOWS, Account, History, Job, JobEvent, Picture, Project, Provider, Reading, Relay, Runner, Send, Start, Undo, Work
+from .models import CODE_LIFETIME, WINDOWS, Account, History, Job, JobEvent, Picture, Project, Provider, Reading, Relay, Runner, Send, Start, Trial, Undo, Variable, Work
 from .relays import notes_for, turn
 
 MAX_BODY = 512 * 1024
@@ -206,6 +206,21 @@ def read_places(body):
     return {'folder': text(data, 'folder', 40), 'existing': [text({'name': item}, 'name', 200) for item in rows(data, 'existing', 200)]}
 
 
+def read_held(row):
+    """The names of the real keys that the server has for a project, and where each one may go."""
+    found = keys.hosts(row.get('held', {}))
+    if found is None:
+        raise BadRequest('Invalid held')
+    return found
+
+
+def read_seal(body):
+    """What closes a key for this server. It is public: with it nobody can open anything."""
+    if not re.fullmatch(r'[A-Za-z0-9+/]{0,1200}={0,2}', text(body, 'seal', 1200, required=False)):
+        raise BadRequest('Invalid seal')
+    return body.get('seal', '')
+
+
 REPO = re.compile(r'[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}')
 
 
@@ -263,13 +278,13 @@ def sync(runner, body):
     projects = {text(row, 'key', 200): {
         'branch': text(row, 'branch', 200, required=False),
         'commit': text(row, 'commit', 64, required=False),
-        'dirty': row.get('dirty') is True, 'changeable': row.get('changeable') is True, 'available': True,
+        'dirty': row.get('dirty') is True, 'changeable': row.get('changeable') is True, 'available': True, 'held': read_held(row),
     } for row in rows(body, 'projects', MAX_PROJECTS)}
     minutes = body.get('max_minutes', 15)
     if type(minutes) is not int or not 1 <= minutes <= 240:
         raise BadRequest('Invalid max_minutes')
     state = {
-        'version': text(body, 'version', 20), 'max_minutes': minutes, 'sync_wanted': False, 'places': read_places(body), 'github': read_github(body),
+        'version': text(body, 'version', 20), 'max_minutes': minutes, 'sync_wanted': False, 'places': read_places(body), 'github': read_github(body), 'seal': read_seal(body),
         'providers': [{
             'name': text(row, 'name', 20), 'version': text(row, 'version', 40, required=False),
             'models': [text({'model': item}, 'model', 80) for item in rows(row, 'models', 40)],
@@ -361,7 +376,7 @@ def wanted_back(runner):
 def errands(runner):
     """What the server does beside any job."""
     return {'sign_in': wanted_sign_in(runner), 'folder': wanted_start(runner), 'back': wanted_back(runner), 'undo': going_back.wanted(runner), 'join': works.wanted(runner),
-            'send': going_back.wanted(runner, Send), 'read': files.wanted(runner), 'soon': files.busy(runner)}
+            'send': going_back.wanted(runner, Send), 'read': files.wanted(runner), 'key': keys.wanted(runner), 'check': keys.to_check(runner), 'soon': files.busy(runner)}
 
 
 @runner_view
@@ -497,6 +512,38 @@ def sends(runner, body):
         if (going_back.move(item, Send.State.LOOKING, Send.State.SEEN, seen=read_out(seen), repo=repo_of(seen, 'repo'), branch=seen['branch'])
                 and timezone.now() - item.created > timedelta(minutes=1)):
             alerts.tell(item.project, 'It waits for you to decide whether to send it to GitHub.', reverse('runners:send', args=[item.pk]))
+    return JsonResponse({'ok': True})
+
+
+@runner_view
+def keep_key(runner, body):
+    """The server has a key, or has forgotten it. The closed one that waited here goes away in any case."""
+    item = Variable.objects.select_related('project').filter(pk=number(body, 'id', 2**60), project__runner=runner, mark=text(body, 'mark', 32)).first()
+    if problem := text(body, 'error', 300, required=False):
+        if item:
+            Variable.objects.filter(pk=item.pk, mark=item.mark).update(sealed=None, leaving=False, problem=problem)
+        return JsonResponse({'ok': True})
+    held = read_held(body)
+    if item:
+        Project.objects.filter(pk=item.project_id).update(held=held)
+        mine = Variable.objects.filter(pk=item.pk, mark=item.mark)
+        mine.delete() if item.leaving else mine.update(sealed=None, problem='')
+    return JsonResponse({'ok': True})
+
+
+@runner_view
+def checked(runner, body):
+    """How a check with the real keys went. Only the owner sees it."""
+    item = Trial.objects.select_related('project').filter(pk=number(body, 'id', 2**60), project__runner=runner, state__in=[Trial.State.RUNNING, Trial.State.FAILED], said__isnull=True).first()
+    if not item:
+        return JsonResponse({'ok': True})
+    values = {'state': Trial.State.FAILED, 'problem': problem} if (problem := text(body, 'error', 300, required=False)) else {
+        'state': Trial.State.DONE, 'problem': '', 'ok': body.get('ok') is True, 'said': {
+            'seconds': number(body, 'seconds', 100_000), 'tail': lines(body, 'tail', 4000),
+            **{name: [text({'host': row}, 'host', 260) for row in rows(body, name, most)] for name, most in (('hosts', 5 * keys.MANY), ('refused', 5))}}}
+    Trial.objects.filter(pk=item.pk).update(**values, moved=timezone.now())
+    if timezone.now() - item.created > timedelta(minutes=1):
+        alerts.tell(item.project, 'The check with your real keys has ended.', reverse('runners:keys', args=[item.project_id]) + '#check')
     return JsonResponse({'ok': True})
 
 

@@ -5,6 +5,7 @@ do not exist inside. The program of the agent needs the network to reach its pro
 so the commands that an agent chooses never run there: they get a second jail inside the
 first one, with no network and without the session of the account.
 """
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import shlex
@@ -21,6 +22,7 @@ TOOLS = '/tools'
 SHARED = '/opt/agent/tmp'  # What commands find as /tmp. The program keeps its own files in the real one, and no command may touch them.
 SHOWN = '/shown'  # Where an agent that works leaves the pictures it wants the owner to see.
 BROWSER = '/opt/agent/browser'
+PYTHON = '/usr/bin/python3'  # The one of the system, which every jail has.
 SHELLS = ('bash', 'sh', 'dash', 'zsh', 'ksh', 'fish')
 SYSTEM = ('/bin', '/sbin', '/lib', '/lib32', '/lib64')
 ETC = ('ssl', 'pki', 'ca-certificates', 'crypto-policies', 'resolv.conf', 'hosts',
@@ -123,13 +125,13 @@ def _shells():
     return found
 
 
-def _closed(config, folder, tools, shows):
+def _closed(config, folder, tools, shows, given):
     """Put a second jail in the place of every shell, so that no command an agent chooses has network or sees its session."""
     bwrap = os.path.realpath(shutil.which(config.bwrap) or '')
     if not bwrap.startswith('/usr/'):
         raise JailError('bubblewrap is not in /usr, so commands cannot be closed in.')
     script, listed = folder / 'closed', folder / 'tools'
-    settings = ' '.join(f'--setenv {name} {shlex.quote(value)}' for name, value in inside(tools).items())
+    settings = ' '.join(f'--setenv {name} {shlex.quote(value)}' for name, value in {**inside(tools), **given}.items())
     script.write_text(CLOSED.format(shared=SHARED, shown=SHOWN, tools=TOOLS, work=WORK, account=ACCOUNT, largest=LARGEST, bwrap=bwrap, settings=settings), encoding='utf-8')
     script.chmod(0o755)
     listed.write_text(''.join(f'{name}\n' for name in tools), encoding='utf-8')
@@ -150,12 +152,13 @@ def _closed(config, folder, tools, shows):
     return line
 
 
-def command(config, program, args, *, account_home, work=None, files=None, change=None, closed=True, tools=None, shows=None):
+def command(config, program, args, *, account_home, work=None, files=None, change=None, closed=True, tools=None, shows=None, given=None):
     """Build the bubblewrap command for the program of an agent. The project copy and ``files`` are mounted read-only.
 
     ``change`` is a folder of this job, for an agent that works: the copy can be written and every shell opens the second jail.
     A program that closes its commands in by itself (``closed=False``) finds the ``tools`` of the project in the copy instead.
-    ``shows`` is a browser for taking pictures of what changed.
+    ``shows`` is a browser for taking pictures of what changed. ``given`` are the variables of the project, with test values: only its
+    commands find them, and not the program of the agent, which could take one for a setting of its own.
     """
     line = _base(config, network=True)
     executable = program_path(program)
@@ -175,7 +178,7 @@ def command(config, program, args, *, account_home, work=None, files=None, chang
         (change / 'empty').mkdir(exist_ok=True)
         line += ['--ro-bind', str(change / 'empty'), f'{WORK}/.git']
         if closed:
-            line += _closed(config, change, tools or {}, shows)
+            line += _closed(config, change, tools or {}, shows, given or {})
         else:
             for place, path in (tools or {}).items():
                 line += ['--ro-bind', str(path), f'{WORK}/{place}']
@@ -185,12 +188,36 @@ def command(config, program, args, *, account_home, work=None, files=None, chang
     return limited(line) if change else line
 
 
-def alone(config, words, work, tools=None):
-    """Run a command of the project on a copy, such as its tests: no network, no account and no agent."""
+def alone(config, words, work, tools=None, given=None, gate=None):
+    """Run a command of the project on a copy, such as its tests: no network, no account and no agent.
+
+    ``given`` is an open file with its variables, as ``handed`` leaves them. ``gate`` is the only way out, for a check with real keys.
+    """
     line = [*_base(config, network=False), '--bind', str(work), WORK, '--chdir', WORK]
+    if given is not None:
+        line += ['--args', str(given)]
+    start = []
+    if gate:
+        if not os.access(PYTHON, os.X_OK):
+            raise JailError(f'{PYTHON} is missing, and a check that connects to somewhere needs it.')
+        line += ['--ro-bind', str(Path(__file__).with_name('bridge.py')), '/opt/agent/bridge.py', '--bind', str(gate), '/opt/agent/gate']
+        start = [PYTHON, '-I', '/opt/agent/bridge.py', '/opt/agent/gate']
     for name, path in (tools or {}).items():
         line += ['--ro-bind', str(path), f'{WORK}/{name}']
-    return limited([*line, '--', '/usr/bin/bash', '-c', words])
+    return limited([*line, '--', *start, '/usr/bin/bash', '-c', words])
+
+
+@contextmanager
+def handed(given):
+    """Variables for the closed zone, in memory. Neither the list of processes nor the shell outside of it ever has them."""
+    if not given:
+        yield None
+        return
+    with os.fdopen(os.memfd_create('given'), 'w+b') as file:
+        file.write(b''.join(b'--setenv\0%s\0%s\0' % (name.encode(), value.encode()) for name, value in given.items()))
+        file.flush()
+        file.seek(0)
+        yield file.fileno()
 
 
 def ask(config, program, args, account_home, env):

@@ -37,12 +37,13 @@ def offer(job):
     """What the server needs so that this agent goes on from the change of the thread, and may add to it."""
     if job.kind in (Job.Kind.CARD, Job.Kind.MANAGE) or not job.relay_id or not job.project.runner.can_work:
         return {}
+    from . import keys  # It needs this file too.
     relay, work = job.relay, waiting(job.relay)
     data = {'change': {'branch': work.branch, 'commit': work.commit}} if work else {}
     if job.works:
         fixing = work and work.test and relay.steps[job.step - 1].get('fix')
         data['work'] = {'branch': f'agents/{relay.number}', 'number': relay.number, 'by': job.agent, 'test': job.project.test_command,
-                        'broken': work.test['tail'] if fixing else ''}
+                        'broken': work.test['tail'] if fixing else '', 'given': keys.given(job.project), 'real': list(job.project.held)}
     return data
 
 

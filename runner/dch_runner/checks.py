@@ -1,7 +1,7 @@
 """Everything a working installation needs, in the order it is needed."""
 import shutil
 
-from . import github, jail, places, programs, projects, providers
+from . import github, jail, keys, places, programs, projects, providers
 
 
 def run(config):
@@ -33,6 +33,12 @@ def run(config):
             yield f'GitHub: {len(found["repos"])} repositories', found['problem'] or ('' if config.places else 'choose the folder for projects with dch-runner projects FOLDER')
     except github.GitHubError:
         yield 'GitHub: it does not answer now', ''
+    if keys.allowed(config):
+        try:
+            keys.public(config)
+            yield 'Keys of projects: only this server can open them', ''
+        except (keys.KeyProblem, OSError) as error:
+            yield 'Keys of projects', str(error)
     for folder in config.folders:
         count = len(list(projects.repositories(folder.path, folder.depth)))
         if config.places and config.places.folder == folder:

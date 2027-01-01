@@ -94,7 +94,7 @@ def confirm(request):
     if error:
         messages.error(request, error)
     after = request.POST.get('next', '')
-    if re.fullmatch(r'(undo|send)-[0-9]{1,15}', after):
+    if re.fullmatch(r'(undo|send|keys)-[0-9]{1,15}', after):
         return redirect(f'runners:{after[:4]}', int(after[5:]))
     if re.fullmatch(r'agent-[0-9]{1,15}', after):
         return redirect(reverse('runners:agent', args=[int(after.removeprefix('agent-'))]) + '#level')

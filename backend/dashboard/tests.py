@@ -66,8 +66,10 @@ class WorkspaceTests(RunnerBase):
             'branch': 'x', 'base': 'main', 'base_commit': '', 'remote': '', 'changed': 0, 'more': False, 'branches': [], 'commits': []})
         Runner.objects.update(places={'folder': 'mine', 'existing': ['site']}, version='0.19.0')
         type(managed).objects.filter(pk=managed.pk).update(changeable=True, commit='a' * 40)
+        Project.objects.filter(pk=managed.pk).update(held={'SHOP_KEY': []}, check_command='make pay')
+        Runner.objects.update(seal='TUlJQ')
         Reading.objects.create(project=managed, state='done', known='a' * 40, data={'files': [['a.txt', 1, '']], 'left': 0}, moved=timezone.now())
-        for path in (*SCREENS, '/runners/projects/new/', f'/runners/projects/{self.project.pk}/', f'/runners/projects/{managed.pk}/', f'/runners/projects/{managed.pk}/?tab=team', f'/runners/projects/{managed.pk}/files/', f'/runners/projects/{managed.pk}/?tab=knowledge', f'/runners/projects/{managed.pk}/history/', f'/runners/relays/{relay.pk}/',
+        for path in (*SCREENS, '/runners/projects/new/', f'/runners/projects/{self.project.pk}/', f'/runners/projects/{managed.pk}/', f'/runners/projects/{managed.pk}/?tab=team', f'/runners/projects/{managed.pk}/files/', f'/runners/projects/{managed.pk}/keys/', f'/runners/projects/{managed.pk}/?tab=knowledge', f'/runners/projects/{managed.pk}/history/', f'/runners/relays/{relay.pk}/',
                      f'/runners/jobs/{job.pk}/', f'/runners/agents/{self.agent.pk}/'):
             html = self.client.get(path).content.decode()
             ids = re.findall(r'\sid="([^"]+)"', html)

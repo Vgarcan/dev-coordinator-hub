@@ -52,7 +52,8 @@
       <div class="rn-grow"><label for="budget">Most tokens per request</label><select id="budget" name="budget">{% for amount in budgets %}<option value="{{ amount }}" {% if amount == project.budget %}selected{% endif %}>{{ amount|short }}</option>{% endfor %}</select></div>
       <label class="rn-check rn-full"><input type="checkbox" name="ask_first" {% if project.ask_first %}checked{% endif %}><span>Ask me before hiring{% why 'hire' %}</span></label>
       {% if can_work %}<div class="rn-full"><label for="test-command">Test command{% why 'tests' %}</label><input id="test-command" name="test_command" maxlength="200" value="{{ project.test_command }}" placeholder="{{ tests_hint|default:'python manage.py test' }}" autocomplete="off" spellcheck="false"></div>{% else %}<input type="hidden" name="test_command" value="{{ project.test_command }}">{% endif %}
-      <button class="dc-button">Save</button></form></section>
+      <button class="dc-button">Save</button></form>
+    {% if can_work %}<a class="rn-row" href="{% url 'runners:keys' project.pk %}"><span class="rn-copy"><strong>Keys and variables</strong><small>{% if variables %}{{ variables|join:", " }}{% else %}What the project reads from its environment{% endif %}</small></span><span aria-hidden="true">→</span></a>{% endif %}</section>
 </aside>{% endif %}</div>
 {% else %}<div class="rn-split"><div class="dc-stack">
   <section class="dc-panel" id="summary"><header class="dc-panel-head"><h2>Project summary{% why 'summary' %}</h2>

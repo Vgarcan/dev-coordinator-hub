@@ -13,6 +13,7 @@ import threading
 
 from . import jail
 from .agent import AgentError, failure, plain, stop
+from .config import toml_text
 
 SCHEMA = '/tmp/schema.json'
 ATTACHES = True  # It sees the pictures from the start, so only the new ones go.
@@ -141,7 +142,9 @@ def models(config, program, folder):
 def arguments(account, job):
     args = ['exec', '--json', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules',
             '--web-search', 'disabled', '--no-subagents', '--output-schema', SCHEMA]
-    for setting in (*permissions(job.works), *(f'features.{name}=false' for name in OFF), 'mcp_servers={}'):
+    given = job.work.get('given') if job.works else None  # For its commands and not for the program, which could take one for a setting of its own.
+    told = ['shell_environment_policy.set={' + ','.join(f'{name}={toml_text(value)}' for name, value in given.items()) + '}'] if given else []
+    for setting in (*permissions(job.works), *(f'features.{name}=false' for name in OFF), 'mcp_servers={}', *told):
         args += ['-c', setting]
     if job.kind != 'manage':
         args += [f'--image={jail.PICTURES}/{number}.jpg' for number, (_, new) in enumerate(job.pictures, 1) if new]

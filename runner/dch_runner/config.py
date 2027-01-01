@@ -33,6 +33,7 @@ class Places:
     """The folder where Office may start projects, and where it may look for ones that already exist."""
     folder: Folder
     existing: tuple
+    keys: bool = True  # Whether it keeps the real keys of its projects, for the checks that the owner asks for.
 
 
 @dataclass(frozen=True)
@@ -257,7 +258,7 @@ def load(path=None):
 
     places = None
     if 'projects' in data:
-        table = _table(data['projects'], '[projects]', ('folder', 'existing'))
+        table = _table(data['projects'], '[projects]', ('folder', 'existing', 'keys'))
         chosen = _get(table, '[projects]', 'folder', str)
         folder = next((item for item in folders if item.name == chosen), None)
         if not folder:
@@ -265,7 +266,7 @@ def load(path=None):
         roots = _get(table, '[projects]', 'existing', list, [])
         if not all(isinstance(item, str) for item in roots):
             raise ConfigError('[projects]: "existing" must be a list of paths.')
-        places = Places(folder, tuple(_path(item, base) for item in roots))
+        places = Places(folder, tuple(_path(item, base) for item in roots), _get(table, '[projects]', 'keys', bool, True))
 
     table = _table(data.get('github', {}), '[github]', ('key_file', 'url', 'api', 'public'))
     github = GitHub(_path(_get(table, '[github]', 'key_file', str, 'github-key'), base),

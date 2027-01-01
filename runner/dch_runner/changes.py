@@ -12,7 +12,7 @@ import stat
 import subprocess
 import time
 
-from . import jail, projects, undo
+from . import gate, jail, keys, projects, undo
 from .agent import SHOWS, Cancelled, plain, stop
 from .undo import UndoError, line, listed, run
 
@@ -20,7 +20,7 @@ BRANCH = re.compile(r'agents/[1-9][0-9]{0,6}(-[1-9][0-9]?)?')
 FILES, LARGEST, TOTAL, MOST = 300, 5_000_000, 20_000_000, 300_000
 PATCH, PATCHES, SENT = 20_000, 120_000, 350_000
 PICTURE = 1_500_000
-TEST_SECONDS, TAIL = 600, 3000
+TEST_SECONDS, CHECK_SECONDS, TAIL = 600, 300, 3000
 TOOLS = ('.venv', 'venv', 'node_modules')
 ANSI = re.compile(r'\x1b\[[0-9;?]*[A-Za-z]')
 
@@ -219,17 +219,17 @@ def pending(project, commit):
     return title, [plain(name, 200) for name in listed(path, 'diff-tree', '-r', '-z', '--name-only', '--no-renames', line(path, 'merge-base', project.commit, commit), commit)][:60]
 
 
-def test(config, project, commit, words, folder, tools, beat):
-    """Run the tests of the project on a clean copy of that commit, in a closed zone. Returns whether they passed and how they ended."""
+def _attempt(config, project, words, folder, tools, beat, given, seconds, way=None, secrets=()):
+    """Run a command on a clean copy of a commit, in a closed zone. Returns whether it went well and how it ended."""
     copy, log = folder / 'trial', folder / 'trial.log'
-    projects.snapshot(replace(project, commit=commit), copy)
+    projects.snapshot(project, copy)
     began = time.monotonic()
     try:
-        with open(log, 'wb') as out:
-            process = subprocess.Popen(jail.alone(config, words, copy, tools), env=jail.inside(tools), stdin=subprocess.DEVNULL,
-                                       stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+        with open(log, 'wb') as out, jail.handed(given) as file:
+            process = subprocess.Popen(jail.alone(config, words, copy, tools, file, way), env=jail.inside(tools), stdin=subprocess.DEVNULL,
+                                       stdout=out, stderr=subprocess.STDOUT, start_new_session=True, pass_fds=() if file is None else (file,))
             try:
-                while process.poll() is None and time.monotonic() - began < TEST_SECONDS:
+                while process.poll() is None and time.monotonic() - began < seconds:
                     if beat([]):
                         raise Cancelled
                     try:
@@ -241,14 +241,36 @@ def test(config, project, commit, words, folder, tools, beat):
                 if process.poll() is None:
                     stop(process)
         with open(log, 'rb') as out:
-            out.seek(max(0, os.path.getsize(log) - 4 * TAIL))
+            out.seek(max(0, os.path.getsize(log) - 8 * TAIL))
             said = ANSI.sub('', out.read().decode('utf-8', 'replace'))
     finally:
         wipe(copy)
-    said = ''.join(char if char in '\n\t' or char.isprintable() else ' ' for char in said).strip()[-TAIL:]
+        log.unlink(missing_ok=True)
+    said = ''.join(char if char in '\n\t' or char.isprintable() else ' ' for char in said).strip()
+    said = (keys.cover(said, secrets) if secrets else said)[-TAIL:]
     if late:
-        said = f'{said}\nIt was stopped after {TEST_SECONDS // 60} minutes.'.strip()
+        said = f'{said}\nIt was stopped after {seconds // 60} minutes.'.strip()
     return {'ok': process.returncode == 0 and not late, 'seconds': round(time.monotonic() - began), 'tail': said}
+
+
+def test(config, project, commit, words, folder, tools, beat, given=None):
+    """Run the tests of the project on a clean copy of that commit. ``given`` are its variables, with test values."""
+    return _attempt(config, replace(project, commit=commit), words, folder, tools, beat, given, TEST_SECONDS)
+
+
+def check(config, project, words, folder, given, find=gate.outside):
+    """Run the check of the owner with the real keys of the project. It reaches the addresses of those keys and nothing else."""
+    real = keys.values(config, project.key)
+    if not real:
+        raise keys.KeyProblem('This server has no real keys for that project.')
+    hosts, secrets = sorted({host for _, listed in real.values() for host in listed}), [value for value, _ in real.values()]
+    told, found = given | {name: value for name, (value, _) in real.items()}, tools(project, folder)
+    if not hosts:
+        return _attempt(config, project, words, folder, found, lambda lines: False, told, CHECK_SECONDS, secrets=secrets) | {'hosts': [], 'refused': []}
+    way = folder / 'gate'
+    with gate.Gate(way, hosts, find) as door:
+        result = _attempt(config, project, words, folder, found, lambda lines: False, told, CHECK_SECONDS, way, secrets)
+        return result | {'hosts': hosts, 'refused': [keys.cover(name, secrets) for name in door.refused]}
 
 
 def wipe(folder):

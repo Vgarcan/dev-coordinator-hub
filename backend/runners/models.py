@@ -60,6 +60,7 @@ class Runner(models.Model):
     places = models.JSONField(null=True, blank=True)
     # The repositories its key of GitHub shows, the day it ends and what is wrong with it. Empty without a key, which never comes here.
     github = models.JSONField(null=True, blank=True)
+    seal = models.TextField(blank=True)  # What closes a real key so that only this server can open it. Empty when it keeps none.
     # The program the owner wants to go back to and to which version, or why it could not be.
     back = models.JSONField(null=True, blank=True)
     sync_wanted = models.BooleanField(default=False)
@@ -342,6 +343,8 @@ class Project(models.Model):
     budget = models.PositiveIntegerField(default=100_000)
     ask_first = models.BooleanField(default=False)
     test_command = models.CharField(max_length=200, blank=True)  # Its server runs it in a closed zone, on what agents change.
+    check_command = models.CharField(max_length=200, blank=True)  # The one that uses the real keys, only when the owner asks.
+    held = models.JSONField(default=dict, blank=True)  # The real keys that its server has: each name and the addresses it may go to.
     # What it may spend each week, in Office dollars, and what the owner added for one week only. See budgets.py.
     weekly = models.PositiveIntegerField(null=True, blank=True)
     extra = models.PositiveIntegerField(default=0)
@@ -462,6 +465,58 @@ class Reading(models.Model):
     @property
     def waiting(self):
         return self.state in (self.State.ASKED, self.State.LOOKING)
+
+
+class Variable(models.Model):
+    """Something a project reads from its environment. Agents use the test value. The real key only passes through here, closed: see keys.py."""
+
+    project = models.ForeignKey(Project, related_name='variables', on_delete=models.CASCADE)
+    name = models.CharField(max_length=64)
+    test = models.CharField(max_length=500, blank=True)
+    sealed = models.JSONField(null=True, blank=True)  # On its way to the server, which is the only one that can open it.
+    leaving = models.BooleanField(default=False)  # The server still has to forget it.
+    mark = models.CharField(max_length=32, blank=True)  # Says which order an answer is about.
+    problem = models.CharField(max_length=300, blank=True)
+    moved = models.DateTimeField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['project', 'name'], name='one_variable_of_each_name')]
+
+    @property
+    def moving(self):
+        return self.leaving or self.sealed is not None
+
+
+class Trial(models.Model):
+    """A check with the real keys that the owner asked for. What it said is for nobody else: see keys.py."""
+
+    class State(models.TextChoices):
+        ASKED = 'asked', 'Waiting for the server'
+        RUNNING = 'running', 'Checking'
+        DONE = 'done', 'Checked'
+        FAILED = 'failed', 'Not checked'
+
+    OPEN = (State.ASKED, State.RUNNING)
+
+    project = models.ForeignKey(Project, related_name='trials', on_delete=models.CASCADE)
+    branch = models.CharField(max_length=60, blank=True)  # Empty for the project as it is.
+    commit = models.CharField(max_length=64)
+    title = models.CharField(max_length=150, blank=True)
+    command = models.CharField(max_length=200)
+    state = models.CharField(max_length=7, choices=State.choices, default=State.ASKED)
+    ok = models.BooleanField(default=False)
+    said = models.JSONField(null=True, blank=True)  # How it ended, how long it took and where it tried to go.
+    problem = models.CharField(max_length=300, blank=True)
+    user = models.CharField(max_length=150, blank=True)
+    created = models.DateTimeField(auto_now_add=True)
+    moved = models.DateTimeField()
+
+    class Meta:
+        ordering = ['-created', '-pk']
+
+    @property
+    def is_open(self):
+        return self.state in self.OPEN
 
 
 class Undo(models.Model):
@@ -946,6 +1001,11 @@ class Work(models.Model):
     @property
     def broken(self):
         return bool(self.test and not self.test['ok'])
+
+    @cached_property
+    def checked(self):
+        """The last check with the real keys of exactly this version."""
+        return Trial.objects.filter(project=self.relay.project_id, branch=self.branch, commit=self.commit).first()
 
     @property
     def counted(self):

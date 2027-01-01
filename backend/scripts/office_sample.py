@@ -156,7 +156,7 @@ def screenshot():
     return out.getvalue()
 
 
-def fill(empty, month=False):
+def fill(empty, month=False, seal=''):
     """Runs inside the sample's own process and database."""
     import django
     django.setup()
@@ -175,10 +175,12 @@ def fill(empty, month=False):
     session = SessionStore()
     session[SESSION_KEY], session[HASH_SESSION_KEY] = str(owner.pk), owner.get_session_auth_hash()
     session[BACKEND_SESSION_KEY] = 'django.contrib.auth.backends.ModelBackend'
+    if seal:  # Its owner has just typed the phone code.
+        session['settings_unlocked_until'] = now.timestamp() + 3600
     session.save()
     if not empty:
         home = Runner.objects.create(
-            name='home', token_sha256=sha256(TOKEN.encode()).hexdigest(), version='0.19.0', last_seen=now + timedelta(days=1), max_minutes=30,
+            name='home', token_sha256=sha256(TOKEN.encode()).hexdigest(), version='0.20.0', seal=seal, last_seen=now + timedelta(days=1), max_minutes=30,
             timeout_minutes=15, checks=[{'name': 'git', 'problem': ''}],
             github={'repos': [{'name': 'sample/cooking-blog', 'private': False}, {'name': 'sample/newsletter', 'private': True}], 'ends': '2027-12-31', 'problem': ''},
             places={'folder': 'projects', 'existing': ['old-website', 'work/invoices', 'work/newsletter']},
@@ -370,7 +372,7 @@ def fill(empty, month=False):
 
 
 @contextmanager
-def office(port=0, empty=False, month=False):
+def office(port=0, empty=False, month=False, seal=''):
     """Yield the address and the session cookie of a disposable Dev Office."""
     if not port:
         import socket
@@ -385,7 +387,7 @@ def office(port=0, empty=False, month=False):
         def run(*command):
             return subprocess.run([sys.executable, *command], cwd=BACKEND, env=env, check=True, capture_output=True, text=True).stdout
         run('manage.py', 'migrate', '--noinput')
-        session = run(__file__, '--fill', *(['--empty'] if empty else []), *(['--month'] if month else [])).split('SESSION ')[1].strip()
+        session = run(__file__, '--fill', *(['--empty'] if empty else []), *(['--month'] if month else []), *(['--seal', seal] if seal else [])).split('SESSION ')[1].strip()
         server = subprocess.Popen([sys.executable, 'manage.py', 'runserver', f'127.0.0.1:{port}', '--noreload'],
                                   cwd=BACKEND, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         address = f'http://127.0.0.1:{port}'
@@ -410,11 +412,12 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--empty', action='store_true', help='as a new installation')
     parser.add_argument('--month', action='store_true', help='after a month of work')
+    parser.add_argument('--seal', default='', help='what closes a key for its server')
     parser.add_argument('--port', type=int, default=8790)
     parser.add_argument('--fill', action='store_true', help=argparse.SUPPRESS)
     options = parser.parse_args()
     if options.fill:
-        fill(options.empty, options.month)
+        fill(options.empty, options.month, options.seal)
     else:
         with office(options.port, options.empty, options.month) as (address, session):
             print(f'{address}\nCookie: sessionid={session}\nCtrl+C to stop')

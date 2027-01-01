@@ -9,7 +9,7 @@ import subprocess
 import threading
 import time
 
-from . import jail, projects
+from . import jail, keys, projects
 
 MODEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:\[\]/-]{0,79}')
 WINDOWS = ('session', 'week')  # The parts of a plan that may have a maximum: five hours and seven days.
@@ -145,7 +145,7 @@ WORK = '''How to work:
 - Every command starts in the folder of the project.
 - Change only what it needs, in the style of the project. Leave no notes, copies or temporary files behind.
 - When something behaves in another way, add or adapt its test. {test}
-- In "answer", say in a few sentences what changed for the people who use it, what you did not check and what is left. The
+{given}- In "answer", say in a few sentences what changed for the people who use it, what you did not check and what is left. The
   files and their differences are shown next to it, so do not list them.
 {show}- title: what you changed, as one line of at most 70 characters, such as "Let customers cancel an order". Empty if nothing.'''
 SHOW = '''- If the change can be seen on a screen, show it with up to {most} pictures. Start the project and take them in the same command, for example
@@ -155,6 +155,9 @@ SHOW = '''- If the change can be seen on a screen, show it with up to {most} pic
 SHOWS = 4  # Pictures that the owner receives from one agent.
 TEST = '''Run the tests with `{command}` and go on until they pass. They are run again when you finish.'''
 NO_TEST = 'Run the tests that the project describes, if it has any and they can run here.'
+GIVEN = '- Your commands and the tests find these variables of the environment, with test values: {names}.\n'
+REAL = '''- These have a real value that only the person responsible can use, in a check of their own: {names}. Read them from the environment,
+  never write or print a value, and make the tests pass without them.\n'''
 PENDING = '''This copy already has a change made earlier in this conversation, “{title}”. The person responsible has not accepted it yet, and
 they will accept both as one, so if you change something "title" has to name the whole. It touched:'''
 BROKEN = '''The tests do not pass after that change. Find the cause and correct it. If the cause is not in the change, say so and change
@@ -310,7 +313,21 @@ def read_work(data, kind):
             or any(not isinstance(data.get(name), str) or len(data[name]) > most for name, most in (('branch', 60), ('by', 40), ('test', 200), ('broken', 4000)))
             or not data['test'].isprintable()):
         raise AgentError('not_allowed', 'Invalid value: work')
-    return {name: data[name] for name in ('branch', 'by', 'number', 'test', 'broken')}
+    return {**{name: data[name] for name in ('branch', 'by', 'number', 'test', 'broken')}, 'given': read_given(data.get('given') or {}), 'real': read_names(data.get('real') or [])}
+
+
+def read_given(rows):
+    """The variables of the project with their test values. A real key never travels this way."""
+    if not isinstance(rows, dict) or len(rows) > 2 * keys.MANY or not all(
+            keys.valid(name) and isinstance(value, str) and len(value) <= 500 and value.isprintable() for name, value in rows.items()):
+        raise AgentError('not_allowed', 'Invalid value: given')
+    return dict(rows)
+
+
+def read_names(rows):
+    if not isinstance(rows, list) or len(rows) > 2 * keys.MANY or not all(map(keys.valid, rows)):
+        raise AgentError('not_allowed', 'Invalid value: real')
+    return list(rows)
 
 
 def read_known(rows):
@@ -366,11 +383,17 @@ def task(job, shows=False):
         return '\n'.join(f'- {row["name"]}: {row["purpose"]}' for row in rows)
     office = job.office or {'departments': [], 'people': [], 'hires': 0, 'questions': 0, 'department': '', 'informed': True}
     command = job.work.get('test', '').strip()
-    plan = WORK.format(test=TEST.format(command=command) if command else NO_TEST, show=SHOW.format(most=SHOWS) if shows else '') if job.works else PLAN
+    plan = WORK.format(test=TEST.format(command=command) if command else NO_TEST, show=SHOW.format(most=SHOWS) if shows else '', given=variables(job.work)) if job.works else PLAN
     return TASKS[job.kind].format(
         language=job.language, prompt=job.prompt.strip(), learned=LEARNED, plan=plan, department=office['department'],
         departments=listed(office['departments']), answer=ANSWER if office['informed'] or not office['departments'] else '', ask=ASK if office['questions'] else '',
         hire=HIRE.format(hires=office['hires'], people=listed(office['people'])) if office['hires'] and office['people'] else '')
+
+
+def variables(work):
+    """What the agent should know about the settings of the project: the names, and that no real key is here."""
+    given, real = ', '.join(work.get('given', {})), ', '.join(work.get('real', []))
+    return (GIVEN.format(names=given) if given else '') + (REAL.format(names=real) if real else '')
 
 
 def shown(job, attached=False):
@@ -478,7 +501,7 @@ def run(provider, config, account, job, work, files, partial, log, beat, count, 
     try:
         line = jail.command(config, account.program, provider.arguments(account, job), account_home=account.home,
                             work=work, files={provider.SCHEMA: shape, **{f'{jail.PICTURES}/{path.name}': path for path in pictures}},
-                            change=work.parent if job.works else None, closed=not provider.CLOSES, tools=tools, shows=browser)
+                            change=work.parent if job.works else None, closed=not provider.CLOSES, tools=tools, shows=browser, given=job.work.get('given'))
         process = subprocess.Popen(line, env=provider.environment() | (provider.working(tools or {}) if job.works else {}), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=log, start_new_session=True, text=True, encoding='utf-8', errors='replace')
     except (jail.JailError, OSError) as error:

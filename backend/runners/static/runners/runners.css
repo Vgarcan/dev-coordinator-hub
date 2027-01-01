@@ -502,3 +502,7 @@ input[type=file]::file-selector-button { margin:0 12px 0 0; padding:5px 12px; bo
 .rn-work > header code { overflow-wrap:anywhere; }
 .rn-files, #tests pre { border:1px solid var(--dc-line); border-radius:10px; overflow:hidden; }
 #tests pre { margin-top:8px; padding:10px 14px; overflow:auto; max-height:320px; }
+.rn-name { font-family:ui-monospace,monospace; font-size:14px; overflow-wrap:anywhere; }
+.rn-copy small code { overflow-wrap:anywhere; }
+.rn-covered { -webkit-text-security:disc; }
+.rn-lines > small { display:block; }
