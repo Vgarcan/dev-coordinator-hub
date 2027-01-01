@@ -48,7 +48,7 @@ case "$1" in http://127.0.0.1*|http://localhost*|file:///work/*) ;; *) echo "Onl
 if [[ "$1" =~ ^http://[^/:]+:([0-9]+) ]]; then for _ in $(seq 100); do (echo > "/dev/tcp/127.0.0.1/${{BASH_REMATCH[1]}}") 2>/dev/null && break; sleep 0.2; done; fi
 name=${{2//[^A-Za-z0-9_-]/-}} width=${{3//[^0-9]/}} height=${{4//[^0-9]/}}
 width=${{width:-390}} height=${{height:-844}}
-timeout 40 {browser} --no-sandbox --disable-gpu --disable-dev-shm-usage --hide-scrollbars --user-data-dir=/tmp/browser --virtual-time-budget=4000 \\
+timeout 40 {browser} --headless --no-sandbox --disable-gpu --disable-dev-shm-usage --hide-scrollbars --user-data-dir=/tmp/browser --virtual-time-budget=4000 \\
   --window-size="$width,$height" --screenshot="{shown}/${{name:0:60}}.jpg" "$1" > /tmp/browser.log 2>&1
 [ -s "{shown}/${{name:0:60}}.jpg" ] && echo "Saved {shown}/${{name:0:60}}.jpg" || {{ tail -5 /tmp/browser.log >&2; exit 1; }}
 '''

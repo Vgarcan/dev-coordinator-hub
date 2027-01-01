@@ -211,8 +211,10 @@ def _save(path, head):
         raise UndoError(f'The work that is not in Git could not be saved first: {error.strerror}.') from None
     finally:
         index.unlink(missing_ok=True)
-    run(path, 'update-ref', f'refs/heads/saved/{now}', kept, '0' * len(kept))
-    return f'saved/{now}'
+    taken = set(run(path, 'for-each-ref', '--format=%(refname:short)', f'refs/heads/saved/{now}*')[1].split())  # A branch name has no spaces.
+    name = next(name for name in (f'saved/{now}', *(f'saved/{now}-{n}' for n in range(2, len(taken) + 3))) if name not in taken)  # Twice in one second.
+    run(path, 'update-ref', f'refs/heads/{name}', kept, '0' * len(kept))  # The zeros make Git refuse to replace a branch.
+    return name
 
 
 def move(path, head, made, words):

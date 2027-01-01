@@ -1141,6 +1141,15 @@ class UndoTests(Case):
         self.assertEqual(self.order('one', self.louder, do=True, mark=mark)['error'], undo.AGAIN)
         self.assertEqual((self.order('one', self.louder, do=True)['error'], self.subjects()[0]), (undo.AGAIN, 'Somebody else'))
 
+    def test_two_saves_in_the_same_second_keep_both(self):
+        names = []
+        with patch.object(undo.time, 'strftime', return_value='2027-01-01-120000'):
+            for text in ('first\n', 'second\n', 'third\n'):
+                (self.path / 'price.txt').write_text(text)
+                names.append(undo._save(self.path, self.head()))
+        self.assertEqual(names, ['saved/2027-01-01-120000', 'saved/2027-01-01-120000-2', 'saved/2027-01-01-120000-3'])
+        self.assertEqual([undo.line(self.path, 'show', f'{name}:price.txt') for name in names], ['first', 'second', 'third'])
+
     def test_if_git_fails_half_way_everything_is_as_it_was(self):
         (self.path / 'price.txt').write_text('unsaved\n')
         mark, before, real = self.order('one', self.louder)['seen']['mark'], self.head(), undo.run

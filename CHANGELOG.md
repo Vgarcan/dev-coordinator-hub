@@ -4,6 +4,13 @@ Every version that has been in use, newest first. Office and its runner share on
 be the [MVP](docs/ROADMAP.md), the second number grows with new features and the third with corrections.
 Each version has a Git tag, such as `v0.9.0`, so it can be looked at or put back.
 
+## Not released yet
+
+- An agent's picture of its page also works where the server has the full Chrome or Chromium, and not only the small one that
+  Playwright leaves.
+- Going back twice in the same second keeps both saved branches. The second one failed before.
+- The public demo works from `docs/demo.html` once it is on the main branch, and the automatic checks run side by side.
+
 ## 0.20.0 · 2027-01-01
 
 - Keys and variables of a project, in its **Team** tab. Each one can have a test value, which agents and the automatic tests find
