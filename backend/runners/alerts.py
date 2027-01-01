@@ -32,6 +32,7 @@ ORDER = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
 WORDS = {
     Relay.Hold.QUESTION: 'It needs your answer to go on.', Relay.Hold.PLAN: 'It wants to hire help and needs your permission.',
     Relay.Hold.REVIEW: 'A note is ready for you to read.', Relay.Hold.BUDGET: 'It reached the most tokens you allowed.',
+    Relay.Hold.CHANGE: 'A change is ready for you to accept.',
     Relay.Hold.UNKNOWN: 'It stopped because the tokens used are not known.',
 }
 

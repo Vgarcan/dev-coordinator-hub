@@ -21,6 +21,7 @@ OLDEST_RUNNER = (0, 2)
 RELAYS_SINCE = (0, 4)
 MANAGER_SINCE = (0, 5)
 THREADS_SINCE = (0, 16)
+WORKS_SINCE = (0, 17)
 HISTORY_SINCE = '0.6.0'
 HIRES = QUESTIONS = 3  # The most of each after a message of the owner.
 FRESH = timedelta(minutes=5)  # How long to trust a reading of the plan that says no, or says nothing.
@@ -110,6 +111,11 @@ class Runner(models.Model):
     def talks(self):
         """Whether its agents can go on with a thread that was answered, and receive pictures."""
         return self.at_least(THREADS_SINCE)
+
+    @property
+    def can_work(self):
+        """Whether its program knows how to keep what agents change, test it and join it."""
+        return self.at_least(WORKS_SINCE)
 
     @property
     def minutes(self):
@@ -221,14 +227,15 @@ def moment(value):
 
 
 class Agent(models.Model):
-    """A role the owner defines on top of an account. For now every agent can only read.
-
-    It belongs to one project, or helps on all of them when it has none.
-    """
+    """A role the owner defines on top of an account. It belongs to one project, or helps on all of them when it has none."""
 
     class Post(models.TextChoices):
         MANAGER = 'manager', 'Project manager'
         HEAD = 'head', 'Department'
+
+    class Level(models.TextChoices):
+        READS = 'reads', 'Reads'
+        WORKS = 'works', 'Works'
 
     project = models.ForeignKey('Project', null=True, blank=True, related_name='agents', on_delete=models.CASCADE)
     # Only for the people the owner deals with. A department's purpose tells the manager when to call it.
@@ -240,6 +247,7 @@ class Agent(models.Model):
     model = models.CharField(max_length=80, blank=True)
     effort = models.CharField(max_length=10, choices=Effort.choices, blank=True)
     instructions = models.TextField(max_length=4000, blank=True)
+    level = models.CharField(max_length=5, choices=Level.choices, default=Level.READS)  # See works.py.
     created = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -248,10 +256,15 @@ class Agent(models.Model):
             models.UniqueConstraint(fields=['project', 'name'], name='unique_project_agent'),
             models.UniqueConstraint(fields=['name'], condition=Q(project=None), name='unique_shared_agent'),
             models.UniqueConstraint(fields=['project'], condition=Q(post='manager'), name='one_manager_per_project'),
-            models.CheckConstraint(condition=Q(post='') | Q(project__isnull=False), name='posts_belong_to_a_project')]
+            models.CheckConstraint(condition=Q(post='') | Q(project__isnull=False), name='posts_belong_to_a_project'),
+            models.CheckConstraint(condition=Q(level='reads') | Q(project__isnull=False) & ~Q(post='manager'), name='only_a_projects_own_agents_work')]
 
     def __str__(self):
         return self.name
+
+    @property
+    def key(self):
+        return str(self.pk)
 
     @property
     def effective_model(self):
@@ -310,6 +323,7 @@ class Project(models.Model):
     # What its departments may do without asking.
     budget = models.PositiveIntegerField(default=100_000)
     ask_first = models.BooleanField(default=False)
+    test_command = models.CharField(max_length=200, blank=True)  # Its server runs it in a closed zone, on what agents change.
     # What it may spend each week, in Office dollars, and what the owner added for one week only. See budgets.py.
     weekly = models.PositiveIntegerField(null=True, blank=True)
     extra = models.PositiveIntegerField(default=0)
@@ -519,6 +533,7 @@ class Relay(models.Model):
         UNKNOWN = 'unknown', 'An agent did not say how many tokens it used, so the maximum cannot be checked.'
         PLAN = 'plan', 'It wants to hire help and needs your permission.'
         QUESTION = 'question', 'It needs your answer to go on.'
+        CHANGE = 'change', 'A change is ready for you.'
 
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
     project = models.ForeignKey(Project, related_name='relays', on_delete=models.CASCADE)
@@ -564,9 +579,16 @@ class Relay(models.Model):
     def state(self):
         if self.last.is_open:
             return 'running'
+        if self.hold == self.Hold.CHANGE:
+            return 'waiting'
         if self.last.state == Job.State.DONE and self.last.step == len(self.steps):
             return 'done'
         return 'waiting' if self.hold and not self.ended else 'stopped'
+
+    @property
+    def unfinished(self):
+        """Whether somebody else is still to work, once the owner says so."""
+        return self.state == 'waiting' and self.hold != self.Hold.CHANGE
 
     @property
     def used(self):
@@ -640,6 +662,7 @@ class Job(models.Model):
         OUTPUT = 'output', 'The agent\'s answer did not have the expected format.'
         MODEL = 'model', 'The provider does not accept that model.'
         AGENT = 'agent', 'The agent ended with an error.'
+        KEEP = 'keep', 'What the agent changed could not be kept.'
 
     OPEN = (State.QUEUED, State.RUNNING)
 
@@ -670,6 +693,7 @@ class Job(models.Model):
     # How much of the account's plan was used before and after, for each of its counters.
     plan = models.JSONField(null=True, blank=True)
     result = models.JSONField(null=True, blank=True)
+    works = models.BooleanField(default=False)  # It was allowed to change its copy of the project.
     # Whether the owner kept the summary, or found the answer useful.
     accepted = models.BooleanField(null=True)
     cancel_requested = models.BooleanField(default=False)
@@ -776,6 +800,56 @@ class Job(models.Model):
             return ''
         minutes, seconds = divmod(max(0, round((self.finished - self.started).total_seconds())), 60)
         return f'{minutes} min {seconds} s' if minutes else f'{seconds} s'
+
+
+class Work(models.Model):
+    """What agents changed in a thread. Its server keeps it in a branch of its own until the owner decides. See works.py."""
+
+    class State(models.TextChoices):
+        READY = 'ready', 'Waiting for you'
+        AGREED = 'agreed', 'Waiting for the server'
+        JOINING = 'joining', 'Joining it'
+        JOINED = 'joined', 'Accepted'
+        DROPPED = 'dropped', 'Discarded'
+        FAILED = 'failed', 'Does not fit any more'
+
+    OPEN = (State.READY, State.AGREED, State.JOINING)
+
+    relay = models.ForeignKey(Relay, related_name='works', on_delete=models.CASCADE)
+    job = models.ForeignKey(Job, null=True, related_name='+', on_delete=models.SET_NULL)  # The last one that changed it.
+    branch = models.CharField(max_length=60)
+    base = models.CharField(max_length=64)  # Where it starts from.
+    commit = models.CharField(max_length=64)
+    title = models.CharField(max_length=150)
+    files = models.JSONField()  # What would change. Forgotten once it is decided: Git keeps it.
+    more = models.PositiveIntegerField(default=0)
+    left = models.PositiveIntegerField(default=0)  # Links that were left out.
+    test = models.JSONField(null=True, blank=True)  # How the tests of the project ended. Empty when none were run.
+    complete = models.BooleanField(default=True)  # Whether the agent finished.
+    state = models.CharField(max_length=7, choices=State.choices, default=State.READY)
+    problem = models.CharField(max_length=300, blank=True)
+    made = models.CharField(max_length=64, blank=True)  # The change in the branch in use.
+    user = models.CharField(max_length=150, blank=True)  # Who decided.
+    created = models.DateTimeField(auto_now_add=True)
+    moved = models.DateTimeField()
+
+    class Meta:
+        ordering = ['-created', '-pk']
+        constraints = [models.UniqueConstraint(fields=['relay'], condition=Q(state__in=['ready', 'agreed', 'joining']), name='one_open_change_per_thread')]
+
+    @property
+    def busy(self):
+        return self.state in (self.State.AGREED, self.State.JOINING)
+
+    @property
+    def broken(self):
+        return bool(self.test and not self.test['ok'])
+
+    @property
+    def counted(self):
+        """How many files and lines, in a few words."""
+        number, added, removed = len(self.files) + self.more, *(sum(row[name] for row in self.files) for name in ('added', 'removed'))
+        return f'{number} file{"" if number == 1 else "s"}, {added} line{"" if added == 1 else "s"} in, {removed} out'
 
 
 class Entry(models.Model):

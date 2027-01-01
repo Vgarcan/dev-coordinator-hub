@@ -195,7 +195,8 @@ def join(project, branch, commit, title):
         if code:
             found = list(dict.fromkeys(names))
             raise Conflict(f'The project has changed since then, on the same lines of {plain(", ".join(found[:3]), 120)}{" and more" if len(found) > 3 else ""}.')
-        made = undo.commit_tree(path, tree, head, plain(title, 150) or 'Work of the agents', commit)
+        who = list(dict.fromkeys(row.strip() for row in run(path, 'log', '--format=%(trailers:key=Co-Authored-By)', f'{head}..{commit}')[1].splitlines() if row.strip()))
+        made = undo.commit_tree(path, tree, head, '\n\n'.join([plain(title, 150) or 'Work of the agents', *(['\n'.join(who[:5])] if who else [])]), commit)
     rows = undo.differences(path, head, made)
     unsaved, loose = undo.unsaved_work(path)
     if clash := sorted(unsaved & set(rows)):

@@ -1,4 +1,4 @@
-{% load office %}<section class="dc-panel{% if waiting %} dc-lit{% endif %}" id="talk" {% if open_job %}data-live data-open{% endif %}><header class="dc-panel-head"><h2 class="rn-who">{% face manager.name project.pk %}<span>{{ manager.name }}{% why 'manager' %}</span>{% if waiting %}<b class="dc-badge">{{ waiting|length }}<span class="dc-aside"> waiting for you</span></b>{% endif %}</h2><span class="dc-tag">Read only</span></header>
+{% load office %}<section class="dc-panel{% if waiting %} dc-lit{% endif %}" id="talk" {% if open_job %}data-live data-open{% endif %}><header class="dc-panel-head"><h2 class="rn-who">{% face manager.name project.pk %}<span>{{ manager.name }}{% why 'manager' %}</span>{% if waiting %}<b class="dc-badge">{{ waiting|length }}<span class="dc-aside"> waiting for you</span></b>{% endif %}</h2><span class="dc-tag">{% if working %}Works on a copy{% else %}Read only{% endif %}</span></header>
   <div class="dc-panel-inner dc-stack">
   {% for relay in waiting %}{% with question=relay.question %}{% if question %}<p class="rn-help"><a href="{% url 'runners:relay' relay.pk %}">{{ relay.last.title|truncatechars:90 }}</a></p>{% include 'runners/_question.html' %}
     {% elif relay.plan %}<p class="rn-help"><a href="{% url 'runners:relay' relay.pk %}">{{ relay.last.title|truncatechars:90 }}</a></p>{% include 'runners/_plan.html' %}
@@ -15,6 +15,6 @@
         <textarea id="talk-prompt" name="prompt" rows="4" maxlength="8000" data-draft="{{ project.pk }}" placeholder="Example: customers cannot cancel an order. What would it take?">{{ prompt }}</textarea></div>
       {% if goals %}<div class="rn-full"><label for="talk-goal">Goal (optional)</label><select id="talk-goal" name="goal"><option value="">None in particular</option>{% for goal in goals %}<option value="{{ goal.pk }}">{{ goal.title }}</option>{% endfor %}</select></div>{% endif %}
       {% include 'runners/_pictures.html' %}<button class="dc-button dc-button-primary">Send</button>
-      <p class="rn-help rn-full">It answers what is already known and passes the rest to a department. They read the last {% why 'commit' 'commit' %} and cannot change {% why 'read' 'anything.' %}{% if project.dirty %} You have uncommitted changes they will not see.{% endif %}</p>
+      <p class="rn-help rn-full">It answers what is already known and passes the rest to a department. {% if working %}They work on a copy of the last {% why 'commit' 'commit.' %} Nothing reaches your project until you {% why 'level' 'accept it.' %}{% else %}They read the last {% why 'commit' 'commit' %} and cannot change {% why 'read' 'anything.' %}{% endif %}{% if project.dirty %} You have uncommitted changes they will not see.{% endif %}</p>
     </form>{% endif %}
   </div></section>

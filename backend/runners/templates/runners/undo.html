@@ -16,10 +16,7 @@
   <p class="rn-help">No tests were run, and nothing was sent to GitHub.</p>
   <div><a class="dc-button dc-button-primary" href="{% url 'runners:history' project.pk %}">See the history</a></div></div></section>
 {% else %}<div class="rn-split"><section class="dc-panel" id="files"><header class="dc-panel-head"><h2>What would change</h2><span class="dc-tag">{{ files|length|add:item.seen.more }} file{{ files|length|add:item.seen.more|pluralize }}</span></header>
-    {% for file in files %}<details class="rn-more rn-file" id="file-{{ forloop.counter }}"><summary><span class="rn-copy"><strong>{{ file.path }}</strong>
-      <small>{% if file.state == 'new' %}Comes back{% elif file.state == 'gone' %}Goes away{% else %}Changes{% endif %}{% if file.binary %} · not text{% else %} · {{ file.added }} line{{ file.added|pluralize }} in, {{ file.removed }} out{% endif %}{% if file.clash %} · <span class="rn-problem">has unsaved work</span>{% endif %}</small></span></summary>
-      {% if file.lines %}<pre class="rn-diff" tabindex="0">{% for line in file.lines %}<span{% if line.kind %} class="rn-{{ line.kind }}"{% endif %}>{{ line.text }}</span>
-{% endfor %}</pre>{% else %}<p class="dc-panel-inner rn-help">{% if file.binary %}It is not text, so its difference cannot be shown.{% else %}Too long to show here.{% endif %}</p>{% endif %}</details>{% endfor %}
+    {% include 'runners/_files.html' with came='Comes back' went='Goes away' stays='Changes' %}
     {% if item.seen.more %}<p class="dc-panel-inner rn-help">And {{ item.seen.more }} more.</p>{% endif %}</section>
   <aside class="dc-stack">
   <section class="dc-panel" id="decide"><header class="dc-panel-head"><h2>Before you decide{% why 'undo' %}</h2></header><div class="dc-panel-inner dc-stack">

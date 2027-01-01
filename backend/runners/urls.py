@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import agent_views, alert_views, desk_views, goal_views, settings_views, spending_views, start_views, undo_views, views
+from . import agent_views, alert_views, desk_views, goal_views, settings_views, spending_views, start_views, undo_views, views, work_views
 
 app_name = 'runners'
 
@@ -37,6 +37,8 @@ urlpatterns = [
     path('notebook/<int:pk>/forget/', desk_views.forget, name='forget'),
     path('relays/<uuid:key>/', views.relay, name='relay'),
     path('relays/<uuid:key>/reply/', desk_views.reply, name='reply'),
+    path('works/<int:pk>/accept/', work_views.accept, name='work-accept'),
+    path('works/<int:pk>/drop/', work_views.drop, name='work-drop'),
     path('pictures/<int:pk>/', views.picture, name='picture'),
     path('relays/<uuid:key>/continue/', views.continue_relay, name='relay-continue'),
     path('relays/<uuid:key>/end/', views.end_relay, name='relay-end'),
@@ -50,6 +52,7 @@ urlpatterns = [
     path('agents/new/', agent_views.edit, name='agent-new'),
     path('agents/<int:pk>/', agent_views.edit, name='agent'),
     path('agents/<int:pk>/photo/', agent_views.photo, name='agent-photo'),
+    path('agents/<int:pk>/level/', work_views.level, name='agent-level'),
     path('agents/<int:pk>/delete/', agent_views.delete, name='agent-delete'),
     path('settings/', settings_views.index, name='settings'),
     path('settings/alerts/', alert_views.projects, name='alerts'),

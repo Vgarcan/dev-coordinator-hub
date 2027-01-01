@@ -92,6 +92,8 @@ def confirm(request):
     after = request.POST.get('next', '')
     if re.fullmatch(r'undo-[0-9]{1,15}', after):
         return redirect('runners:undo', int(after.removeprefix('undo-')))
+    if re.fullmatch(r'agent-[0-9]{1,15}', after):
+        return redirect(reverse('runners:agent', args=[int(after.removeprefix('agent-'))]) + '#level')
     return redirect('runners:project-new') if after == 'project-new' else back(after if after in TABS else 'servers')
 
 

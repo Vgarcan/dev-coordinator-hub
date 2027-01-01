@@ -159,7 +159,7 @@ def fill(empty, month=False):
     session.save()
     if not empty:
         home = Runner.objects.create(
-            name='home', token_sha256='0' * 64, version='0.16.0', last_seen=now + timedelta(days=1), max_minutes=30,
+            name='home', token_sha256='0' * 64, version='0.17.0', last_seen=now + timedelta(days=1), max_minutes=30,
             timeout_minutes=15, checks=[{'name': 'git', 'problem': ''}],
             places={'folder': 'projects', 'existing': ['old-website', 'work/invoices', 'work/newsletter']},
             providers=[{'name': 'claude', 'version': '2.1.352', 'own': True, 'previous': '2.1.340', 'latest': '2.1.358', 'models': ['opus', 'sonnet', 'haiku'], 'sign_in': False},

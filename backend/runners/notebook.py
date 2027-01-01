@@ -7,13 +7,15 @@ from django.db.models import Q
 from django.utils import timezone
 from django.utils.formats import date_format
 
-from .models import Entry, FileNote, Job
+from .models import Entry, FileNote, Job, Work
 
 FILES = 300
 FILE_CHARACTERS = 12_000
 ABOUT = 240
 MESSAGES = 12  # Of a thread, for who goes on with it.
 OWNER = 'The person responsible'
+DECIDED = {Work.State.JOINED: 'accepted the change “{}”. It is in the project now.', Work.State.DROPPED: 'discarded the change “{}”. The project does not have it.',
+           Work.State.FAILED: 'accepted the change “{}”, but the project had changed on the same lines. The project does not have it.'}
 ANSWERED = Q(state=Job.State.DONE) & (Q(kind=Job.Kind.ASK) | Q(result__action='answer'))
 
 
@@ -82,6 +84,7 @@ def conversation(relay):
     said = [(item.created, OWNER, item.text) for item in relay.entries.filter(kind=Entry.Kind.COMMENT, pk__lt=opening.pk)[:MESSAGES]]
     said += [(item.answered, OWNER, f'(asked: {item.text}) {item.answer}') for item in relay.entries.filter(kind=Entry.Kind.QUESTION, pk__lt=opening.pk).exclude(answer='')[:MESSAGES]]
     said += [(job.finished, job.agent, job.result['answer']) for job in relay.jobs.filter(ANSWERED, step__lte=relay.round)[:MESSAGES]]
+    said += [(work.moved, OWNER, f'({DECIDED[work.state].format(work.title)})') for work in relay.works.filter(state__in=DECIDED, moved__lt=opening.created)]
     said = [(who, text) for _, who, text in sorted(said, key=lambda row: row[0], reverse=True)][:MESSAGES]
     lines = [f'{who}: {cut(text, 2500 if number < 2 else 500)}' for number, (who, text) in enumerate(said)]
     kept = fit(lines, 6000)
@@ -99,5 +102,7 @@ def recent(project, but):
     lines = []
     for job in found.order_by('-created')[:6]:
         day = date_format(timezone.localtime(job.finished or job.created), 'j M')
-        lines.append(f'- {day}, {job.agent}: {job.title[:200]}\n  {" ".join(job.result["answer"].split())[:700]}')
+        work = job.relay.works.first() if job.relay_id else None
+        state = f' (its change: {work.get_state_display().lower()})' if work else ''
+        lines.append(f'- {day}, {job.agent}: {job.title[:200]}{state}\n  {" ".join(job.result["answer"].split())[:700]}')
     return '\n'.join(fit(lines, 5000))

@@ -3,7 +3,7 @@
 {% block title %}{% if agent %}{{ agent.name }}{% else %}New agent{% endif %} · {{ site_name }}{% endblock %}
 {% block crumb %} / <a href="{% url 'runners:agents' %}">Agents</a>{% if agent.project %} / <a href="{% url 'runners:project' agent.project_id %}?tab=team">{{ agent.project.title }}</a>{% endif %}{% endblock %}
 {% block content %}
-<header class="dc-page-head"><div><h1>{% if agent %}{{ agent.name }}{% else %}New agent{% endif %}</h1><p>For now agents only read: they answer requests and propose summaries.</p></div></header>
+<header class="dc-page-head"><div><h1>{% if agent %}{{ agent.name }}{% else %}New agent{% endif %}</h1><p>{% if agent %}{{ agent.get_level_display }} {% if agent.level == "works" %}on a copy of {{ agent.project.title }}{% else %}the project, without changing it{% endif %}.{% else %}It starts by reading. You can let it work later.{% endif %}</p></div></header>
 <div class="{% if agent %}rn-profiled{% else %}rn-narrow{% endif %}">
 {% if agent %}<section class="dc-panel rn-profile" aria-label="Profile">
   {% face agent.name agent.project_id 'rn-face rn-face-big' %}
@@ -23,7 +23,14 @@
     <p class="rn-help rn-full">Leave the model empty to use the account's. Names depend on the provider.</p>
     {% include 'runners/_field.html' with field=form.instructions term='instructions' width='rn-full' %}</div></section>
   <div><button class="dc-button dc-button-primary">{% if agent %}Save{% else %}Create agent{% endif %}</button></div></form>
-{% if agent %}<div class="dc-stack rn-manage"><section class="dc-panel" id="photo"><header class="dc-panel-head"><h2>Photo</h2></header>
+{% if agent %}<div class="dc-stack rn-manage">{% if agent.project and agent.post != 'manager' %}<section class="dc-panel" id="level"><header class="dc-panel-head"><h2>What it may do{% why 'level' %}</h2><span class="dc-tag{% if agent.level == 'works' %} dc-state-review{% endif %}">{{ agent.get_level_display }}</span></header>
+  <div class="dc-panel-inner dc-stack">{% if agent.level == 'works' %}<p>It changes a copy of {{ agent.project.title }}, runs commands there without internet and corrects what fails. You accept or discard the result.</p>
+    {% if not can_work %}<p class="rn-problem">{{ agent.project.title }} cannot be changed from here now, so it only reads.</p>{% endif %}
+    <form method="post" action="{% url 'runners:agent-level' agent.pk %}">{% csrf_token %}<button class="dc-button" name="level" value="reads">Only let it read</button></form>
+  {% elif can_work %}<p>It reads {{ agent.project.title }} and answers. If you let it work, it also changes a copy and runs commands there, without internet. Nothing reaches the project until you accept it.</p>
+    <form method="post" action="{% url 'runners:agent-level' agent.pk %}">{% csrf_token %}<button class="dc-button dc-button-primary" name="level" value="works" {% if not unlocked %}disabled{% endif %}>Let it work</button></form>
+  {% else %}<p>It only reads. {% if not agent.project.runner.can_work %}The program on {{ agent.project.runner.name }} is too old to let it work. Update it first.{% else %}Agents can only change projects that live in the projects folder of the server.{% endif %}</p>{% endif %}</div></section>
+  {% if can_work and agent.level != 'works' and not unlocked %}{% with after='agent-'|add:agent.key %}{% include 'runners/_unlock.html' with next=after reason='To let it work,' %}{% endwith %}{% endif %}{% endif %}<section class="dc-panel" id="photo"><header class="dc-panel-head"><h2>Photo</h2></header>
   <form class="dc-panel-inner rn-form" method="post" enctype="multipart/form-data" action="{% url 'runners:agent-photo' agent.pk %}">{% csrf_token %}
     <div class="rn-full"><label for="photo-file">Picture</label><input id="photo-file" name="photo" type="file" accept="image/jpeg,image/png,image/webp"></div>
     <button class="dc-button">Save photo</button>{% if has_photo %}<button class="dc-button" name="remove" value="1">Remove photo</button>{% endif %}

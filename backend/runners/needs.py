@@ -102,13 +102,15 @@ class Needs:
                    reverse('runners:job', args=[job.pk]), 'review', job.project_id)
 
     def _relay(self, relay):
-        question = relay.question
+        question, work = relay.question, relay.works.first() if relay.hold == Relay.Hold.CHANGE else None
+        who = question.author if question else work.job.agent if work and work.job else relay.last.agent
         title, text, action = (
             (f'{question.author} asks you about {relay.project.title}', question.text, 'Answer') if question else
             (f'{relay.last.agent} on {relay.project.title} wants to hire {" and ".join(step["agent"] for step in relay.plan)}', 'It needs your permission.', 'Decide')
-            if relay.plan else (f'Agents on {relay.project.title} are waiting for you', relay.get_hold_display(), 'Read and decide'))
+            if relay.plan else (f'{who} changed {relay.project.title}', work.title, 'Look at it') if work else
+            (f'Agents on {relay.project.title} are waiting for you', relay.get_hold_display(), 'Read and decide'))
         return row('waiting_approval', title, text, action, reverse('runners:relay', args=[relay.pk]) + '#decide', 'review', relay.project_id,
-                   who=question.author if question else relay.last.agent, thing=relay)
+                   who=who, thing=relay)
 
     def _question(self, entry):
         return row('waiting_approval', f'{entry.project.title} needs a decision from you', entry.text, 'Answer',

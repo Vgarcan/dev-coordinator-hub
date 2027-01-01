@@ -80,7 +80,7 @@ class WorkspaceTests(RunnerBase):
             used |= set(re.findall(r'class="why" popovertarget="help-([a-z]+)"', html))
         # The rest appear while the settings are unlocked or a server is connected.
         self.assertLessEqual(used, set(TERMS))
-        self.assertGreaterEqual(len(used), len(TERMS) - 3, set(TERMS) - used)
+        self.assertGreaterEqual(len(used), len(TERMS) - 5, set(TERMS) - used)
 
     def test_new_installation(self):
         for model in (Agent, Account, Project, Runner):

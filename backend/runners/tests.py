@@ -29,7 +29,7 @@ from django.contrib.auth.models import AnonymousUser, User
 from django.core.cache import cache, caches
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import CommandError, call_command
-from django.db import connection
+from django.db import IntegrityError, connection, transaction
 from django.test.utils import CaptureQueriesContext
 from django.test import Client, LiveServerTestCase, RequestFactory, SimpleTestCase, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
@@ -39,8 +39,8 @@ from PIL import Image
 from . import api_urls
 from .api import PAIRING, PAIRING_MAX, digest
 from .cards import clean_answer, clean_card, clean_note
-from . import alerts, budgets, copies, faces, git_history, goals, office, prices, spending
-from .models import Account, Agent, Change, Device, Entry, Goal, History, Job, JobEvent, Photo, Project, Relay, Runner, Start, Undo
+from . import alerts, budgets, copies, faces, git_history, goals, office, prices, spending, works
+from .models import Account, Agent, Change, Device, Entry, Goal, History, Job, JobEvent, Photo, Project, Relay, Runner, Start, Undo, Work
 from .needs import Needs
 from .templatetags.office import plain, rich
 
@@ -239,7 +239,7 @@ class ProtocolTests(Base):
     def test_sign_in_is_handed_over_once_and_shows_only_the_provider(self):
         Account.objects.filter(pk=self.chat.pk).update(sign_in='requested', sign_in_at=timezone.now())
         Runner.objects.update(sync_wanted=True)
-        self.assertEqual(self.call('claim').json(), {'job': None, 'sync': True, 'sign_in': None, 'folder': None, 'back': None, 'undo': None})
+        self.assertEqual(self.call('claim').json(), {'job': None, 'sync': True, 'sign_in': None, 'folder': None, 'back': None, 'undo': None, 'join': None})
         Runner.objects.update(sync_wanted=False)
         self.assertEqual([self.call('claim').json()['sign_in'] for _ in range(2)], ['chat', None])
         good = {'account': 'chat', 'state': 'waiting', 'link': 'https://auth.openai.com/codex/device', 'code': 'ABCD-12345'}
@@ -281,9 +281,9 @@ class ProtocolTests(Base):
     def test_progress_repeats_and_cancellation(self):
         job = self.job(state='running')
         body = {'events': [{'seq': 0, 'text': 'Reads README.md'}]}
-        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': False, 'sign_in': None, 'folder': None, 'back': None, 'undo': None})
+        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': False, 'sign_in': None, 'folder': None, 'back': None, 'undo': None, 'join': None})
         Job.objects.update(cancel_requested=True)
-        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': True, 'sign_in': None, 'folder': None, 'back': None, 'undo': None})
+        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': True, 'sign_in': None, 'folder': None, 'back': None, 'undo': None, 'join': None})
         self.assertEqual(JobEvent.objects.count(), 1)
         self.assertEqual(self.call('events', {'events': [{'seq': True, 'text': 'x'}]}, key=job.pk).status_code, 400)
 
@@ -1555,6 +1555,244 @@ class ThreadTests(OfficeCase):
         self.assertContains(self.client.get(reverse('runners:relay', args=[job.relay_id])), 'Yes')
 
 
+class WorkTests(OfficeCase):
+    """Agents that change a copy of the project: who may, what the owner sees, and how a change reaches the project."""
+
+    def setUp(self):
+        super().setUp()
+        Runner.objects.update(version='0.17.0')
+        Project.objects.update(changeable=True, branch='main', test_command='make test')
+        self.head = Agent.objects.get(post='head')
+        Agent.objects.filter(pk=self.head.pk).update(level='works')
+
+    def unlock(self, seconds=60):
+        session = self.client.session
+        session['settings_unlocked_until'] = time.time() + seconds
+        session.save()
+
+    def change(self, commit='b', ok=True, before=False, branch='agents/1', **values):
+        return {'branch': branch, 'commit': commit * 40, 'base': 'a' * 40, 'title': 'Let customers cancel', 'left': 0, 'more': 0,
+                'test': {'command': 'make test', 'ok': ok, 'before': before, 'seconds': 3, 'tail': 'Ran <b>4</b> tests'},
+                'files': [{'path': 'shop/<i>views</i>.py', 'state': 'changed', 'added': 2, 'removed': 1, 'binary': False, 'patch': '@@ -1 +1,2 @@\n-<script>1\n+2\n+3\n'}], **values}
+
+    def deliver(self, change=None, state='done', status=200, answer='Done', **values):
+        """The department takes its turn and brings a change."""
+        job = self.call('claim').json()['job']
+        body = {'state': state, 'result': {**self.BLANK, 'action': 'answer', 'answer': answer, **values} if state == 'done' else None, 'change': change,
+                'error': 'limit' if state == 'failed' else '', 'tokens': {'input': 1000, 'cached': 0, 'output': 0}}
+        self.assertEqual(self.call('finish', body, key=job['id']).status_code, status)
+        return job
+
+    def ready(self, **values):
+        relay = self.assigned()
+        self.deliver(self.change(**values))
+        return relay
+
+    def shown(self, relay):
+        return self.client.get(reverse('runners:relay', args=[relay.pk]))
+
+    def accept(self, commit='b'):
+        return self.post('work-accept', Work.objects.first().pk, commit=commit * 40)
+
+    def test_from_the_request_to_the_project(self):
+        relay = self.talk('Let customers cancel')
+        manager = self.work('assign', department='Development')
+        self.assertIn('It can change the code.', manager['office']['departments'][0]['purpose'])
+        self.assertNotIn('work', manager)
+        with patch.object(alerts, '_later') as later:
+            Device.objects.create(endpoint='https://fcm.googleapis.com/x', user=self.staff)
+            job = self.deliver(self.change())
+        self.assertEqual([call.args[1]['body'] for call in later.call_args_list], ['A change is ready for you to accept.'])
+        self.assertEqual(job['work'], {'branch': 'agents/1', 'number': 1, 'by': 'Development', 'test': 'make test', 'broken': ''})
+        self.assertNotIn('change', job)
+        relay.refresh_from_db()
+        self.assertEqual((relay.state, relay.hold), ('waiting', 'change'))
+        page = self.shown(relay)
+        for words in ('Let customers cancel</strong>', '1 file, 2 lines in, 1 out', 'The tests pass', 'Ran &lt;b&gt;4&lt;/b&gt; tests', 'shop/&lt;i&gt;views&lt;/i&gt;.py',
+                      '<span class="rn-cut">-&lt;script&gt;1</span>', '>Accept</button>', '>Discard</button>', 'Nothing is sent to GitHub'):
+            self.assertContains(page, words)
+        # One thing to decide, and only once.
+        needs = Needs()
+        self.assertEqual((needs.total, needs.spots['work'], needs.spots['threads']), (1, 1, 1))
+        self.assertContains(self.client.get('/'), 'Development changed app')
+        self.assertContains(self.post('relay-continue', relay.pk), 'Accept the change or discard it first')
+        self.assertIsNone(self.call('claim').json()['join'])
+        self.assertContains(self.accept(), 'Waiting for the server')
+        self.assertContains(self.accept(), 'not the one you were looking at')
+        work = Work.objects.get()
+        self.assertContains(self.post('reply', relay.pk, text='One more thing'), 'The server is joining the change')
+        self.assertEqual(self.call('claim').json()['join'], {'id': work.pk, 'project': 'code/app', 'branch': 'agents/1', 'commit': 'b' * 40, 'title': 'Let customers cancel'})
+        self.assertIsNone(self.call('claim').json()['join'])
+        for _ in range(2):
+            self.assertEqual(self.call('joins', {'id': work.pk, 'done': {'commit': 'd' * 40, 'tested': True}}).status_code, 200)
+        work.refresh_from_db()
+        relay.refresh_from_db()
+        self.assertEqual((work.state, work.made, work.files, work.user, relay.state), ('joined', 'd' * 40, [], 'owner', 'done'))
+        self.assertContains(self.shown(relay), 'accepted “Let customers cancel”')
+        self.assertFalse(Needs().total)
+        self.assertEqual(Change.objects.filter(text__contains='accepted “Let customers cancel”').count(), 1)
+        # What follows starts from the project, and knows how it ended.
+        self.post('reply', relay.pk, text='And now the emails', to='Development')
+        job = self.deliver()
+        self.assertNotIn('change', job)
+        self.assertIn('accepted the change “Let customers cancel”', job['thread'])
+
+    def test_only_who_was_allowed_can_change_anything(self):
+        for name, off, on in ((Agent, {'level': 'reads'}, {'level': 'works'}), (Project, {'changeable': False}, {'changeable': True}), (Runner, {'version': '0.16.0'}, {'version': '0.17.0'})):
+            rows = name.objects.filter(pk=self.head.pk) if name is Agent else name.objects.all()
+            rows.update(**off)
+            self.assigned()
+            self.assertNotIn('work', self.deliver(self.change()))
+            self.assertFalse(Work.objects.exists())
+            rows.update(**on)
+        # The manager never, and neither does an agent of every project.
+        Agent.objects.filter(post='manager').update(instructions='x')
+        for values in ({'post': 'manager', 'project': self.project}, {'project': None, 'post': ''}):
+            with self.assertRaises(IntegrityError), transaction.atomic():
+                Agent.objects.create(name='Z', account=self.account, level='works', **values)
+
+    def test_what_the_server_says_is_checked(self):
+        for wrong in ({'branch': 'main'}, {'branch': 'agents/99'}, {'branch': 'agents/1/../../x'}, {'commit': 'HEAD'}, {'base': '--all'}, {'title': ''}, {'files': 'x'}, {'files': [{'path': 'a', 'state': 'odd'}]}, {'test': []}):
+            self.assigned()
+            job = self.call('claim').json()['job']
+            number = Relay.objects.get(jobs=job['id']).number
+            body = {'state': 'done', 'result': {**self.BLANK, 'action': 'answer', 'answer': 'x'}, 'change': {**self.change(branch=f'agents/{number}'), **wrong}}
+            self.assertEqual(self.call('finish', body, key=job['id']).status_code, 400, wrong)
+            Job.objects.filter(pk=job['id']).update(state='cancelled', finished=timezone.now())
+        self.assertFalse(Work.objects.exists())
+
+    def test_it_corrects_its_own_work_a_few_times(self):
+        relay = self.ready(ok=False)
+        self.assertContains(self.shown(relay), 'is correcting it, because the tests fail')
+        self.assertContains(self.shown(relay), 'You can decide when Development ends')
+        self.assertContains(self.accept(), 'An agent is still working on it')
+        job = self.deliver(self.change('c', ok=False))
+        self.assertEqual((job['work']['broken'], job['change']), ('Ran <b>4</b> tests', {'branch': 'agents/1', 'commit': 'b' * 40}))
+        self.deliver(self.change('d', ok=False))
+        self.assertIsNone(self.call('claim').json()['job'])
+        page = self.shown(relay)
+        self.assertContains(page, 'Accept it with failing tests?')
+        self.assertEqual(Work.objects.get().commit, 'd' * 40)
+        self.assertContains(self.accept('b'), 'not the one you were looking at')
+        # Writing starts the count again. Tests that failed before are not its fault.
+        self.post('reply', relay.pk, text='Try another way', to='Development')
+        self.assertEqual(self.deliver(self.change('e', ok=False, before=True))['work']['broken'], '')
+        self.assertIsNone(self.call('claim').json()['job'])
+        self.assertContains(self.shown(relay), 'they already failed before this change')
+
+    def test_corrections_stop_at_the_maximum(self):
+        Project.objects.update(budget=1500)
+        relay = self.ready(ok=False)
+        relay.refresh_from_db()
+        self.assertEqual((relay.hold, relay.unfinished), ('budget', True))
+        self.assertContains(self.shown(relay), 'You can decide when the thread ends')
+        self.assertContains(self.accept(), 'Answer what it asks first')
+        self.post('relay-end', relay.pk)
+        relay.refresh_from_db()
+        self.assertEqual(relay.hold, 'change')
+        self.assertContains(self.accept(), 'Waiting for the server')
+
+    def test_a_reader_looks_at_the_change_and_it_waits_again(self):
+        relay = self.ready()
+        self.post('reply', relay.pk, text='Is it safe?', to='Reviewer')
+        job = self.call('claim').json()['job']
+        self.assertEqual((job['change'], 'work' in job), ({'branch': 'agents/1', 'commit': 'b' * 40}, False))
+        self.call('finish', {'state': 'done', 'result': {'answer': 'It is'}, 'tokens': {'input': 1, 'cached': 0, 'output': 0}, 'change': self.change('e')}, key=job['id'])
+        relay.refresh_from_db()
+        self.assertEqual((relay.hold, Work.objects.get().commit), ('change', 'b' * 40))
+
+    def test_what_was_done_before_a_failure_is_kept(self):
+        relay = self.assigned()
+        self.deliver({**self.change(), 'test': None}, state='failed')
+        page = self.shown(relay)
+        self.assertContains(page, 'It could not finish. What it did until then is kept here.')
+        self.assertNotContains(page, '>Accept</button>')
+        self.assertContains(self.accept(), 'It did not finish')
+        self.post('relay-continue', relay.pk)
+        self.assertEqual(self.deliver()['change']['commit'], 'b' * 40)
+        self.assertTrue(Work.objects.get().complete)
+        self.assertContains(self.shown(relay), 'No tests were run.')
+
+    def test_discard_and_start_again(self):
+        relay = self.ready()
+        self.assertContains(self.post('work-drop', Work.objects.get().pk), 'discarded “Let customers cancel”')
+        self.assertContains(self.accept(), 'not the one you were looking at')
+        self.assertIsNone(self.call('claim').json()['join'])
+        self.post('reply', relay.pk, text='Do it simpler', to='Development')
+        job = self.deliver(self.change('c', branch='agents/1-2'))
+        self.assertNotIn('change', job)
+        self.assertIn('discarded the change', job['thread'])
+        self.assertEqual(list(Work.objects.values_list('branch', 'state')), [('agents/1-2', 'ready'), ('agents/1', 'dropped')])
+
+    def test_when_it_does_not_fit_or_nobody_answers(self):
+        relay = self.ready()
+        for answer, state, hold in (({'error': 'There is unsaved work.'}, 'ready', 'change'), (None, 'ready', 'change'), ({'error': 'The project changed on the same lines.', 'again': True}, 'failed', '')):
+            self.accept()
+            work = self.call('claim').json()['join']
+            if answer:
+                self.call('joins', {'id': work['id'], **answer})
+            else:
+                Work.objects.update(moved=timezone.now() - timedelta(minutes=11))
+                self.call('sync', {'version': '0.17.0', 'accounts': [], 'projects': []})
+                Project.objects.update(available=True, changeable=True, commit='a' * 40)
+                Account.objects.update(ready=True)
+            relay.refresh_from_db()
+            self.assertEqual((Work.objects.get().state, relay.hold), (state, hold))
+            self.assertContains(self.shown(relay), answer['error'] if answer else 'did not say how it went')
+        # Another server cannot say how it went.
+        Runner.objects.create(name='other', token_sha256=digest('u' * 43))
+        Work.objects.update(state='joining')
+        self.call('joins', {'id': work['id'], 'done': {'commit': 'd' * 40, 'tested': True}}, token='u' * 43)
+        self.assertEqual(Work.objects.get().state, 'joining')
+        for wrong in ({'id': work['id']}, {'id': work['id'], 'done': {'commit': 'HEAD'}}, {'id': 'x', 'error': 'y'}):
+            self.assertEqual(self.call('joins', wrong).status_code, 400)
+
+    def test_the_permission_asks_for_the_phone_code(self):
+        Agent.objects.update(level='reads')
+        page = reverse('runners:agent', args=[self.head.pk])
+        self.assertContains(self.client.get(page), 'Let it work')
+        self.assertContains(self.post('agent-level', self.head.pk, level='works'), 'Type the code from your phone first')
+        self.unlock()
+        self.assertContains(self.post('agent-level', self.head.pk, level='works'), 'Only let it read')
+        self.assertContains(self.client.get(self.page_of_team()), 'can change the code')
+        self.assertContains(self.client.get(reverse('runners:project', args=[self.project.pk])), 'Works on a copy')
+        self.unlock(-1)
+        # Another name keeps it. Another project does not, and taking it away never asks.
+        form = {'name': 'Builders', 'account': self.account.pk, 'project': self.project.pk, 'post': 'head', 'purpose': 'Builds', 'model': '', 'effort': '', 'instructions': ''}
+        self.client.post(page, form)
+        self.head.refresh_from_db()
+        self.assertEqual((self.head.name, self.head.level), ('Builders', 'works'))
+        other = Project.objects.create(runner=self.runner, key='code/other', commit='a' * 40, enabled=True, changeable=True)
+        self.client.post(page, {**form, 'project': other.pk})
+        self.head.refresh_from_db()
+        self.assertEqual((self.head.project, self.head.level), (other, 'reads'))
+        for agent in (Agent.objects.get(post='manager'), self.agent):
+            self.unlock()
+            self.assertContains(self.post('agent-level', agent.pk, level='works'), 'cannot work in that project')
+        Agent.objects.filter(pk=self.head.pk).update(level='works')
+        self.unlock(-1)
+        self.post('agent-level', self.head.pk, level='reads')
+        self.head.refresh_from_db()
+        self.assertEqual(self.head.level, 'reads')
+
+    def page_of_team(self):
+        return reverse('runners:project', args=[self.project.pk]) + '?tab=team'
+
+    def test_how_the_project_is_tested(self):
+        for written, kept in (('  python manage.py   test ', 'python manage.py test'), ('', ''), ('x' * 201, '')):
+            self.post('limits', self.project.pk, budget='100000', test_command=written)
+            self.project.refresh_from_db()
+            self.assertEqual(self.project.test_command, kept)
+        Project.objects.update(card={**CARD, 'commands': [{'name': 'Tests', 'command': 'npm test'}]})
+        self.assertContains(self.client.get(self.page_of_team()), 'placeholder="npm test"')
+
+    def test_files_that_run_by_themselves_are_marked(self):
+        for path, marked in (('.claude/settings.json', True), ('app/.github/workflows/x.yml', True), ('docs/CLAUDE.md', True), ('.envrc', True), ('shop/claude.py', False), ('github/workflows.md', False)):
+            self.assertEqual(works.delicate(path), marked, path)
+        relay = self.ready(files=[{'path': '.vscode/tasks.json', 'state': 'new', 'added': 1, 'removed': 0, 'binary': False, 'patch': '+x'}])
+        self.assertContains(self.shown(relay), 'may use .vscode/tasks.json by themselves')
+
+
 class PriceTests(SimpleTestCase):
     def test_a_strong_model_costs_what_its_price_says(self):
         self.assertEqual(prices.cost('claude-haiku-5-5', 38419, 161939, 4905), 7914)
@@ -2685,7 +2923,7 @@ class SharedCacheTests(TestCase):
 try:
     from dch_runner import projects, worker
     from dch_runner import setup
-    from tests.support import Installation, git, jail_works, repository
+    from tests.support import FAKE, FAKE_WORKER, Installation, git, jail_works, repository
     JAIL = jail_works()
 except (ImportError, OSError):
     JAIL = False
@@ -2743,6 +2981,49 @@ class EndToEndTests(LiveServerTestCase):
         self.assertEqual((shop / 'notes.txt').read_text(), 'not saved yet')
         self.assertEqual(subprocess.run(['git', '-C', str(shop), 'log', '--format=%s'], capture_output=True, text=True).stdout.splitlines(),
                          ['Bring back: Raise the price', 'Undo: Raise the price', 'Raise the price', 'uno'])
+
+    def test_an_agent_changes_the_project_and_the_owner_accepts(self):
+        """The goal of the whole program: ask, see what was done, accept it and undo it. It corrects its own mistake on the way."""
+        self.install.edit(f'program = "{FAKE}"', f'program = "{FAKE_WORKER}"')
+        home = self.install.root / 'mine'
+        setup.projects_folder(self.install.file, home)
+        shop = repository(home / 'shop')
+        (shop / 'check.sh').write_text('grep -q 9 price.txt && echo "1 test passed" || { echo "the price is wrong"; exit 1; }\n')
+        (shop / 'price.txt').write_text('9\n')
+        git(shop, 'add', '-A')
+        git(shop, 'commit', '-qm', 'Shop')
+        self.round()
+        project = Project.objects.get(key='mine/shop')
+        do = lambda view, *args, **data: self.client.post(reverse('runners:' + view, args=args), data, follow=True)
+        do('enable', project.pk)
+        do('set-up', project.pk, account=Account.objects.get().pk)
+        do('limits', project.pk, budget='100000', test_command='sh check.sh')
+        do('agent-level', Agent.objects.get(post='head').pk, level='works')
+        plan = [{'action': 'assign', 'department': 'Development'}, {'write': {'price.txt': '8\n'}, 'title': 'Lower the price'},
+                {'write': {'price.txt': '19\n'}, 'answer': 'The price is 19 now.', 'title': 'Change the price'}]
+        (self.install.account / 'plan').write_text('\n'.join(map(json.dumps, plan)))
+        do('talk', project.pk, prompt='Change the price')
+        relay = Relay.objects.get()
+        for _ in plan:
+            self.round()
+        work = Work.objects.get()
+        self.assertEqual((work.state, work.title, work.test['ok'], [row['path'] for row in work.files]), ('ready', 'Change the price', True, ['price.txt']), relay.last.detail)
+        self.assertIn('the price is wrong', (self.install.account / 'prompts').read_text())
+        self.assertEqual((shop / 'price.txt').read_text(), '9\n')
+        self.assertContains(do('work-accept', work.pk, commit=work.commit), 'Waiting for the server')
+        self.round()
+        work.refresh_from_db()
+        self.assertEqual((work.state, work.problem, (shop / 'price.txt').read_text()), ('joined', '', '19\n'))
+        self.assertContains(self.client.get(reverse('runners:relay', args=[relay.pk])), 'The price is 19 now.')
+        # It is in the history, with who made it, and it can be undone.
+        self.round()
+        row = History.objects.get(project=project).data['commits'][0]
+        self.assertEqual((row['id'], row['subject'], row['helpers']), (work.made, 'Change the price', ['Development']))
+        do('undo-look', project.pk, row['id'], kind='one')
+        self.round()
+        do('undo-confirm', Undo.objects.get().pk)
+        self.round()
+        self.assertEqual((Undo.objects.get().state, (shop / 'price.txt').read_text()), ('done', '9\n'))
 
     def test_card_from_request_to_acceptance(self):
         self.round()

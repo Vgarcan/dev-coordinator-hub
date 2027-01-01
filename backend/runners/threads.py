@@ -1,8 +1,8 @@
 """A request as the conversation it is: what the owner said, what each agent did and what is left to decide, in the order it happened."""
 from django.db.models import Exists, OuterRef, Q, Subquery
 
-from . import desk
-from .models import Entry, Job, Relay
+from . import desk, undo, works
+from .models import Entry, Job, Relay, Work
 from .notebook import ANSWERED
 from .office import unread
 
@@ -25,7 +25,17 @@ def told(relay):
     for job in relay.jobs.select_related('project__runner').defer('instructions', 'prompt'):
         job.relay = relay
         rows += [{**row, 'job': job, 'who': job.agent, 'time': job.finished or job.created} for row in _done(job, relay)]
+    rows += [{'kind': 'decided', 'time': work.moved, 'work': work} for work in relay.works.exclude(state__in=Work.OPEN)]
     return sorted(rows, key=lambda row: row['time'])
+
+
+def change(relay):
+    """The change that waits in a thread, ready to read."""
+    work = works.waiting(relay)
+    if work:
+        work.shown = [{**row, 'lines': undo.lines(row['patch']), 'delicate': works.delicate(row['path'])} for row in work.files]
+        work.careful = [row['path'] for row in work.shown if row['delicate']]
+    return work
 
 
 def _done(job, relay):
@@ -40,6 +50,8 @@ def _done(job, relay):
     said = [{'kind': 'answer', 'text': text}] if text else []
     if action == 'assign':
         return said + [{'kind': 'line', 'text': f'passed it to {job.result["department"]}'}]
+    if job.step < len(relay.steps) and relay.steps[job.step].get('fix'):
+        return said + [{'kind': 'line', 'text': 'is correcting it, because the tests fail'}]
     if action == 'hire' and not (relay.plan and relay.last.pk == job.pk):  # Otherwise it waits for permission, with its own buttons.
         return said + [{'kind': 'line', 'text': 'hired ' + ' and '.join(row['who'] for row in job.result['hires'])}]
     return said  # A question is a row of its own.
@@ -54,6 +66,7 @@ def context(request, relay):
     manager = next((name for name, step in names.items() if step['part'] == 'manager'), '')
     used, silent = relay.used
     return {
+        'work': change(relay),
         'relay': relay, 'project': relay.project, 'job': job, 'rows': rows[-shown:], 'earlier': max(0, len(rows) - shown), 'more': shown // SHOWN + 1,
         'answered': relay.state == 'done' and job.result.get('answer') and job, 'used': used, 'silent': silent, 'left': relay.steps[job.step:],
         'people': [name for name in names if name != manager], 'usual': manager or (job.agent if job.agent in names else ''),

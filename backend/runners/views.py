@@ -13,7 +13,7 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from . import budgets, desk, git_history, goals, lists, notebook, pictures, relays, tabs, threads, undo
+from . import budgets, desk, git_history, goals, lists, notebook, pictures, relays, tabs, threads, undo, works
 from .faces import PhotoError
 from .glossary import IDEAS
 from .models import HISTORY_SINCE, Account, Agent, History, Job, Picture, Project, Relay, Runner
@@ -94,7 +94,8 @@ def project(request, pk):
         'goals': list(goals.of(item).filter(state__in=['active', 'planned'])[:6]), 'open_job': open_job, 'picture': History.objects.filter(project=item).first(),
         'study': bool(manager and manager.account.ready and item.usable and not item.card and not jobs),
         'prompt': wording if managed else '', 'direct_prompt': '' if managed else wording,
-        'direct': direct,
+        'direct': direct, 'can_work': works.possible(item), 'working': works.possible(item) and any(agent.level == Agent.Level.WORKS for agent in departments),
+        'tests_hint': next((row['command'] for row in (item.card or {}).get('commands', []) if 'test' in row['name'].lower() + row['command'].lower()), ''),
         'chosen_agent': previous.relay.steps[0]['agent'] if previous and previous.relay else previous.agent if previous else jobs[0].agent if jobs else '',
     })
 
@@ -201,8 +202,9 @@ def continue_relay(request, key):
 @staff_member_required
 @require_POST
 def end_relay(request, key):
-    get_object_or_404(Relay, pk=key)
-    Relay.objects.filter(pk=key).exclude(jobs__state__in=Job.OPEN).update(ended=True, hold='')
+    item = get_object_or_404(Relay, pk=key)
+    # What was already changed still waits for the owner.
+    Relay.objects.filter(pk=key).exclude(jobs__state__in=Job.OPEN).update(ended=True, hold=Relay.Hold.CHANGE if works.waiting(item) else '')
     return back(request, 'runners:relay', key)
 
 

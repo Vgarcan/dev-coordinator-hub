@@ -3,8 +3,8 @@
 Each entry says what the thing is, what happens if you touch it and whether you can go back.
 """
 TERMS = {
-    'request': ('Request', 'What you ask an agent for, in your own words. It reads the project and answers in writing.',
-                'Sending one uses some of the AI account\'s allowance. It changes nothing in your code.',
+    'request': ('Request', 'What you ask an agent for, in your own words. It reads the project and answers, or makes the change if you let it work.',
+                'Sending one uses some of the AI account\'s allowance. Nothing changes in your project until you accept it.',
                 'You can stop it at any time.'),
     'summary': ('Project summary', 'A short description written by an agent: what the project is, what it is built with, how to start it and what is unclear.',
                 'The agent only proposes it. It is not saved until you accept it.',
@@ -109,6 +109,12 @@ TERMS = {
     'copy': ('Copy of Office', 'A daily copy of what lives only here: goals, questions, decisions, notebooks, teams and requests. The code of your projects is in Git.',
              'It helps after a mistake or a bad update. It stays on the same computer, so it does not help if you lose the computer: copy that folder somewhere else too.',
              'Restoring one replaces everything written after it. The guide is in docs/CONFIGURATION.md.'),
+    'level': ('What an agent may do', 'An agent that reads looks at a copy of the project and answers. One that works also changes its copy, runs commands there and corrects what fails, all without internet and without your passwords.',
+              'What it changes stays in a branch of its own. You see the files and the tests in the thread, and accept it with one tap. Until then your project is as it was. Giving this permission asks for your phone code.',
+              'Yes. Take the permission away at any time. A change you accepted can be undone from the history.'),
+    'tests': ('Test command', 'How this project is tested, such as python manage.py test. An agent that works uses it, and the server runs it again on the result.',
+              'It runs on a copy, without internet, with what is already installed in the folder of the project, such as .venv or node_modules. If the tests fail, the agent corrects its work up to twice by itself.',
+              'Yes. Change it or leave it empty at any time.'),
     'read': ('Read only', 'Agents work on a copy. They cannot change, delete or publish anything.',
              'They cannot see your passwords, files that are not in Git, or other projects either.',
              'No need: there is nothing to undo.'),
@@ -133,6 +139,7 @@ FIXES = {
     'sandbox': ('The isolated copy could not be prepared.', 'Look at the server\'s checks.', 'settings?tab=servers', 'See servers'),
     'output': ('The answer arrived badly formed.', 'Repeating the request usually fixes it.', '', ''),
     'model': ('The account does not accept that model.', 'Choose another one in the agent or in the account.', 'agents', 'See agents'),
+    'keep': ('What it changed could not be kept.', 'Read the message below. A smaller request usually solves it.', '', ''),
     'agent': ('The AI program reported an error.', 'Repeat the request. If it happens again, read the message below.', '', ''),
 }
 

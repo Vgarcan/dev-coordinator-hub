@@ -74,6 +74,8 @@ def resume(key):
             return 'There is nothing to continue.'
         if relay.hold == Relay.Hold.QUESTION:
             return 'Answer the question first.'
+        if relay.hold == Relay.Hold.CHANGE:
+            return 'Accept the change or discard it first.'
         plan = relay.steps[relay.next_step - 1]
         if not relay.project.usable or not Account.objects.filter(
                 runner=relay.project.runner_id, name=plan['account'], ready=True).exists():

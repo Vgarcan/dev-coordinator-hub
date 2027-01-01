@@ -1,4 +1,4 @@
-"""Agents: a role with its account, model, effort and instructions. Every agent only reads for now."""
+"""Agents: a role with its account, model, effort and instructions. What each one may do is in work_views.py."""
 from django import forms
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
@@ -9,7 +9,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
-from . import faces
+from . import faces, works
+from .confirm import SECONDS, unlocked
 from .models import Account, Agent, Job, Photo, Project
 from .office import active_projects, scoped, selected, team, week_total, with_usage
 from .roles import ROLES, model_for, same_kind
@@ -38,6 +39,7 @@ class AgentForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.initial_project = self.instance.project
         self.fields['account'].queryset = Account.objects.select_related('runner')
         self.fields['effort'].choices = [('', 'The provider\'s'), *self.fields['effort'].choices[1:]]
         self.fields['account'].empty_label = 'Choose an account'
@@ -69,6 +71,8 @@ class AgentForm(forms.ModelForm):
             self.add_error('purpose', 'Say what it takes care of. The project manager uses it to choose.')
         if data.get('post') == Agent.Post.MANAGER and project and project.agents.filter(post=Agent.Post.MANAGER).exclude(pk=self.instance.pk).exists():
             self.add_error('post', f'{project.title} already has a project manager.')
+        if self.instance.level == Agent.Level.WORKS and (project != self.initial_project or data.get('post') == Agent.Post.MANAGER):
+            self.instance.level = Agent.Level.READS  # That permission was for its work in that project.
         if project and account and account.runner_id != project.runner_id:
             self.add_error('account', f'That account is on another server. {project.title} is on {project.runner}.')
         if name and 'project' in data and name_taken(name, project, self.instance.pk):
@@ -148,7 +152,8 @@ def edit(request, pk=None):
     if agent:
         with_usage([agent], Job.objects.all())
     return render(request, 'runners/agent_form.html', {
-        'form': form, 'agent': agent, 'models': model_choices(), 'has_photo': bool(agent) and Photo.objects.filter(agent=agent).exists(),
+        'form': form, 'agent': agent, 'models': model_choices(), 'unlocked': unlocked(request), 'unlock_minutes': SECONDS // 60,
+        'can_work': bool(agent and agent.project and works.possible(agent.project)), 'has_photo': bool(agent) and Photo.objects.filter(agent=agent).exists(),
     })
 
 

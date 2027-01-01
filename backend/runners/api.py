@@ -18,9 +18,9 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
-from . import alerts, budgets, desk, notebook, prices, relays, undo as going_back
+from . import alerts, budgets, desk, notebook, prices, relays, undo as going_back, works
 from .cards import brief, clean_answer, clean_card, clean_note
-from .models import CODE_LIFETIME, WINDOWS, Account, History, Job, JobEvent, Picture, Project, Provider, Relay, Runner, Start, Undo
+from .models import CODE_LIFETIME, WINDOWS, Account, History, Job, JobEvent, Picture, Project, Provider, Relay, Runner, Start, Undo, Work
 from .relays import notes_for, turn
 
 MAX_BODY = 512 * 1024
@@ -237,6 +237,7 @@ def sync(runner, body):
     if any(row['provider'] not in Provider.values for row in accounts.values()):
         raise BadRequest('Unknown provider')
     going_back.settle()
+    works.settle()
     projects = {text(row, 'key', 200): {
         'branch': text(row, 'branch', 200, required=False),
         'commit': text(row, 'commit', 64, required=False),
@@ -336,7 +337,7 @@ def wanted_back(runner):
 
 def errands(runner):
     """What the server does beside any job."""
-    return {'sign_in': wanted_sign_in(runner), 'folder': wanted_start(runner), 'back': wanted_back(runner), 'undo': going_back.wanted(runner)}
+    return {'sign_in': wanted_sign_in(runner), 'folder': wanted_start(runner), 'back': wanted_back(runner), 'undo': going_back.wanted(runner), 'join': works.wanted(runner)}
 
 
 @runner_view
@@ -356,16 +357,43 @@ def lines(row, name, limit):
     return value
 
 
+def read_files(data, patch):
+    """The files of a change, as the server of the project worked them out."""
+    files = rows(data, 'files', 200)
+    if any(text(row, 'state', 7) not in ('new', 'gone', 'changed') for row in files):
+        raise BadRequest('Invalid state')
+    return [{'path': text(row, 'path', 200, required=False), 'state': row['state'], 'binary': row.get('binary') is True,
+             'patch': lines(row, 'patch', patch), **{name: number(row, name, 10**9) for name in ('added', 'removed')}} for row in files]
+
+
+def commit_of(data, name='commit'):
+    value = text(data, name, 64)
+    if not going_back.valid(value):
+        raise BadRequest(f'Invalid {name}')
+    return value
+
+
+def read_change(job, body):
+    """What an agent changed. Only one that was allowed to can bring something."""
+    data = body.get('change')
+    if data is None or not job.works:
+        return None
+    if not isinstance(data, dict) or not re.fullmatch(rf'agents/{job.relay.number}(-[1-9][0-9]?)?', text(data, 'branch', 60)):
+        raise BadRequest('Invalid change')
+    test = data.get('test')
+    return {'branch': data['branch'], 'commit': commit_of(data), 'base': commit_of(data, 'base'), 'title': text(data, 'title', 150),
+            'files': read_files(data, 25_000), 'more': number(data, 'more', 1_000_000), 'left': number(data, 'left', 1_000_000),
+            'test': {'command': text(test, 'command', 200), 'ok': test.get('ok') is True, 'before': test.get('before') is True,
+                     'seconds': number(test, 'seconds', 100_000), 'tail': lines(test, 'tail', 4000)} if test is not None else None}
+
+
 def read_seen(data):
     """What would change in a project, as its server worked it out."""
     if not isinstance(data, dict) or not re.fullmatch(r'[0-9a-f]{64}', text(data, 'mark', 64)):
         raise BadRequest('Invalid mark')
-    files = rows(data, 'files', 200)
-    if any(text(row, 'state', 7) not in ('new', 'gone', 'changed') for row in files):
-        raise BadRequest('Invalid state')
+    files = read_files(data, 10_000)
     return {'mark': data['mark'], 'branch': text(data, 'branch', 200), 'unsaved': number(data, 'unsaved', 1_000_000), 'more': number(data, 'more', 1_000_000),
-            'files': [{'path': text(row, 'path', 200, required=False), 'state': row['state'], 'binary': row.get('binary') is True, 'clash': row.get('clash') is True,
-                       'patch': lines(row, 'patch', 10_000), **{name: number(row, name, 10**9) for name in ('added', 'removed')}} for row in files]}
+            'files': [{**row, 'clash': sent.get('clash') is True} for row, sent in zip(files, data['files'])]}
 
 
 @runner_view
@@ -388,6 +416,21 @@ def undo(runner, body):
         # It usually takes seconds and the owner is still there. When the server was off, they have left.
         if going_back.move(item, Undo.State.LOOKING, values.pop('state'), **values) and not problem and timezone.now() - item.created > timedelta(minutes=1):
             alerts.tell(item.project, 'It waits for you to decide whether to go back.', reverse('runners:undo', args=[item.pk]))
+    return JsonResponse({'ok': True})
+
+
+@runner_view
+def joins(runner, body):
+    """How joining an accepted change went. Saying it twice is harmless."""
+    work = Work.objects.select_related('relay').filter(pk=number(body, 'id', 2**60), relay__project__runner=runner).first()
+    problem = text(body, 'error', 300, required=False)
+    if work and problem:
+        values = {'files': [], 'state': Work.State.FAILED} if body.get('again') is True else {'state': Work.State.READY}
+        works.move(work, Work.State.JOINING, values.pop('state'), problem=problem, **values)
+    elif work:
+        done = body.get('done')
+        values = {'made': commit_of(done), 'problem': '' if done.get('tested') is True else 'The project had moved since the tests, so the result was not tested.', 'files': []}
+        works.move(work, Work.State.JOINING, Work.State.JOINED, **values) or works.move(work, Work.State.READY, Work.State.JOINED, **values)
     return JsonResponse({'ok': True})
 
 
@@ -518,6 +561,7 @@ def finish(runner, body, key):
     values = {'state': state, 'error': error, 'detail': text(body, 'detail', 300, required=False), 'result': result,
               'finished': timezone.now(), 'commit': text(body, 'commit', 64, required=False), 'plan': read_plan(body), **tokens,
               **read_cost(job, body, tokens)}
+    change = read_change(job, body)
     with transaction.atomic():
         changed = Job.objects.filter(pk=job.pk, state=Job.State.RUNNING).update(**values)
         if changed:
@@ -525,6 +569,8 @@ def finish(runner, body, key):
         if changed and job.relay_id:
             Relay.objects.filter(pk=job.relay_id).update(moved=values['finished'])
             job.refresh_from_db()
+            if job.works:
+                works.keep(job, change)
             (desk if job.relay.managed else relays).advance(job)
     if changed:
         alerts.after(Job.objects.select_related('project').get(pk=job.pk))

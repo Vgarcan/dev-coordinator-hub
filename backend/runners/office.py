@@ -103,8 +103,8 @@ def waiting_relays(project=None):
 
 
 def unread(project=None):
-    """Answers the owner has not opened yet."""
-    return requests(project).filter(ANSWERED, read=None)
+    """Answers the owner has not opened yet. One that comes with a change is counted as something to decide."""
+    return requests(project).filter(ANSWERED, read=None).exclude(relay__hold=Relay.Hold.CHANGE)
 
 
 def mark_read(**which):

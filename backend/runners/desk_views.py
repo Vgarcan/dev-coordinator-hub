@@ -117,9 +117,12 @@ def limits(request, pk):
     project, top = get_object_or_404(Project, pk=pk), request.POST.get('budget', '')
     if top not in map(str, BUDGETS):
         return show(request, 'Choose one of the maximums.', project_page(pk, 'team'))
-    ask = request.POST.get('ask_first') == 'on'
-    Project.objects.filter(pk=pk).update(budget=int(top), ask_first=ask)
-    note(request, f'{project.title}: up to {int(top):,} tokens per request, {"asks before hiring" if ask else "hires without asking"}.')
+    ask, tests = request.POST.get('ask_first') == 'on', ' '.join(written(request, 'test_command', 201).split())
+    if len(tests) > 200 or not tests.isprintable():
+        return show(request, 'Write the test command in one line of 200 characters at most.', project_page(pk, 'team'))
+    Project.objects.filter(pk=pk).update(budget=int(top), ask_first=ask, test_command=tests)
+    note(request, f'{project.title}: up to {int(top):,} tokens per request, {"asks before hiring" if ask else "hires without asking"}, '
+                  f'{f"tests with {tests}" if tests else "no test command"}.')
     return redirect(project_page(pk, 'team'))
 
 

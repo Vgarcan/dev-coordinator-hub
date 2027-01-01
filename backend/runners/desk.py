@@ -13,7 +13,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from . import goals, notebook, pictures
+from . import goals, notebook, pictures, works
 from .cards import clean_choice
 from .models import HIRES, QUESTIONS, Agent, Entry, Goal, Job, Relay
 from .relays import proceed, snapshot, start
@@ -100,9 +100,12 @@ def offer(job):
     """What this agent needs to know and may choose. Taking the job marks the owner's comments as read."""
     if job.kind == Job.Kind.CARD:
         return {}  # A summary is written from the code, not from what others remember.
+    if works.allowed(job):
+        job.works = True
+        job.save(update_fields=['works'])
     relay, managed = job.relay, bool(job.relay_id and job.relay.managed)
     data = {'known': notebook.known(job.project, 5000 if job.kind == Job.Kind.MANAGE else notebook.FILE_CHARACTERS),
-            'decided': notebook.decided(job.project, relay if managed else None)}
+            'decided': notebook.decided(job.project, relay if managed else None), **works.offer(job)}
     if not managed:
         return data
     relay.entries.filter(kind=Entry.Kind.COMMENT, read=None).update(read=timezone.now())
@@ -113,9 +116,13 @@ def offer(job):
         lead = job.kind == Job.Kind.LEAD
         data['office'] = {
             'department': job.agent if lead else '', 'informed': lead or informed(relay), 'questions': questions_left(relay), 'hires': hires_left(relay) if lead else 0,
-            'departments': [] if lead else [{'name': head.name, 'purpose': head.purpose} for head in heads(job.project)],
+            'departments': [] if lead else [{'name': head.name, 'purpose': head.purpose + _can(head)} for head in heads(job.project)],
             'people': [{'name': name, 'purpose': role.purpose} for name, role in SPECIALISTS.items()] if lead else []}
     return data
+
+
+def _can(head):
+    return ' It can change the code.' if head.level == Agent.Level.WORKS and works.possible(head.project) else ' It reads the code and cannot change it.'
 
 
 def informed(relay):
@@ -171,9 +178,13 @@ def advance(job):
         elif last := unread.first():  # The owner wrote while the answer was being written.
             names = people(relay.project)
             relay.steps.append(names.get(named(last.text, names)) or same)
+        elif works.corrects(job, relay):
+            relay.steps.append({**same, 'fix': True})
         relay.save(update_fields=['steps'])
     if job.step < len(relay.steps):
         proceed(relay, job.step + 1, hold)
+    elif works.waiting(relay):
+        Relay.objects.filter(pk=relay.pk).update(hold=Relay.Hold.CHANGE)
 
 
 def tell(relay, text, user, shown=(), read=None):
@@ -204,7 +215,9 @@ def reply(key, text, user, to='', shown=()):
             return tell(relay, text, user, shown, read=timezone.now())
         if relay.last.is_open:
             return tell(relay, text, user, shown)
-        if relay.state == 'waiting':
+        if (work := works.waiting(relay)) and work.busy:
+            raise Refused('The server is joining the change. Wait a few seconds and send it again.')
+        if relay.state == 'waiting' and relay.hold != Relay.Hold.CHANGE:
             if relay.hold == Relay.Hold.QUESTION:
                 return answer(relay.question.pk, text, shown)
             if not relay.managed:
