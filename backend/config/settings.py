@@ -72,6 +72,7 @@ MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'config.access.NoCache',
+    'config.access.ContentPolicy',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -228,3 +229,5 @@ SECURE_SSL_REDIRECT = True
 SECURE_HSTS_SECONDS = int(os.getenv('DJANGO_HSTS_SECONDS', '31536000'))
 SECURE_HSTS_INCLUDE_SUBDOMAINS = SECURE_HSTS_PRELOAD = False
 SECURE_REFERRER_POLICY = 'same-origin'
+# The only other places that pages take styles from. See templates/base.html.
+STYLE_SOURCES = ['https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/', 'https://vgarcan.github.io/botstrap-css-styles/']

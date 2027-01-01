@@ -1,4 +1,5 @@
 import json
+import secrets
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
@@ -19,6 +20,23 @@ from django.utils.deprecation import MiddlewareMixin
 class NoCache(MiddlewareMixin):
     def process_response(self, request, response):
         add_never_cache_headers(response)
+        return response
+
+
+class ContentPolicy(MiddlewareMixin):
+    """Tell the browser what a page may load and run. Text from a model or a project that got past the filters would still do nothing."""
+    TURNSTILE = ' https://challenges.cloudflare.com'
+
+    def process_request(self, request):
+        request.nonce = secrets.token_urlsafe(16)
+
+    def process_response(self, request, response):
+        nonce = f"'nonce-{getattr(request, 'nonce', '')}'"
+        check = self.TURNSTILE if request.path.startswith('/accounts/') else ''
+        response.headers.setdefault('Content-Security-Policy', '; '.join([
+            "default-src 'none'", f"script-src 'self' {nonce}{check}", f"style-src 'self' {nonce} {' '.join(settings.STYLE_SOURCES)}", "style-src-attr 'unsafe-inline'",
+            "img-src 'self' data: blob:", "font-src 'self'", f"connect-src 'self'{check}", "manifest-src 'self'", "worker-src 'self'", *([f'frame-src{check}'] if check else []),
+            "form-action 'self'", "base-uri 'none'", "frame-ancestors 'none'"]))
         return response
 
 

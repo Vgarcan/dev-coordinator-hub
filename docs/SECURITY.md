@@ -64,6 +64,8 @@ Pictures come from the owner and may show anything, also text that looks like an
 
 The notebook repeats what agents wrote about files, so a misleading file can leave a misleading line. It is sent as data, cut to 240 characters, dropped when the file changes and never used for the project summary. The owner sees and can remove the answers and decisions, but not yet the lines about files.
 
+Answers, file names, patches and test output are written by a model or a project. Every page escapes them, and a second wall does not depend on that: the Content Security Policy in `config/access.py` lets a page run only Office's own files, so a script inside a text does nothing even if it got through. Styles come from Office and from two fixed addresses; Bootstrap is also checked against its fingerprint. Only the sign-in page may load Cloudflare's check.
+
 Treat output artifacts as potentially sensitive. Do not paste full transcripts into public Issues. Redact credentials, private paths, account names and identifying data before publication. Review third-party dependencies and repository scripts before running them.
 
 ## Audit, recovery and incidents

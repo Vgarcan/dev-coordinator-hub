@@ -73,6 +73,8 @@ class WorkspaceTests(RunnerBase):
                 self.assertIn('<html lang="en">', html)
                 self.assertIn('Dev Office</title>', html)
                 self.assertEqual(html.count('<h1'), 1)
+                # The browser refuses anything written inside the page. See config.access.ContentPolicy.
+                self.assertFalse(re.findall(r'<script(?![^>]*\ssrc=)[^>]*>|\son[a-z]+="', html))
                 self.assertEqual(len(ids), len(set(ids)), [name for name in ids if ids.count(name) > 1])
                 self.assertFalse(set(re.findall(r'(?:popovertarget|data-copy|aria-labelledby|for)="([^"]+)"', html)) - set(ids))
                 self.assertEqual(len(re.findall(r'<(?:div|section|p|nav)[^>]*\sdata-live', html)),

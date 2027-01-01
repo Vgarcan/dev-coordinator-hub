@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <title>{% block title %}{% endblock %} · {{ site_name }}</title>
-  <script>
+  <script nonce="{{ request.nonce }}">
     try {
       if (localStorage.getItem('dch-theme') === 'dark') document.documentElement.dataset.dcTheme = 'dark';
     } catch {}
   </script>
-  <style>{% include "account/access.css" %}</style>
+  <style nonce="{{ request.nonce }}">{% include "account/access.css" %}</style>
 </head>
 <body>
   <main>

@@ -297,6 +297,7 @@ def visitor(browser, address, session, errors, **options):
     context.set_default_timeout(5000)
     page = context.new_page()
     page.on('pageerror', lambda error: errors.append(str(error)))
+    page.on('console', lambda said: errors.append(said.text) if 'Content Security Policy' in said.text else None)
     # The shared local CSS must work with external stylesheets unavailable.
     page.route('https://**/*', lambda route: route.abort())
     return page

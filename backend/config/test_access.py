@@ -30,6 +30,18 @@ class AccessTests(TestCase):
         self.client.force_login(self.user)
         self.assertEqual(self.client.get('/', secure=True).status_code, 403)
 
+    def test_pages_only_run_what_they_bring(self):
+        for path, turnstile in (('/accounts/login/', True), ('/', False)):
+            page = self.client.get(path, secure=True)
+            policy = dict(part.strip().split(' ', 1) for part in page['Content-Security-Policy'].split(';'))
+            nonce = policy['script-src'].split("'nonce-")[1].split("'")[0]
+            self.assertEqual((policy['default-src'], policy['base-uri'], policy['frame-ancestors'], 'unsafe' in policy['script-src']), ("'none'", "'none'", "'none'", False))
+            self.assertEqual('challenges.cloudflare.com' in policy['script-src'], turnstile)
+            self.assertGreater(len(nonce), 20)
+            self.assertNotEqual(nonce, self.client.get(path, secure=True)['Content-Security-Policy'].split("'nonce-")[1].split("'")[0])
+            if turnstile:
+                self.assertEqual((page.content.decode().count(f'nonce="{nonce}"'), page.content.decode().count('<script>')), (3, 0))
+
     @patch('config.access.verify_turnstile')
     def test_login(self, verify):
         def login():

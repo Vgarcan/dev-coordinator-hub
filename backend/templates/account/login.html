@@ -18,7 +18,7 @@
            data-size="flexible" data-language="en"></div>
       <button type="submit">Continue</button>
     </form>
-    <script>
+    <script nonce="{{ request.nonce }}">
       const toggle = document.getElementById('toggle');
       const password = document.querySelector('.password input');
       toggle.hidden = false;
