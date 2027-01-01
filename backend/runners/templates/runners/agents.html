@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+{% load office %}
+{% block title %}Agents · {{ site_name }}{% endblock %}
+{% block content %}
+<header class="dc-page-head"><div><h1>Agents</h1><p>Each project has its own team, and each agent its own model, effort and instructions.{% why 'agent' %}</p></div>
+  {% if accounts %}<a class="dc-button dc-button-primary" href="{% url 'runners:agent-new' %}">Create agent</a>{% endif %}</header>
+<div class="dc-stack" id="team" data-live>
+  {% include 'runners/_week.html' with words='Last 7 days' unit='request' %}
+  {% regroup agents by project as teams %}
+  {% for team in teams %}<section class="dc-panel"><header class="dc-panel-head"><h2>{% if team.grouper %}{{ team.grouper.title }}{% else %}Every project{% endif %}</h2>{% if team.grouper %}<a href="{% url 'runners:project' team.grouper.pk %}">Open project →</a>{% endif %}</header>
+    <div class="rn-cards">{% for agent in team.list %}{% include 'runners/_agent.html' %}{% endfor %}</div></section>
+  {% empty %}<section class="dc-panel"><p class="dc-empty-state">{% if accounts %}Open a project to start its team from a template, or create an agent here.{% else %}First connect an account in <a href="{% url 'runners:settings' %}?tab=accounts">Settings</a>.{% endif %}</p></section>{% endfor %}
+</div>
+{% endblock %}

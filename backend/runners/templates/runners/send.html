@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+{% load office %}
+{% block title %}Send to GitHub · {{ project.title }} · {{ site_name }}{% endblock %}
+{% block crumb %} / <a href="{% url 'runners:project' project.pk %}">{{ project.title }}</a> / <a href="{% url 'runners:history' project.pk %}">History</a>{% endblock %}
+{% block content %}
+<header class="dc-page-head"><div><h1>Send to GitHub</h1><p>{{ project.title }} · {{ project.runner.name }}</p></div></header>
+<div id="send" data-live {% if item.busy %}data-open{% endif %}>
+{% if item.busy %}<section class="dc-panel"><div class="dc-panel-inner" aria-live="polite"><p><strong>{{ item.get_state_display }}…</strong></p>
+  <p class="rn-help">{% if not project.runner.online %}{{ project.runner.name }} is not connected. If it does not answer in 20 minutes, nothing is sent.{% else %}It usually takes a few seconds. A large project can take some minutes.{% endif %}</p></div></section>
+{% elif item.state == 'failed' %}<section class="dc-panel"><div class="dc-panel-inner dc-stack"><p class="dc-error">{{ item.problem }}</p>
+  <div class="rn-ends"><a class="dc-button" href="{% url 'runners:history' project.pk %}">Back to the history</a>
+  <form method="post" action="{% url 'runners:send-look' project.pk %}">{% csrf_token %}<input type="hidden" name="repo" value="{{ item.repo }}"><button class="dc-button dc-button-primary">Look again</button></form></div></div></section>
+{% elif item.state == 'done' %}<section class="dc-panel"><header class="dc-panel-head"><h2>Sent</h2><span class="dc-tag dc-state-done">{{ item.commit|slice:":7" }}</span></header><div class="dc-panel-inner dc-stack">
+  <p>{{ item.count }} change{{ item.count|pluralize }} {{ item.count|pluralize:"is,are" }} now in <strong>{{ item.branch }}</strong> of {{ item.repo }}.</p>
+  <div><a class="dc-button dc-button-primary" href="{% url 'runners:history' project.pk %}">See the history</a></div></div></section>
+{% else %}<div class="rn-split"><div class="dc-stack">
+  {% if seen.found %}<section class="dc-panel" id="found"><header class="dc-panel-head"><h2>{% if seen.sure %}There is a key in it{% else %}This looks like a password{% endif %}</h2><span class="dc-tag dc-state-blocked">{{ seen.found|length|add:seen.hidden }}</span></header>
+    <p class="dc-panel-inner">{% if seen.sure %}Nothing can be sent from here while it is there. Removing it from the file is not enough, because the history keeps it. Change that key where it is used, so that it stops working, and then ask for help to clean the history.{% else %}What is in the history can be read there for ever. Look at each one on your server: its value is not shown here.{% endif %}</p>
+    {% for row in seen.found %}<div class="rn-row"><span class="rn-copy"><strong>{{ row.path|default:"The words of a change" }}{% if row.line %}, line {{ row.line }}{% endif %}</strong>
+      <small>{{ row.what|capfirst }}{% if row.path and not row.now %} · not in the file now, but in an earlier change that would go out{% endif %}</small></span>{% if row.sure %}<span class="dc-tag dc-state-blocked">Certain</span>{% endif %}</div>{% endfor %}
+    {% if seen.hidden %}<p class="dc-panel-inner rn-problem">And {{ seen.hidden }} more.</p>{% endif %}</section>{% endif %}
+  <section class="dc-panel" id="commits"><header class="dc-panel-head"><h2>Changes that would go out</h2><span class="dc-tag">{{ seen.count }}</span></header>
+    {% for row in seen.commits %}<div class="rn-row"><span class="rn-copy"><strong>{{ row.subject|default:"No description" }}</strong><small>{{ row.author }} · <code>{{ row.id|slice:":7" }}</code></small></span></div>{% endfor %}
+    {% if seen.count > seen.commits|length %}<p class="dc-panel-inner rn-help">These are the latest {{ seen.commits|length }}.</p>{% endif %}</section>
+  <section class="dc-panel" id="files"><header class="dc-panel-head"><h2>What they change</h2><span class="dc-tag">{{ files|length|add:seen.more }} file{{ files|length|add:seen.more|pluralize }}</span></header>
+    {% include 'runners/_files.html' %}
+    {% if seen.more %}<p class="dc-panel-inner rn-problem">And {{ seen.more }} more that are not listed here.</p>{% endif %}</section>
+  {% if seen.passed %}<section class="dc-panel" id="passed"><header class="dc-panel-head"><h2>Only in earlier changes</h2><span class="dc-tag">{{ seen.passed|length|add:seen.passed_more }}</span></header>
+    <p class="dc-panel-inner">These files are not in the project now, or are again as they were. They go out too, because the history keeps them.</p>
+    {% for path in seen.passed %}<div class="rn-row"><span class="rn-copy"><strong>{{ path }}</strong></span></div>{% endfor %}
+    {% if seen.passed_more %}<p class="dc-panel-inner rn-problem">And {{ seen.passed_more }} more.</p>{% endif %}</section>{% endif %}</div>
+  <aside class="dc-stack">
+  <section class="dc-panel" id="decide"><header class="dc-panel-head"><h2>Before you decide{% why 'send' %}</h2></header><div class="dc-panel-inner dc-stack">
+    <ul class="rn-points">
+      <li>{% if seen.fresh %}It makes the branch <strong>{{ seen.branch }}</strong> in {{ item.repo }}.{% else %}It goes to the branch <strong>{{ seen.branch }}</strong> of {{ item.repo }}.{% endif %}</li>
+      {% if not seen.private %}<li class="rn-problem">That repository is public: anybody can read it, with the name and the email of who made each change.</li>{% endif %}
+      {% if seen.runs %}<li>This project has GitHub Actions. They may start when it arrives, and some publish the site.</li>{% endif %}
+      <li>It only adds. Nothing on GitHub is deleted or replaced.</li></ul>
+    {% if not seen.sure %}<form class="dc-stack" method="post" action="{% url 'runners:send-confirm' item.pk %}">{% csrf_token %}
+      {% if seen.found %}<label class="rn-check"><input type="checkbox" name="checked" required> I have looked, and none of them is a real password</label>{% endif %}
+      <div><button class="dc-button dc-button-primary" {% if not unlocked %}disabled{% endif %}>Send {{ seen.count }} change{{ seen.count|pluralize }}</button></div></form>{% endif %}
+    <form method="post" action="{% url 'runners:send-drop' item.pk %}">{% csrf_token %}<button class="dc-button">Do not send</button></form></div></section>
+  {% if not unlocked and not seen.sure %}{% with after='send-'|add:item.key %}{% include 'runners/_unlock.html' with next=after reason='To send it,' %}{% endwith %}{% endif %}</aside></div>{% endif %}
+</div>
+{% endblock %}

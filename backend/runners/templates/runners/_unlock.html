@@ -1,0 +1,4 @@
+{% load office %}<section class="dc-panel" aria-label="Unlock"><form class="dc-panel-inner rn-form" method="post" action="{% url 'runners:confirm' %}">{% csrf_token %}{% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+  <p class="rn-help rn-full">{{ reason }} type the code from your {% why 'code' 'phone.' %} It lasts {{ unlock_minutes }} minutes.</p>
+  <div class="rn-short"><label for="unlock-code">Code</label><input id="unlock-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="8" required></div>
+  <button class="dc-button dc-button-primary">Unlock</button></form></section>

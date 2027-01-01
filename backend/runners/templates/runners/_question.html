@@ -1,0 +1,9 @@
+{% load office %}<div class="rn-ask" id="question-{{ question.pk }}">
+  <p class="rn-who">{% face question.author question.project_id %}<strong>{{ question.author }} asks</strong></p>
+  <div class="rn-answer">{{ question.text|rich }}</div>
+  <form class="rn-form" method="post"{% if question.relay_id %} enctype="multipart/form-data"{% endif %} action="{% url 'runners:answer' question.pk %}">{% csrf_token %}
+    {% if question.options %}<div class="rn-full rn-options">{% for option in question.options %}<button class="dc-button" name="option" value="{{ option }}">{{ option }}</button>{% endfor %}</div>{% endif %}
+    {% if question.suggestion %}<p class="rn-help rn-full"><strong>What it would do:</strong> {{ question.suggestion }}</p>{% endif %}
+    <div class="rn-full"><label for="answer-{{ question.pk }}">{% if question.options %}Or answer in your own words{% else %}Your answer{% endif %}</label><textarea id="answer-{{ question.pk }}" name="answer" rows="2" maxlength="4000" data-draft="question-{{ question.pk }}"></textarea></div>
+    {% if question.relay_id %}{% include 'runners/_pictures.html' %}{% endif %}<button class="dc-button dc-button-primary">Answer</button></form>
+</div>

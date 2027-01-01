@@ -1,0 +1,1 @@
+{% load office %}{% if not job.is_open %}<a class="rn-help" href="{% url 'runners:job' job.pk %}" title="What it did, step by step">{% if job.took %}{{ job.took }}{% else %}Steps{% endif %}{% if job|spent %} · {{ job|spent }}{% endif %}</a>{% endif %}

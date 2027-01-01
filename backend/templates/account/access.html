@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>{% block title %}{% endblock %} · {{ site_name }}</title>
+  <script nonce="{{ request.nonce }}">
+    try {
+      if (localStorage.getItem('dch-theme') === 'dark') document.documentElement.dataset.dcTheme = 'dark';
+    } catch {}
+  </script>
+  <style nonce="{{ request.nonce }}">{% include "account/access.css" %}</style>
+</head>
+<body>
+  <main>
+    <header>
+      <span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      {{ site_name }}
+    </header>
+    <section aria-labelledby="title">
+      <div class="progress" aria-hidden="true"><span></span><span></span></div>
+      <small>Step {% block step %}{% endblock %} of 2</small>
+      <h1 id="title">{% block heading %}{% endblock %}</h1>
+      {% if form.errors %}
+        <p class="error" role="alert">{% block error %}{% endblock %}</p>
+      {% endif %}
+      {% block content %}{% endblock %}
+    </section>
+  </main>
+</body>
+</html>

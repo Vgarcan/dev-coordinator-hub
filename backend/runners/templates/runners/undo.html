@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+{% load office %}
+{% block title %}{{ item.title }} · {{ site_name }}{% endblock %}
+{% block crumb %} / <a href="{% url 'runners:project' project.pk %}">{{ project.title }}</a> / <a href="{% url 'runners:history' project.pk %}">History</a>{% endblock %}
+{% block content %}
+<header class="dc-page-head"><div><h1>{{ item.title }}</h1><p>{{ project.title }} · {{ project.runner.name }} · <code>{{ item.commit|slice:":7" }}</code></p></div></header>
+<div id="undo" data-live {% if item.busy %}data-open{% endif %}>
+{% if item.busy %}<section class="dc-panel"><div class="dc-panel-inner" aria-live="polite"><p><strong>{{ item.get_state_display }}…</strong></p>
+  <p class="rn-help">{% if not project.runner.online %}{{ project.runner.name }} is not connected. If it does not answer in 10 minutes, nothing is changed.{% else %}It takes a few seconds.{% endif %}</p></div></section>
+{% elif item.state == 'failed' %}<section class="dc-panel"><div class="dc-panel-inner dc-stack"><p class="dc-error">{{ item.problem }}</p>
+  <div class="rn-ends"><a class="dc-button" href="{% url 'runners:change' project.pk item.commit %}">Back to the change</a>
+  <form method="post" action="{% url 'runners:undo-look' project.pk item.commit %}">{% csrf_token %}<button class="dc-button dc-button-primary" name="kind" value="{{ item.kind }}">Look again</button></form></div></div></section>
+{% elif item.state == 'done' %}<section class="dc-panel"><header class="dc-panel-head"><h2>Done</h2><span class="dc-tag dc-state-done">{{ item.made|slice:":7" }}</span></header><div class="dc-panel-inner dc-stack">
+  <p>It is one more change in the history. To go back from this, undo it in the same way.</p>
+  {% if item.saved %}<p>What was not saved in Git is kept in the branch <code>{{ item.saved }}</code>.</p>{% endif %}
+  <p class="rn-help">No tests were run, and nothing was sent to GitHub.</p>
+  <div><a class="dc-button dc-button-primary" href="{% url 'runners:history' project.pk %}">See the history</a></div></div></section>
+{% else %}<div class="rn-split"><section class="dc-panel" id="files"><header class="dc-panel-head"><h2>What would change</h2><span class="dc-tag">{{ files|length|add:item.seen.more }} file{{ files|length|add:item.seen.more|pluralize }}</span></header>
+    {% include 'runners/_files.html' with came='Comes back' went='Goes away' stays='Changes' %}
+    {% if item.seen.more %}<p class="dc-panel-inner rn-problem">And {{ item.seen.more }} more that are not listed here.</p>{% endif %}</section>
+  <aside class="dc-stack">
+  <section class="dc-panel" id="decide"><header class="dc-panel-head"><h2>Before you decide{% why 'undo' %}</h2></header><div class="dc-panel-inner dc-stack">
+    <ul class="rn-points"><li>It adds one change to {{ item.seen.branch }}. Nothing leaves the history.</li>
+      {% if item.seen.unsaved %}<li>{{ item.seen.unsaved }} file{{ item.seen.unsaved|pluralize }} {{ item.seen.unsaved|pluralize:"is,are" }} not saved in Git. A copy is kept first, in a branch of its own.</li>{% endif %}
+      {% if clash %}<li class="rn-problem">{{ clash }} of them {{ clash|pluralize:"is,are" }} on this list. The folder takes the new text, and yours stays only in that branch.</li>{% endif %}
+      <li>It runs no tests and sends nothing to GitHub.</li></ul>
+    <form method="post" action="{% url 'runners:undo-confirm' item.pk %}">{% csrf_token %}<button class="dc-button dc-button-primary" {% if not unlocked %}disabled{% endif %}>{% if item.kind == 'one' %}Undo it{% else %}Return to it{% endif %}</button></form>
+    <form method="post" action="{% url 'runners:undo-drop' item.pk %}">{% csrf_token %}<button class="dc-button">Leave it as it is</button></form></div></section>
+  {% if not unlocked %}{% with after='undo-'|add:item.key %}{% include 'runners/_unlock.html' with next=after reason='To go back,' %}{% endwith %}{% endif %}</aside></div>{% endif %}
+</div>
+{% endblock %}

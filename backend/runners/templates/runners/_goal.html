@@ -1,0 +1,4 @@
+<a class="dc-event dc-act" href="{% url 'runners:goal' goal.pk %}"><span class="dc-record-copy"><strong>{{ goal.title }}</strong>
+    <small>{% if goal.total %}{{ goal.met }} of {{ goal.total }} criteria met{% else %}No criteria yet{% endif %}</small>
+    {% if goal.total and goal.state != 'dropped' %}<span class="rn-progress" aria-hidden="true"><i style="width:{{ goal.percent }}%"></i></span>{% endif %}</span>
+  <span class="dc-tag dc-state-{{ goal.tag }}">{{ goal.get_state_display }}</span></a>

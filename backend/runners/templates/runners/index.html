@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+{% load office %}
+{% block title %}Projects · {{ site_name }}{% endblock %}
+{% block crumb %}{% endblock %}
+{% block content %}
+<header class="dc-page-head"><div><h1>Projects</h1><p>The ones you have enabled for your agents.{% why 'project' %}</p></div><a class="dc-button dc-button-primary" href="{% url 'runners:project-new' %}">New project</a></header>
+<div class="dc-stack">
+  {% for runner in runners %}{% if not runner.online %}<div class="dc-notice" role="status">{{ runner.name }} is not connected{% if runner.last_seen %}. Last seen {{ runner.last_seen|ago }}{% endif %}. Requests will wait.</div>{% elif runner.paused %}<div class="dc-notice" role="status">{{ runner.name }} is paused.</div>{% endif %}{% endfor %}
+  <section class="rn-board" aria-label="Enabled projects" id="enabled" data-live>
+    {% for project in projects %}
+      <a class="dc-panel dc-event dc-act{% if needs|lit:project %} dc-lit{% endif %}" href="{% url 'runners:project' project.pk %}">
+        <i class="dc-record-icon" data-glyph="folder-git" aria-hidden="true"></i>
+        <span class="dc-record-copy"><strong>{{ project.title }}{% badge project.spot %}</strong>
+          <small>{% if project.folder %}{{ project.folder }} · {% endif %}{{ project.runner.name }} · {{ project.branch|default:"no branch" }}{% if project.dirty %} · uncommitted changes{% endif %} · {% if project.card %}with summary{% else %}no summary{% endif %}</small>
+          <small>{{ project.week.spent|dollars }}{% if project.week.top %} of {{ project.week.top|dollars }}{% endif %} this week{% if project.week.over %} · used up{% endif %}</small></span>
+        {% if project.open_job %}<span class="dc-tag dc-state-{{ project.open_job.tag }}">{{ project.open_job.status }}</span>{% elif needs|lit:project %}<span class="dc-tag dc-state-review">Waiting for you</span>{% else %}<span class="dc-tag dc-state-ready">New request</span>{% endif %}</a>
+    {% empty %}<p class="dc-panel dc-empty-state">{% if waiting %}None is enabled.{% elif runners %}Your server does not offer any project yet.{% else %}Connect a server first.{% endif %}</p>{% endfor %}
+  </section>
+    {% if waiting or not projects %}<div><a class="dc-button {% if not projects %}dc-button-primary{% endif %}" href="{% url 'runners:settings' %}{% if waiting %}?tab=projects{% endif %}">{% if waiting %}Enable others ({{ waiting }}){% else %}Go to Settings{% endif %}</a></div>{% endif %}
+</div>
+{% endblock %}

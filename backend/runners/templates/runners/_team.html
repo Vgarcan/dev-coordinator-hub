@@ -1,0 +1,10 @@
+{% load office %}  <section class="dc-panel" id="team"><header class="dc-panel-head"><h2>Team{% why 'team' %}</h2>{% if accounts %}<a href="{% url 'runners:agent-new' %}?project={{ project.pk }}">Create agent →</a>{% endif %}</header>
+    {% include 'runners/_week.html' with words='Last 7 days here' unit='request' style='dc-panel-inner ' %}
+    {% for agent in team %}{% ifchanged agent.project_id %}{% if not agent.project_id %}<p class="rn-group">They help on every project</p>{% endif %}{% endifchanged %}{% include 'runners/_agent.html' %}{% endfor %}
+    {% if accounts and templates %}<details class="rn-more" {% if starting %}open{% endif %}><summary>Add from a template</summary>
+      <form class="dc-panel-inner rn-form" method="post" action="{% url 'runners:team' project.pk %}">{% csrf_token %}
+        <div class="rn-full rn-choices">{% for key, role in templates %}<label class="rn-check"><input type="checkbox" name="role" value="{{ key }}" {% if starting and role.suggested %}checked{% endif %}><span><strong>{{ role.title }}</strong><small>{{ role.purpose }}</small></span></label>{% endfor %}</div>
+        <div class="rn-grow"><label for="team-account">Account</label><select id="team-account" name="account">{% for account in accounts %}<option value="{{ account.pk }}">{{ account.name }} · {{ account.get_provider_display }}{% if not account.ready %} (not connected){% endif %}</option>{% endfor %}</select></div>
+        <button class="dc-button dc-button-primary">Add to the team</button>
+        <p class="rn-help rn-full">You can change the model, the effort and the instructions of each one afterwards.</p></form></details>{% endif %}
+    {% if not team and not accounts %}<p class="dc-empty-state">Connect an account first.</p>{% endif %}</section>

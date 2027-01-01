@@ -1,0 +1,18 @@
+{% extends 'base.html' %}
+{% load office %}
+{% block title %}{{ relay.title|truncatechars:60 }} · {{ site_name }}{% endblock %}
+{% block crumb %} / <a href="{% url 'dashboard:tasks' %}">Work items</a> / <a href="{% url 'runners:project' project.pk %}">{{ project.title }}</a>{% endblock %}
+{% block content %}
+<header class="dc-page-head"><div><h1>{{ relay.title|truncatechars:110 }}</h1><p>#{{ relay.number }} · {{ project.title }} · last message {{ relay.moved|ago }}</p></div>{% include 'runners/_next.html' %}</header>
+<div class="rn-split"><section class="dc-panel" aria-label="Conversation">{% include 'runners/_thread.html' %}</section>
+<aside class="dc-stack"><section class="dc-panel" id="details" data-live><header class="dc-panel-head"><h2>Details</h2><span class="dc-tag dc-state-{{ job.tag }}">{{ job.status }}</span></header>
+  <dl class="dc-panel-inner rn-facts">
+    {% if relay.goal %}<div><dt>Goal</dt><dd><a href="{% url 'runners:goal' relay.goal_id %}">{{ relay.goal.title }}</a></dd></div>{% endif %}
+    <div><dt>{% if job.is_open %}Working now{% else %}Last to work{% endif %}</dt><dd>{{ job.agent }}{% if job.ran_on %}<small>{{ job.ran_on }}</small>{% endif %}</dd></div>
+    {% if left %}<div><dt>Next</dt><dd>{% for step in left %}{{ step.agent }}{% if not forloop.last %}, {% endif %}{% endfor %}</dd></div>{% endif %}
+    {% if relay.cost %}<div><dt>Spent</dt><dd>{{ relay.cost|dollars }}</dd></div>{% endif %}
+    <div id="used"><dt>Since your last message{% why 'tokens' %}</dt><dd>{{ used|short }} of {{ relay.max_tokens|short }} tokens used{% if silent %}<small>{{ silent }} attempt{{ silent|pluralize }} did not report tokens</small>{% endif %}</dd></div>
+  </dl>
+  {% if not job.is_open and project.usable %}<div class="dc-panel-inner dc-filter-actions"><a class="dc-button" href="{% url 'runners:project' project.pk %}?repeat={{ job.pk }}">Ask again in a new thread</a></div>{% endif %}</section>
+</aside></div>
+{% endblock %}

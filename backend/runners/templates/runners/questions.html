@@ -1,0 +1,13 @@
+{% extends 'base.html' %}
+{% load office %}
+{% block title %}Questions · {{ site_name }}{% endblock %}
+{% block content %}
+<header class="dc-page-head"><div><h1>Questions</h1><p>What needs your answer and what you already answered.{% why 'question' %}</p></div></header>
+{% include 'runners/_tabs.html' %}
+{% include 'partials/_search.html' with label='Search questions' %}
+{% if tab == 'waiting' %}<div class="rn-two" id="waiting" data-live>
+  {% for question in page %}<section class="dc-panel"><div class="dc-panel-inner"><p class="rn-help">{{ question.project.title }}{% if question.relay_id %} · <a href="{% url 'runners:relay' question.relay_id %}">See the request</a>{% else %} · nothing is stopped by it{% endif %}</p>{% include 'runners/_question.html' %}</div></section>{% empty %}<div class="dc-panel"><p class="dc-empty-state">{% if search %}Nothing matches.{% else %}Nothing to answer.{% endif %}</p></div>{% endfor %}</div>
+{% else %}<section class="dc-panel" id="answered">
+  {% for entry in page %}<div class="rn-row"><span class="rn-copy"><strong>{{ entry.text|truncatechars:200 }}</strong><small>You: {{ entry.answer|truncatechars:200 }} · {{ entry.project.title }} · {{ entry.answered|ago }}</small></span></div>{% empty %}<p class="dc-empty-state">{% if search %}Nothing matches.{% else %}Your answers will stay here, so nobody asks twice.{% endif %}</p>{% endfor %}</section>{% endif %}
+{% include 'partials/_pages.html' %}
+{% endblock %}

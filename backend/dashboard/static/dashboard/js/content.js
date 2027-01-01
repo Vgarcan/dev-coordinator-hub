@@ -14,8 +14,8 @@
       const {name,value}=attribute;
       if(attributes.has(name)) element.setAttribute(name,value);
       if(name==='href' && (value.startsWith('#') || value.startsWith('https://github.com/Vgarcan/dev-coordinator-hub/') ||
-        /^backend\/dashboard\/static\/dashboard\/evidence\/work-(390|1280)\.jpg$/.test(value))) element.setAttribute(name,value);
-      if(name==='src' && /^backend\/dashboard\/static\/dashboard\/evidence\/work-(390|1280)\.jpg$/.test(value)) element.setAttribute(name,value);
+        /^(\.\.\/)?backend\/dashboard\/static\/dashboard\/evidence\/work-(390|1280)\.jpg$/.test(value))) element.setAttribute(name,value);
+      if(name==='src' && /^(\.\.\/)?backend\/dashboard\/static\/dashboard\/evidence\/work-(390|1280)\.jpg$/.test(value)) element.setAttribute(name,value);
       if(name==='target' && value==='_blank') {element.target='_blank'; element.rel='noopener';}
       if(name==='style' && /^(--days:\d+|grid-column:\d+ \/ span \d+)$/.test(value)) element.setAttribute(name,value);
     }

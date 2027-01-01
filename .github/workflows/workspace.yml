@@ -22,18 +22,56 @@ jobs:
           (cd backend && python -m unittest discover -s scripts -p 'test_*.py')
           python backend/scripts/version_assets.py
           node --test backend/scripts/*.cjs
+      - name: Check the runner
+        run: |
+          sudo apt-get update && sudo apt-get install -y bubblewrap
+          # Ubuntu stops unprivileged namespaces unless AppArmor allows them to a program,
+          # and closed zones need them. This allows them only to bubblewrap.
+          printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile bwrap /usr/bin/bwrap flags=(unconfined) {\n  userns,\n  include if exists <local/bwrap>\n}\n' | sudo tee /etc/apparmor.d/bwrap
+          sudo apparmor_parser -r /etc/apparmor.d/bwrap
+          bwrap --unshare-all --die-with-parent --ro-bind / / true && echo 'Closed zones open here.'
+          cd runner && python -m unittest discover -t . -s tests
+
+  django:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Check Django, migrations and API permissions
         run: |
           python -m pip install -r backend/requirements.txt
           python backend/scripts/verify.py --full
-      - name: Test the Pages subpath and Django AJAX in Chrome
+
+  browser:
+    # Each journey starts its own sample Office, so they run side by side.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [pages, widths, office, team, desk, threads, alerts, spending, layout, undo, send, files, keys, work, level, trail, plain]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test ${{ matrix.part }} in Chrome
+        env:
+          DCH_ONLY: ${{ matrix.part }}
         run: |
-          python -m pip install playwright
+          python -m pip install -r backend/requirements.txt playwright
           python backend/scripts/check_browser.py
       - name: Keep browser audit screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: browser-audit-evidence
+          name: browser-audit-evidence-${{ matrix.part }}
           path: backend/browser-evidence/
           if-no-files-found: ignore

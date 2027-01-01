@@ -1,0 +1,18 @@
+{% extends 'base.html' %}
+{% load office %}
+{% block title %}{{ row.subject|default:"Change" }} · {{ site_name }}{% endblock %}
+{% block crumb %} / <a href="{% url 'runners:project' project.pk %}">{{ project.title }}</a> / <a href="{% url 'runners:history' project.pk %}">History</a>{% endblock %}
+{% block content %}
+<header class="dc-page-head"><div><h1>{{ row.subject|default:"No description" }}</h1>
+  <p>{{ row.author }}{% if row.helpers %} with {{ row.helpers|join:", " }}{% endif %} · {{ row.at|date:"j M Y, H:i" }} · <code>{{ row.id|slice:":7" }}</code> · {{ row.branch }}</p></div></header>
+<div class="rn-even">
+  <section class="dc-panel" id="one"><header class="dc-panel-head"><h2>Undo only this change{% why 'undo' %}</h2></header><div class="dc-panel-inner dc-stack">
+    {% if row.first %}<p>It is the first change of the project. There is nothing before it.</p>
+    {% else %}<p>Takes out what {% if row.merge %}this branch brought{% else %}this change did{% endif %}{% if row.later %} and keeps the {{ row.later }} change{{ row.later|pluralize }} that came after{% endif %}.</p>
+    <form method="post" action="{% url 'runners:undo-look' project.pk row.id %}">{% csrf_token %}<button class="dc-button dc-button-primary" name="kind" value="one">See what would change</button></form>{% endif %}</div></section>
+  <section class="dc-panel" id="point"><header class="dc-panel-head"><h2>Return to this point</h2></header><div class="dc-panel-inner dc-stack">
+    {% if row.last %}<p>The project is at this point now.</p>
+    {% else %}<p>Puts every file as it was right after this change. The {{ row.later }} later change{{ row.later|pluralize }} stay{{ row.later|pluralize:"s," }} in the history.</p>
+    <form method="post" action="{% url 'runners:undo-look' project.pk row.id %}">{% csrf_token %}<button class="dc-button dc-button-primary" name="kind" value="point">See what would change</button></form>{% endif %}</div></section></div>
+<p class="rn-help rn-below">Looking changes nothing. You decide after you see the files.</p>
+{% endblock %}

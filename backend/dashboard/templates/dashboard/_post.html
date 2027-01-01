@@ -1,34 +1,24 @@
-{% with thread=task.thread %}
-<article class="dc-post dc-panel" data-item="{{ task.id }}">
-  <details class="dc-record">
-    <summary>
-      <span class="dc-byline">
-        <span class="dc-monogram dc-project-{{ task.project }}" aria-hidden="true">{{ task.initials }}</span>
-        <span class="dc-source">{{ task.project_name }}<small>{{ task.id }}</small></span>
-        <span class="dc-tag dc-state-{{ task.status }}">{{ task.status_label }}</span>
-      </span>
-      <strong>{{ task.title }}</strong>
-      <span class="dc-excerpt">{{ task.description }}</span>
-    </summary>
-    {% include 'dashboard/_task_detail.html' %}
-  </details>
+{% load office %}<article class="dc-post dc-panel{% if needs|lit:job %} dc-lit{% endif %}" data-item="{{ job.pk }}">
+  <a class="dc-post-main" href="{{ job.url }}">
+    <span class="dc-byline">
+      {% face job.agent job.project_id 'dc-monogram' job.project.initials %}
+      <span class="dc-source">{{ job.project.title }}<small>{% if job.agent %}{{ job.agent }} · {% endif %}{% if job.relay_id and not job.relay.managed %}{{ job.place|lower }} · {% endif %}{{ job.created|ago }}</small></span>
+      <span class="dc-tag dc-state-{{ job.tag }}">{{ job.status }}</span>
+    </span>
+    <strong>{{ job.title|truncatechars:160 }}</strong>
+  </a>
   <footer>
-    {% if thread %}
-      {% with last=thread.messages|last %}
-      <details class="dc-discussion">
-        <summary>
-          <span class="dc-last"><b>{{ last.actor }}</b> {{ last.text }} <time>{{ last.time }}</time></span>
-          <span class="dc-post-action"><i data-glyph="chat"></i>{{ thread.messages|length }} message{{ thread.messages|length|pluralize }} <i data-glyph="down"></i></span>
-        </summary>
-        <div class="dc-discussion-body">
-          {% include 'dashboard/_messages.html' %}
-          <div data-practice></div>
-          <a href="{% url 'dashboard:conversations' %}?project={{ task.project }}&amp;task={{ task.id }}">Open in Threads →</a>
-        </div>
-      </details>
-      {% endwith %}
-    {% endif %}
-    <a class="dc-post-action dc-story-link" href="{% url 'dashboard:stories' %}?project={{ task.project }}&amp;story={{ task.story }}"><i data-glyph="book"></i>{{ task.story }}</a>
+    {% if job.pause and job.relay.managed %}<div class="dc-post-ask">{% with relay=job.relay question=job.relay.question %}{% if question %}{% include 'runners/_question.html' %}{% elif relay.plan %}{% include 'runners/_plan.html' %}{% else %}<a class="dc-post-action" href="{{ job.url }}"><i data-glyph="book"></i>Read and decide</a><p class="dc-last">{{ job.pause }}</p>{% endif %}{% endwith %}</div>
+    {% elif job.result.answer %}<details class="dc-discussion" id="answer-{{ job.pk }}"{% if not job.read %} data-read="{% url 'runners:read' job.pk %}"{% endif %}>
+      <summary><span class="dc-last"><b>{{ job.agent|default:"Agent" }}</b> {{ job.result.answer|plain|truncatechars:170 }}</span><span class="dc-post-action"><i data-glyph="chat"></i>Answer <i data-glyph="down"></i></span></summary>
+      <div class="dc-discussion-body"><div class="dc-message rn-answer">{{ job.result.answer|rich }}</div></div></details>
+    {% elif job.to_review %}<details class="dc-discussion" id="answer-{{ job.pk }}">
+      <summary><span class="dc-last"><b>{{ job.agent|default:"Agent" }}</b> {{ job.result.summary|truncatechars:170 }}</span><span class="dc-post-action"><i data-glyph="book"></i>Read and decide <i data-glyph="down"></i></span></summary>
+      <div class="dc-discussion-body">{% include 'runners/_card.html' with card=job.result %}{% include 'runners/_decide.html' %}</div></details>
+    {% elif job.is_open %}<p class="dc-last dc-now">{% for event in job.events.all %}{% if forloop.last %}{{ event.text }}{% endif %}{% empty %}{% if job.project.runner.paused %}{{ job.project.runner.name }} is paused.{% elif not job.project.runner.online %}{{ job.project.runner.name }} is not responding. It will start when it is back.{% else %}Starting in a few seconds.{% endif %}{% endfor %}</p>{% include 'runners/_stop.html' %}
+    {% elif job.pause %}<a class="dc-post-action" href="{{ job.url }}"><i data-glyph="book"></i>Read and decide</a><p class="dc-last"><b>{{ job.agent }}</b> {{ job.result.summary|truncatechars:170 }}</p>
+    {% elif job.state == 'failed' %}<a class="dc-post-action" href="{{ job.url }}"><i data-glyph="next"></i>What to do</a><p class="dc-last">{{ job.fix.0 }} {{ job.fix.1 }}</p>
+    {% else %}<a class="dc-post-action" href="{{ job.url }}"><i data-glyph="next"></i>Open</a>{% endif %}
+    {% if job.relay_id and not job.is_open and not job.pause %}<a class="dc-post-action dc-story-link" href="{% url 'runners:relay' job.relay_id %}#reply"><i data-glyph="chat"></i>Reply</a>{% endif %}
   </footer>
 </article>
-{% endwith %}

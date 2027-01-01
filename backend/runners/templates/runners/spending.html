@@ -1,0 +1,57 @@
+{% extends 'base.html' %}
+{% load office l10n %}
+{% block title %}Spending · {{ site_name }}{% endblock %}
+{% block crumb %}{% if tab != 'subscriptions' %}{{ block.super }}{% endif %}{% endblock %}
+{% block content %}
+<header class="dc-page-head"><div><h1>Spending</h1><p>Where the work of your agents went, in Office dollars (D$). D$1M is work worth one real dollar. It is not a bill.{% why 'dollars' %}</p></div></header>
+{% include 'runners/_tabs.html' %}
+<nav class="rn-periods" aria-label="Period">{% for key, label in periods %}<a class="dc-button" href="{% querystring period=key %}" {% if key == period %}aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+<div class="dc-stack">
+{% if tab == 'subscriptions' %}{% include 'runners/_subscriptions.html' %}
+{% elif not report.steps %}<section class="dc-panel"><p class="dc-empty-state">No agent has worked in this period{% if selected_project %} on {{ selected_project.title }}{% endif %}.</p></section>
+{% elif tab == 'models' %}{% if report.total %}
+    <section class="dc-panel" id="models"><header class="dc-panel-head"><h2>By model</h2></header>{% include 'runners/_bars.html' with rows=report.by_model hues=True %}</section>
+  <section class="dc-panel" id="compare"><header class="dc-panel-head"><h2>Models side by side{% why 'compare' %}</h2></header>
+    <div class="rn-scroll"><table class="rn-table"><thead><tr><th>Mostly done with</th><th>Requests</th><th>Each one</th><th>Usual time</th><th>Useful</th><th>Each useful one</th></tr></thead>
+      <tbody>{% for row in report.models %}<tr><th><i class="rn-hue{{ row.family }}"></i>{{ row.name }}</th><td>{{ row.requests }}</td><td>{{ row.cost|dollars }}</td><td>{{ row.time }}</td><td>{% if row.marked %}{{ row.useful }} of {{ row.marked }}{% else %}–{% endif %}</td><td>{% if row.each is not None %}{{ row.each|dollars }}{% else %}–{% endif %}</td></tr>{% endfor %}</tbody></table></div></section>
+{% else %}<section class="dc-panel"><p class="dc-empty-state">No step of this period has a known price.</p></section>{% endif %}
+{% else %}
+  <dl class="rn-figures" id="figures">
+    <div><dt>Spent</dt><dd>{{ report.total|dollars }}</dd></div>
+    <div><dt>Requests</dt><dd>{{ report.requests }}</dd></div>
+    <div><dt>Each request</dt><dd>{% if report.average is not None %}{{ report.average|dollars }}{% else %}–{% endif %}</dd></div>
+    <div><dt>Each useful answer{% why 'useful' %}</dt><dd>{% if report.worth.each is not None %}{{ report.worth.each|dollars }}{% else %}–{% endif %}</dd><dd class="rn-help">{% if report.worth.marked %}{{ report.worth.useful }} of {{ report.worth.marked }} marked{% else %}None marked yet{% endif %}</dd></div>
+  </dl>
+  {% if report.unknown %}<p class="dc-notice">{{ report.unknown }} step{{ report.unknown|pluralize:" is,s are" }} not in these amounts: the program did not say how much was used, or the model has no price here yet.</p>{% endif %}
+  {% if weeks %}<section class="dc-panel" id="weeks"><header class="dc-panel-head"><h2>This week{% why 'budget' %}</h2></header>
+    <div class="rn-weeks">{% for row in weeks %}<a class="rn-block" href="{% url 'runners:project' row.project.pk %}#budget"><strong>{{ row.project.title }}</strong>{% include 'runners/_budget.html' %}</a>{% endfor %}</div></section>{% endif %}
+  {% if report.total %}<section class="dc-panel" id="days"><header class="dc-panel-head"><h2>{% if period == '90' %}Week by week{% else %}Day by day{% endif %}</h2></header>
+    <div class="dc-panel-inner">{% if report.chart.legend|length > 1 %}<ul class="rn-legend">{% for item in report.chart.legend %}<li><i class="rn-hue{{ item.family }}"></i>{{ item.name }}</li>{% endfor %}</ul>{% endif %}
+      <div class="rn-chart"><div class="rn-ticks" aria-hidden="true">{% for tick in report.chart.ticks %}<span>{{ tick|short }}</span>{% endfor %}</div>
+        <ol class="rn-columns{% if report.chart.columns|length > 7 %} rn-many{% endif %}">{% for column in report.chart.columns %}<li tabindex="0"><svg width="100%" height="{{ report.chart.height }}" aria-hidden="true">{% for bar in column.bars %}<rect class="rn-hue{{ bar.family }}" width="100%" y="{{ bar.y }}" height="{{ bar.height }}" {% if forloop.last %}rx="4"{% endif %}/>{% if bar.square %}<rect class="rn-hue{{ bar.family }}" width="100%" y="{{ bar.square.y }}" height="{{ bar.square.height }}"/>{% endif %}{% endfor %}</svg>
+          <span class="rn-when" aria-hidden="true">{% if column.show %}{{ column.label }}{% endif %}</span>
+          <span class="rn-read"><strong>{{ column.total|dollars }}</strong> <em>{{ column.when }}</em>{% for part in column.parts %}<span><i class="rn-hue{{ part.family }}"></i>{{ part.cost|dollars }} {{ part.name }}</span>{% endfor %}</span></li>{% endfor %}</ol></div></div>
+    <details class="rn-more"><summary>See it as a table</summary><div class="rn-scroll"><table class="rn-table"><thead><tr><th>{% if period == '90' %}Week{% else %}Day{% endif %}</th>{% for item in report.chart.legend %}<th>{{ item.name }}</th>{% endfor %}<th>Total</th></tr></thead>
+      <tbody>{% for column in report.chart.columns reversed %}{% if column.total %}<tr><th>{{ column.when }}</th>{% for item in report.chart.legend %}<td>{% for part in column.parts %}{% if part.family == item.family %}{{ part.cost|dollars }}{% endif %}{% endfor %}</td>{% endfor %}<td>{{ column.total|dollars }}</td></tr>{% endif %}{% endfor %}</tbody></table></div></details></section>
+  <section class="dc-panel" id="accounts"><header class="dc-panel-head"><h2>By account</h2><a href="{% url 'runners:spending' %}?tab=subscriptions">See what each one gives →</a></header><div class="rn-weeks">
+    {% for row in report.by_account %}<div class="rn-block"><div class="rn-between">{% brand row.account row.provider %}<span class="rn-copy"><strong>{{ row.name }}</strong><small>{{ row.provider }}{% if row.server %} · {{ row.server }}{% endif %}</small></span><b>{{ row.cost|dollars }}</b></div>
+      <svg width="100%" height="10" aria-hidden="true"><rect class="rn-fill" x="-4" width="{{ row.share }}%" height="10" rx="4"/></svg>
+      {% if row.steps %}<p class="rn-help">{{ row.share }}% of the total · {{ row.steps }} step{{ row.steps|pluralize }}</p>
+      <dl class="rn-now"><div><dt>Each request</dt><dd>{% if row.average is not None %}{{ row.average|dollars }}{% else %}–{% endif %}</dd></div><div><dt>Each useful answer</dt><dd>{% if row.each is not None %}{{ row.each|dollars }}{% else %}–{% endif %}</dd></div>
+        <div><dt>Useful</dt><dd>{% if row.marked %}{{ row.useful }} of {{ row.marked }}{% else %}None marked{% endif %}</dd></div></dl>
+      <p class="rn-help">{% for model in row.models %}{{ model.name }} {{ model.cost|dollars }}{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% else %}<p class="rn-help">Nothing in this period.</p>{% endif %}</div>{% endfor %}</div></section>
+  <div class="rn-even"><div class="dc-stack">
+    {% if not selected_project %}<section class="dc-panel" id="projects"><header class="dc-panel-head"><h2>By project</h2></header>{% include 'runners/_bars.html' with rows=report.by_project %}</section>{% endif %}
+    <section class="dc-panel" id="kinds"><header class="dc-panel-head"><h2>What it was spent on</h2></header>
+      {% for kind in report.kinds %}<div class="rn-bar"><span><span class="rn-copy"><strong>{{ kind.name }}</strong><small>{{ kind.text|capfirst }}</small></span><b>{{ kind.percent }}%</b></span><svg width="100%" height="10" aria-hidden="true"><rect class="rn-fill" x="-4" width="{{ kind.percent }}%" height="10" rx="4"/></svg></div>{% endfor %}
+      {% if report.lost %}<p class="dc-panel-inner rn-help">{{ report.lost|dollars }} went on steps that failed or were stopped.</p>{% endif %}</section>
+    </div><div class="dc-stack">
+    <section class="dc-panel" id="agents"><header class="dc-panel-head"><h2>By agent</h2></header>{% include 'runners/_bars.html' with rows=report.by_agent faces=True where=True %}</section>
+    </div></div>
+  {% if report.costliest %}<section class="dc-panel" id="costliest"><header class="dc-panel-head"><h2>Most expensive requests</h2></header>
+    {% for item in report.costliest %}<a class="dc-event dc-act" href="{{ item.last.url }}"><span class="dc-record-copy"><strong>{{ item.last.title|truncatechars:110 }}</strong><small>{{ item.last.project.title }} · {{ item.last.finished|ago }}</small></span><b>{{ item.cost|dollars }}</b></a>{% endfor %}</section>{% endif %}
+{% endif %}
+{% endif %}
+  <p class="rn-help">Public prices of {{ as_of|date:"j M Y" }}: <a href="https://platform.claude.com/docs/en/about-claude/pricing" target="_blank" rel="noopener noreferrer">Claude</a> and <a href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noopener noreferrer">OpenAI</a>. Each step keeps the price of its day.</p>
+</div>
+{% endblock %}

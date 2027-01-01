@@ -25,7 +25,7 @@ Affected requirements are FR-06, FR-08, FR-11, NFR-SEC-03, NFR-QA-01 and NFR-UX-
 - Django tests exercise migrations, API permissions, upload validation, normalization, retries, reply ownership, staff permissions, CSRF and public/private isolation.
 - `check_browser.py` exercises all cockpit destinations on both the Pages subpath and Django, the guided tutorial, modal focus, keyboard shortcuts, back navigation, light/dark mode and the no-JavaScript planning fallback.
 - Browser checks cover viewport widths 320, 360, 390, 768, 1024, 1280 and 1440. The contexts enable mobile/touch behaviour. Image checks follow Timeline → flagged task → reply → story, validate thumbnails, local uploads/removal and confirm previews issue no request.
-- CI retains viewport and story screenshots in the `browser-audit-evidence` artifact for review. Check the PR's Workspace checks run for the final outcome.
+- CI retains viewport and story screenshots in one `browser-audit-evidence-<part>` artifact for each browser part. Check the PR's Workspace checks run for the final outcome.
 
 Local and CI verification passed 32 standard-library tests, 12 Node tests and 80 Django tests, including migration drift/application checks. Chrome passed both renderers and the no-JavaScript fallback in GitHub Actions. GitGuardian and Sourcery security checks passed on that revision. The local Chrome download was blocked by network access. Follow the PR checks for the final revision.
 

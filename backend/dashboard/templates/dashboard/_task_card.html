@@ -1,9 +1,0 @@
-{# Fictional examples; native details degrade gracefully without JavaScript. #}
-<details class="dc-record">
-    <summary>
-        <i class="dc-record-icon" data-glyph="list"></i>
-        <span class="dc-record-copy"><strong>{{ task.title }}</strong><small>{{ task.id }} · {{ task.repository }}</small></span>
-        <span class="dc-tag dc-state-{{ task.status }}">{{ task.status_label }}</span><span class="dc-chevron" aria-hidden="true">›</span>
-    </summary>
-    {% include 'dashboard/_task_detail.html' %}
-</details>

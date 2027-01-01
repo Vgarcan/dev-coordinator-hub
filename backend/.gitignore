@@ -1,6 +1,6 @@
 # Django's local development database is not a shared source artifact.
 db.sqlite3
-db.sqlite3-journal
+db.sqlite3-*
 
 # Do not commit local credentials, Python virtualenvs, caches, or generated logs.
 .env
@@ -11,3 +11,4 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 *.log
+/staticfiles/

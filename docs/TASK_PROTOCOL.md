@@ -1,6 +1,6 @@
 # Private task and agent hand-off protocol
 
-**Status:** proposed protocol; **not implemented**, and never to be executed through this public repository.
+**Status:** proposed protocol; not implemented as written, and never to be executed through this public repository. For what works today, see [where the project is](PROJECT_PLAN.md#where-the-project-is).
 
 ## Table of contents
 
@@ -69,7 +69,7 @@ The transition map is indicative; cancellation, recovery and retry semantics mus
 
 `AUTH_REQUIRED` is **a hold on the affected task**, not permission to start a new login, execute arbitrary shell commands, retry a partially completed job, or dispatch a different agent. It records only a task ID, an allowlisted provider (`codex` or `claude`), the previous checkpoint and a redacted reason. This public repository has no real task state machine or CLI connections.
 
-- When a CLI reports missing/expired authentication, a **future private coordinator** stops dispatch and records the pause. Never capture terminal transcripts, bearer tokens, passwords, verification codes, or generated login URLs in task records or UI.
+- When a CLI reports missing/expired authentication, a **future private coordinator** stops dispatch and records the pause. Never capture terminal transcripts, bearer tokens, passwords, verification codes, or generated login URLs in task records or UI. D-018 allows one exception: showing a provider's device code to the signed-in owner for up to 15 minutes, without recording it.
 - The owner uses their own trusted SSH/terminal session under the **same non-root OS account** that owns the CLI session, and follows the provider's official login instructions. The Django interface cannot collect credentials or initiate terminal commands.
 - After manual sign-in, the future coordinator must separately verify the provider CLI session using its supported, read-only status mechanism. It must also revalidate the original immutable approval, scope, account, and time limits. A browser acknowledgement is never evidence of successful authentication.
 - If a job had already started, **reconcile its actual process and side effects before any retry**. Resume from a known safe checkpoint only with valid owner-approved authority; otherwise remain blocked or ask for a fresh approval. Authentication alone does not automatically run or merge work.
@@ -87,7 +87,7 @@ Do not store CLI-managed sessions in `.env`: the development `.env` can hold app
 
 ## Agent-to-agent hand-off
 
-Agents exchange compact evidence, not multi-thousand-token transcripts:
+Agents exchange compact evidence, not multi-thousand-token transcripts. Office already does this for read-only work: see [agents in turns](CONFIGURATION.md#agents-in-turns) and [project manager and departments](CONFIGURATION.md#project-manager-and-departments). The steps below also cover agents that change code, which is not built:
 
 1. ChatGPT's proposed assignment is recorded with selected provider/model (if verified), desired effort, budget and whether independent review is warranted; owner approves permitted limits. See [collaboration policy](CHATGPT_AGENT_COLLABORATION.md) and [model selection](MODEL_SELECTION_POLICY.md).
 2. Implementation agent returns summary, changed files, SHA/PR, tested outcomes and usage data only when actually available.

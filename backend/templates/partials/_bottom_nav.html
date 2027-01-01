@@ -1,9 +1,9 @@
+{% load office %}{% with here=request.resolver_match.view_name %}
 <nav class="dc-bottom-nav" aria-label="Quick navigation">
-  {% with here=request.resolver_match.url_name %}
-  <a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:home' %}{% if selected_project %}?project={{ selected_project }}{% endif %}" {% if here == 'home' %}aria-current="page"{% endif %}><i data-glyph="grid"></i>Cockpit</a>
-  <a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:tasks' %}{% if selected_project %}?project={{ selected_project }}{% endif %}" {% if here == 'tasks' %}aria-current="page"{% endif %}><i data-glyph="list"></i>Work</a>
-  <a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:conversations' %}{% if selected_project %}?project={{ selected_project }}{% endif %}" {% if here == 'conversations' %}aria-current="page"{% endif %}><i data-glyph="chat"></i>Threads</a>
-  <a class="dc-nav-link" data-dc-nav href="{% url 'dashboard:agents' %}{% if selected_project %}?project={{ selected_project }}{% endif %}" {% if here == 'agents' %}aria-current="page"{% endif %}><i data-glyph="users"></i>Agents</a>
-  {% endwith %}
-  <button type="button" data-start-guide class="dc-guide-start" lang="es" aria-label="Guía interactiva"><i data-glyph="guide"></i>Guía</button>
+  <a class="dc-nav-link" href="{% url 'dashboard:home' %}" {% if here == 'dashboard:home' %}aria-current="page"{% endif %}><i data-glyph="grid"></i>Dashboard</a>
+  <a class="dc-nav-link" href="{% url 'dashboard:tasks' %}" {% if here == 'dashboard:tasks' or here == 'runners:job' or here == 'runners:relay' %}aria-current="page"{% endif %}><i data-glyph="list"></i>Work{% badge 'work' %}</a>
+  <a class="dc-nav-link" href="{% if chosen_project %}{% url 'runners:project' chosen_project.pk %}{% else %}{% url 'runners:index' %}{% endif %}" {% if here == 'runners:index' or here == 'runners:project' or here == 'runners:history' %}aria-current="page"{% endif %}><i data-glyph="folder-git"></i>Projects{% badge 'projects' %}</a>
+  <a class="dc-nav-link" href="{% url 'runners:agents' %}" {% if here == 'runners:agents' or here == 'runners:agent' or here == 'runners:agent-new' %}aria-current="page"{% endif %}><i data-glyph="users"></i>Agents</a>
+  <a class="dc-nav-link" href="{% url 'runners:settings' %}" {% if here == 'runners:settings' %}aria-current="page"{% endif %}><i data-glyph="shield"></i>Settings{% badge 'settings' %}</a>
 </nav>
+{% endwith %}

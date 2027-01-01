@@ -1,0 +1,11 @@
+<div class="dc-panel-inner dc-stack rn-answer">
+  <p>{{ card.summary|linebreaksbr }}</p>
+  {% if card.stack %}<div><h3>Technology</h3><p>{{ card.stack|join:" · " }}</p></div>{% endif %}
+  {% if card.commands %}<div><h3>Commands</h3>
+    <ul>{% for row in card.commands %}<li>{{ row.name }}: <code>{{ row.command }}</code> <small>({{ row.source }})</small></li>{% endfor %}</ul></div>{% endif %}
+  {% if card.layout %}<div><h3>Layout</h3>
+    <ul>{% for row in card.layout %}<li><code>{{ row.path }}</code> {{ row.purpose }}</li>{% endfor %}</ul></div>{% endif %}
+  {% if card.risks %}<div><h3>Risks</h3><ul>{% for item in card.risks %}<li>{{ item }}</li>{% endfor %}</ul></div>{% endif %}
+  {% if card.questions %}<div><h3>Questions for you</h3><ul>{% for item in card.questions %}<li>{{ item }}</li>{% endfor %}</ul></div>{% endif %}
+  {% if card.next_steps %}<div><h3>Suggested next steps</h3><ul>{% for item in card.next_steps %}<li>{{ item }}</li>{% endfor %}</ul></div>{% endif %}
+</div>

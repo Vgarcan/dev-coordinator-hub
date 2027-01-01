@@ -1,0 +1,1 @@
+{% load office %}<nav class="rn-tabs{% if menu %} rn-menu{% endif %}" aria-label="Sections">{% for tab in tabs %}<a href="{{ tab.url }}" {% if tab.on %}aria-current="page"{% endif %}><span>{{ tab.title }}{% if tab.spot %}{% badge tab.spot %}{% endif %}</span>{% if tab.hint %}<small>{{ tab.hint }}</small>{% endif %}</a>{% endfor %}</nav>

@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% load office %}
+{% block title %}Decisions · {{ site_name }}{% endblock %}
+{% block content %}
+<header class="dc-page-head"><div><h1>Decisions</h1><p>What was agreed. Agents receive it with every request.</p></div></header>
+<div class="rn-split"><div>{% include 'partials/_search.html' with label='Search decisions' %}
+  <section class="dc-panel" id="taken"><header class="dc-panel-head"><h2>Taken{% why 'notebook' %}</h2></header>
+    {% for entry in page %}<div class="rn-row"><span class="rn-copy"><strong>{{ entry.text }}</strong><small>{{ entry.project.title }} · {{ entry.author }} · {{ entry.created|ago }}</small></span>
+      <form method="post" action="{% url 'runners:forget' entry.pk %}">{% csrf_token %}<input type="hidden" name="next" value="decisions"><button class="dc-button" data-title="Remove it from the notebook?" data-confirm="Agents will stop taking it into account and may ask you again.">Remove</button></form></div>
+    {% empty %}<p class="dc-empty-state">{% if search %}Nothing matches.{% else %}No decisions yet. Your answers are in <a href="{% url 'runners:questions' %}">Questions</a>.{% endif %}</p>{% endfor %}</section>
+  {% include 'partials/_pages.html' %}
+</div>{% if projects %}<aside class="dc-stack"><section class="dc-panel" id="write"><header class="dc-panel-head"><h2>Write one</h2></header>
+    <form class="dc-panel-inner rn-form" method="post" action="{% url 'runners:decide' %}">{% csrf_token %}
+      <div class="rn-full"><label for="decision-project">Project</label><select id="decision-project" name="project">{% for project in projects %}<option value="{{ project.pk }}" {% if selected_project.pk == project.pk %}selected{% endif %}>{{ project.title }}</option>{% endfor %}</select></div>
+      <div class="rn-full"><label for="decision">Decision</label><textarea id="decision" name="text" rows="4" maxlength="600" data-draft="decision" placeholder="Example: prices always include taxes"></textarea></div>
+      <button class="dc-button dc-button-primary">Save</button></form></section></aside>{% endif %}</div>
+{% endblock %}

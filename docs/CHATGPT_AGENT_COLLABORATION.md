@@ -1,6 +1,6 @@
 # ChatGPT–agent collaboration policy
 
-**Status:** design baseline proposed for owner review in #8 and draft PR #7. **No operational bridge or agent execution is implemented.**
+**Status:** design baseline proposed for owner review in #8 and draft PR #7. Office and its runners now do part of this for read-only work. See [where the project is](PROJECT_PLAN.md#where-the-project-is).
 
 ## Table of contents
 

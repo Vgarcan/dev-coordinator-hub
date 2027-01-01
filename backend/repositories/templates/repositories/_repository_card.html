@@ -1,4 +1,1 @@
-<details class="dc-record">
-    <summary><span class="dc-record-icon" aria-hidden="true">▱</span><span class="dc-record-copy"><strong>{{ repository.full_name }}</strong><small>Local record</small></span><span class="dc-tag">{{ repository.get_tracking_status_display }}</span><span class="dc-chevron" aria-hidden="true">›</span></summary>
-    <article class="dc-record-detail"><p>{{ repository.description|default:"No description." }}</p><dl><div><dt>Tracking status</dt><dd>{{ repository.get_tracking_status_display }}</dd></div><div><dt>Access</dt><dd>Read-only browsing</dd></div></dl><a class="dc-button" href="{{ repository.github_url }}" target="_blank" rel="noopener noreferrer">Open GitHub repository ↗</a></article>
-</details>
+<a class="dc-event dc-act" href="{{ repository.github_url }}" target="_blank" rel="noopener noreferrer"><i class="dc-record-icon" data-glyph="folder-git" aria-hidden="true"></i><span class="dc-record-copy"><strong>{{ repository.full_name }}</strong><small>{{ repository.description|default:"No description" }}</small></span><span class="dc-tag">{{ repository.get_tracking_status_display }}</span></a>

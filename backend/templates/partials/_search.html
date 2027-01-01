@@ -1,0 +1,5 @@
+<form class="dc-find" method="get" action="{{ request.path }}" data-dc-filter>
+  {% if tab %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}{% if selected_project %}<input type="hidden" name="project" value="{{ selected_project.pk }}">{% endif %}
+  <div class="dc-search-box"><button type="submit" aria-label="Search"><i data-glyph="search"></i></button>
+    <input type="search" name="q" maxlength="100" value="{{ search }}" placeholder="{{ label }}…" aria-label="{{ label }}"></div>
+  {% if search %}<a class="dc-button" href="{% querystring q=None page=None open=None %}">Clear</a>{% endif %}</form>

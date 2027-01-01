@@ -56,6 +56,8 @@ To re-run tests without contacting the package index after first setup:
 python3 backend/scripts/setup_local.py --skip-install --python /usr/bin/python3.13
 ```
 
+[Claude Code account setup](../docs/CLAUDE_PROFILES.md) covers installation, sign-in and switching between profiles.
+
 ## Validation and boundaries
 
 Stages stop on their first failure and report its name: isolated `.venv`,

@@ -14,13 +14,14 @@
 | [Architecture](ARCHITECTURE.md) | Logical boundaries, components, trust and deployment | Proposed design |
 | [Django frontend](FRONTEND.md) | Shared templates, partials, responsive layout and Glassmorphism Pro integration | Project cockpit · #6, #12, #13, #14 |
 | [Functional audit](FUNCTIONAL_AUDIT.md) | Timeline regression, responsive navigation, screenshot evidence and verification limits | Current audit |
-| [Agent API](AGENT_API.md) | Scoped example context and local test messaging | Optional Django integration, disabled by default |
 | [Requirements](REQUIREMENTS.md) | Testable FR/NFR identifiers and traceability | Initial baseline |
 | [Task protocol](TASK_PROTOCOL.md) | Data, states, approval and review hand-offs | Proposed design |
 | [ChatGPT–agent collaboration](CHATGPT_AGENT_COLLABORATION.md) | Planning, delegation, approval and communication modes | Proposed design · #8 |
 | [Model selection policy](MODEL_SELECTION_POLICY.md) | Choose models/effort economically, monitor limits, justify escalation | Proposed design · #8 |
 | [Security](SECURITY.md) | Public/private data, access, execution policy | Mandatory constraints |
-| [Project plan](PROJECT_PLAN.md) | Delivery phases and exit criteria | Proposed plan |
+| [Project plan](PROJECT_PLAN.md) | **What works today**, delivery phases and exit criteria | Living reference |
+| [Roadmap to the MVP](ROADMAP.md) | Goals, acceptance criteria, open decisions and the first real tests | Proposed |
+| [Changelog](../CHANGELOG.md) | What each version brought, with its Git tag | Living register |
 | [GitHub workflow](GITHUB_WORKFLOW.md) | How to communicate, review and preserve evidence | Working agreement |
 | [Decisions](DECISIONS.md) | Approved, proposed and unresolved architecture decisions | Living register |
 | [Risks](RISKS.md) | Risks, assumptions, dependencies and mitigations | Living register |
@@ -28,11 +29,15 @@
 ## Where decisions and work live
 
 - **Public repository:** product code, public-safe documentation, architectural decisions, generic backlog, PR reviews.
-- **Future private control repository:** real dispatch messages, authorised job requests, scoped execution results and identifiers that must not be disclosed.
-- **Future local coordinator:** runtime state, protected audit events, credentials and isolated agent workspaces.
+- **Private Office installation:** real requests, answers, agents, limits and the record of changes.
+- **Runner on each server:** provider sessions, allowed folders and temporary copies of projects.
 - **GitHub Pages:** visual demonstration only, never an authenticated operational control plane.
 
 See [GitHub workflow](GITHUB_WORKFLOW.md) for message ownership and approval rules.
+
+[Configuration](CONFIGURATION.md) explains how to install Office and a runner on another system.
+
+[Claude Code account setup](CLAUDE_PROFILES.md) covers installation, sign-in and switching between profiles.
 
 ## Document lifecycle
 

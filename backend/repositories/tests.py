@@ -1,3 +1,4 @@
+from config.view_tests import isolated_views
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.test import TestCase
@@ -23,16 +24,17 @@ class RepositoryModelTests(TestCase):
             repository.full_clean()
 
 
+@isolated_views
 class RepositoryListTests(TestCase):
     """Only active staff members may view the inventory."""
 
     @classmethod
     def setUpTestData(cls):
         cls.staff = get_user_model().objects.create_user(
-            username='staff', password='test-password', is_staff=True,
+            username='staff', is_staff=True,
         )
         cls.member = get_user_model().objects.create_user(
-            username='member', password='test-password',
+            username='member',
         )
         cls.url = reverse('repositories:list')
 
@@ -74,7 +76,7 @@ class RepositoryListTests(TestCase):
         self.assertContains(response, 'Test repository')
         self.assertContains(response, 'https://github.com/example/sample')
         self.assertContains(response, 'Tracked')
-        self.assertContains(response, 'Inventory only')
+        self.assertContains(response, 'It gives agents no access')
 
     def test_staff_can_search_and_filter_by_tracking_status(self):
         """The read-only GET form supports name and status together."""
@@ -96,8 +98,7 @@ class RepositoryListTests(TestCase):
         self.assertContains(response, 'example/alpha')
         self.assertNotContains(response, 'example/beta')
         self.assertNotContains(response, 'other/alpha')
-        self.assertContains(response, 'Showing 1')
-        self.assertContains(response, 'Clear')
+        self.assertContains(response, 'Clear filters')
 
     def test_invalid_tracking_status_is_ignored(self):
         """Unknown values must not cause errors or create new status classes."""

@@ -1,0 +1,3 @@
+<header class="dc-page-head"><div><h1>{{ project.title }}</h1>
+  <p>{% if project.folder %}{{ project.folder }} · {% endif %}{{ project.runner.name }} · {{ project.branch|default:"no branch" }}{% if project.commit %} · <code>{{ project.commit|slice:":8" }}</code>{% endif %}</p></div></header>
+{% include 'runners/_tabs.html' %}

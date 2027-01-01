@@ -3,7 +3,7 @@
 This is the **public development repository** for Dev Coordination Hub, not an operational task queue.
 
 ## Before editing
-- Read `docs/README.md`, `docs/PDD.md`, `docs/DECISIONS.md` and `docs/SECURITY.md`.
+- Read "Where the project is" in `docs/PROJECT_PLAN.md` for what works today, then `docs/README.md`, `docs/PDD.md`, `docs/DECISIONS.md` and `docs/SECURITY.md`.
 - Inspect existing files and current issues/PRs before proposing changes.
 - Distinguish verified behaviour, unimplemented proposals, risks and unresolved decisions.
 - Work only on the selected, approved scope, in a feature branch; preserve unrelated changes.
@@ -20,6 +20,7 @@ This is the **public development repository** for Dev Coordination Hub, not an o
 - For CSS/UI, preserve the established Glassmorphism Pro theme integration and mobile-first behaviour.
 - Follow [ChatGPT/agent collaboration](docs/CHATGPT_AGENT_COLLABORATION.md) and [model selection policy](docs/MODEL_SELECTION_POLICY.md): no model is automatically authorised by these docs.
 - Link affected FR/NFR IDs, Issues and decisions; document tests, evidence and known gaps in PRs.
+- Every deployment is a version: raise the number in `backend/config`, `runner` and `CHANGELOG.md` together, and tag the commit `vX.Y.Z`.
 - Owner approval is required for material UX, architecture, security and scope changes.
 
-The initial implementation is documentation plus a static HTML demonstration. **The Linux worker and authenticated private coordination channel do not exist yet.**
+`backend/` is the private site and `runner/` launches agents on each host, which read or change a copy of a project. The static demo is not connected to either. Settings that differ between installations belong in `docs/CONFIGURATION.md`, never in code.

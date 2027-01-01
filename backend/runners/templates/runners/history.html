@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+{% load office %}
+{% block title %}History of {{ project.title }} · {{ site_name }}{% endblock %}
+{% block crumb %} / <a href="{% url 'runners:index' %}">Projects</a>{% endblock %}
+{% block content %}
+{% include 'runners/_project_head.html' %}
+{% if not picture %}<div class="dc-panel"><p class="dc-empty-state">{% if not project.enabled %}Enable this project in <a href="{% url 'runners:settings' %}?tab=projects">Settings</a> to see its history.{% else %}Nothing received yet. It takes about a minute, and the program on {{ project.runner.name }} has to be {{ needed }} or later.{% endif %}</p></div>
+{% else %}{% if going %}<section class="dc-panel rn-above" id="going">{% for item in going %}<a class="dc-event dc-act{% if item.state == 'seen' %} dc-lit{% endif %}" href="{{ item.url }}"><span class="dc-record-copy"><strong>{{ item.title }}</strong><small>{{ item.get_state_display }}</small></span><span class="dc-tag dc-state-review">Open</span></a>{% endfor %}</section>{% endif %}
+<div class="rn-split" id="history" data-live>
+<aside class="dc-stack">
+  <section class="dc-panel"><header class="dc-panel-head"><h2>Right now{% why 'branch' %}</h2>{% if not can %}<span class="dc-tag">Read only</span>{% endif %}</header>
+    <dl class="rn-now"><div><dt>Working on</dt><dd>{{ data.branch|default:"no branch" }}</dd></div>
+      <div><dt>Not saved in Git</dt><dd>{% if data.changed %}{{ data.changed }} file{{ data.changed|pluralize }}{% else %}Nothing{% endif %}</dd></div>
+      <div><dt>Open branches</dt><dd>{{ branches.open|length }}</dd></div></dl></section>
+  {% if can and data.remote != 'the remote copy' %}<section class="dc-panel" id="github"><header class="dc-panel-head"><h2>GitHub{% why 'send' %}</h2></header><div class="dc-panel-inner dc-stack">
+    {% if data.remote and not unsent %}<p>Everything of {{ data.branch }} is there.</p>
+    {% elif not project.runner.repositories %}<p>{% if data.remote %}{{ unsent }} change{{ unsent|pluralize }} of {{ data.branch }} {{ unsent|pluralize:"is,are" }} only on your server.{% else %}This project is only on your server.{% endif %} To send from here, <a href="{% url 'runners:settings' %}?tab=servers#github-{{ project.runner_id }}">connect GitHub</a>.</p>
+    {% else %}<form class="dc-stack" method="post" action="{% url 'runners:send-look' project.pk %}">{% csrf_token %}
+      {% if data.remote %}<p>{{ unsent }} change{{ unsent|pluralize }} of {{ data.branch }} {{ unsent|pluralize:"is,are" }} only on your server.</p>
+      {% else %}<p>This project is only on your server. Make an empty repository on GitHub, add it to the key and choose it here.</p>
+      <div><label for="repo">Repository</label><select id="repo" name="repo" required><option value="">Choose one</option>{% for row in project.runner.repositories %}<option value="{{ row.name }}">{{ row.name }}{% if not row.private %} (public){% endif %}</option>{% endfor %}</select></div>{% endif %}
+      <div><button class="dc-button dc-button-primary">See what would go out</button></div></form>{% endif %}</div></section>{% endif %}
+  <section class="dc-panel"><header class="dc-panel-head"><h2>Branches</h2></header>
+    {% for row in branches.open %}{% include 'runners/_branch.html' %}{% empty %}<p class="dc-empty-state">Everything is already in {{ data.base|default:"the main branch" }}.</p>{% endfor %}
+    {% if branches.inside %}<details class="rn-more" id="inside"><summary>Included in another branch ({{ branches.inside|length }})</summary>{% for row in branches.inside %}{% include 'runners/_branch.html' %}{% endfor %}</details>{% endif %}
+    {% if branches.done %}<details class="rn-more" id="done"><summary>Already in {{ data.base }} ({{ branches.done|length }})</summary>{% for row in branches.done %}{% include 'runners/_branch.html' %}{% endfor %}</details>{% endif %}</section>
+  <p class="rn-help">Seen {{ picture.seen|ago }}.</p></aside><div class="dc-stack rn-first">
+  <section class="dc-panel" id="changes"><header class="dc-panel-head"><h2>Changes{% why 'undo' %}</h2></header>
+    {% if can %}<p class="dc-panel-inner rn-help">Press a change of {{ data.branch }} to undo it or to return to that point.</p>{% endif %}
+    <ol class="rn-commits" style="--graph:{{ timeline.width }}px">{% for day in timeline.days %}{% for row in day.rows %}<li {% if row.merge %}class="rn-merge"{% endif %}>
+      <span class="rn-graph" aria-hidden="true"><svg viewBox="0 0 {{ timeline.width }} 100" preserveAspectRatio="none">{% for line in row.lines %}<path class="lane{{ line.lane }}" d="{{ line.d }}"/>{% endfor %}</svg><i class="lane{{ row.lane }}" style="left:{{ row.x }}px"></i></span>
+      <div class="rn-commit">{% if forloop.first %}<h3 class="rn-day">{{ day.title }}</h3>{% endif %}{% if row.names %}<p class="rn-names">{% for name in row.names %}<span class="dc-tag{% if name.base %} dc-state-done{% elif name.current %} dc-state-review{% endif %}">{{ name.name }}</span>{% endfor %}</p>{% endif %}
+        <strong>{% if row.id in mine %}<a href="{% url 'runners:change' project.pk row.id %}">{{ row.subject|default:"No description" }}</a>{% else %}{{ row.subject|default:"No description" }}{% endif %}</strong>
+        <small>{{ row.author }}{% if row.helpers %} with {{ row.helpers|join:", " }}{% endif %} · {{ row.at|date:"H:i" }} · <code>{{ row.id|slice:":7" }}</code>{% if row.unsent %} · <span class="rn-unsent">Not on {{ data.remote }}</span>{% endif %}</small></div></li>{% endfor %}{% endfor %}</ol>
+    {% if data.more %}<p class="dc-panel-inner rn-help">These are the latest {{ data.commits|length }}. Git keeps the older ones.</p>{% endif %}
+    {% if data.remote %}<p class="dc-panel-inner rn-help">What is on {{ data.remote }} is as the server last fetched it.</p>{% endif %}</section>
+</div></div>{% endif %}
+{% endblock %}

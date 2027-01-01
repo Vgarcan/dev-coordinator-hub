@@ -1,8 +1,16 @@
 {% extends 'base.html' %}
-{% block title %}Threads — Dev Coordination Hub{% endblock %}
+{% load office %}
+{% block title %}Threads · {{ site_name }}{% endblock %}
 {% block content %}
-<header class="dc-page-head"><div><h1>Threads</h1><p>See decisions, questions and handoffs alongside the work they refer to.</p></div>{% include 'dashboard/_project_scope.html' %}</header>
-<div class="dc-notice"><strong>Read-only preview.</strong> These are fictional conversations, not messages sent by agents. Private integration messages are kept separate.</div>
-{% if selected_task %}<p class="dc-filter-count">Threads for {{ selected_task }} · <a href="{% url 'dashboard:conversations' %}?project={{ selected_project }}">All threads</a></p>{% endif %}
-<section class="dc-panel">{% for thread in threads %}{% include 'dashboard/_thread_card.html' %}{% empty %}<div class="dc-empty-state"><h2>No example threads</h2><p>No fictional conversation is associated with this filter.</p></div>{% endfor %}</section>
+<header class="dc-page-head"><div><h1>Threads</h1><p>Every conversation with your agents, the latest first.</p></div></header>
+<div class="rn-mail{% if opened %} rn-reading{% endif %}">
+  <div class="rn-inbox">{% include 'partials/_search.html' with label='Search threads' %}
+    <section class="dc-panel" id="threads" aria-label="Threads">{% for item in page %}
+      <a class="rn-item{% if item.new or item.hold and not item.ended %} dc-lit{% endif %}" href="{% querystring open=item.pk more=None %}{% if item.round %}#last{% endif %}" data-dc-stay {% if item.pk == reading.pk %}aria-current="true"{% endif %}>{% face item.agent item.project_id %}<span class="rn-copy"><strong>{{ item.title|truncatechars:110 }}</strong><small>#{{ item.number }} · {{ item.project.title }} · {{ item.agent }} · {{ item.moved|ago }}</small></span></a>
+      {% empty %}<div class="dc-empty-state">{% if search %}<h2>Nothing matches</h2>{% else %}<h2>No threads yet</h2><p>Ask for something in a project and the conversation will be here.</p>{% endif %}</div>{% endfor %}</section>
+    {% include 'partials/_pages.html' %}</div>
+  {% if reading %}<article class="dc-panel rn-reader" id="reading"{% if not opened %} data-read="{% url 'runners:read' job.pk %}"{% endif %} tabindex="0" aria-label="{{ reading.title|truncatechars:80 }}">
+    <nav class="rn-turn" aria-label="Threads next to this one"><a class="dc-button rn-back" href="{% querystring open=None more=None %}">← All</a>{% if newer %}<a class="dc-button rn-near" href="{% querystring open=newer.pk page=None more=None %}" data-dc-stay>Newer</a>{% endif %}{% if older %}<a class="dc-button rn-near" href="{% querystring open=older.pk page=None more=None %}" data-dc-stay>Older</a>{% endif %}<a class="dc-button rn-last" href="{% url 'runners:relay' reading.pk %}">Details</a></nav>
+    {% url 'dashboard:conversations' as inbox %}{% include 'runners/_thread.html' with stay=inbox|add:'?open='|add:reading.key %}</article>{% endif %}
+</div>
 {% endblock %}

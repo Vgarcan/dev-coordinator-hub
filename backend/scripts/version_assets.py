@@ -4,6 +4,7 @@ Run with --write after changing assets. The default checks committed references.
 """
 import argparse
 import hashlib
+from itertools import chain
 from pathlib import Path
 import re
 
@@ -18,11 +19,11 @@ def digest(path):
 def updates():
     demo = STATIC / 'js/demo.js'
     source = demo.read_text()
-    revised = re.sub(r"(fetch\('backend/dashboard/static/dashboard/data/workspace.json)(?:\?v=[a-f0-9]+)?(')",
+    revised = re.sub(r"(fetch\('\.\./backend/dashboard/static/dashboard/data/workspace.json)(?:\?v=[a-f0-9]+)?(')",
                      lambda match: match[1] + '?v=' + digest(STATIC / 'data/workspace.json') + match[2], source)
     yield demo, source, revised
     # The JS digest must use the revised JSON reference during a write pass.
-    for path in (ROOT / 'index.html', ROOT / 'backend/templates/base.html'):
+    for path in (ROOT / 'docs/demo.html', ROOT / 'backend/templates/base.html'):
         source = path.read_text()
         def version(match):
             asset = STATIC / match['asset']
@@ -32,12 +33,22 @@ def updates():
         yield path, source, re.sub(pattern, version, source)
 
 
+def runner_updates():
+    """The private site adds its own styles and icon to the shared files."""
+    folder = ROOT / 'backend/runners/static/runners'
+    path = ROOT / 'backend/templates/base.html'
+    source = path.read_text()
+    yield path, source, re.sub(
+        r"(\{% static 'runners/([\w.-]+)' %\})(?:\?v=[a-f0-9]+)?",
+        lambda match: match[1] + '?v=' + digest(folder / match[2]), source)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--write', action='store_true')
     options = parser.parse_args()
     stale = []
-    for path, source, revised in updates():
+    for path, source, revised in chain(updates(), runner_updates()):  # One at a time: both may write the same page.
         if source != revised:
             stale.append(str(path.relative_to(ROOT)))
             if options.write:

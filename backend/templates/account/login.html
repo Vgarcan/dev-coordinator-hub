@@ -1,0 +1,35 @@
+{% extends "account/access.html" %}
+{% block title %}Sign in{% endblock %}
+{% block step %}1{% endblock %}
+{% block heading %}Sign in{% endblock %}
+{% block error %}Check your details and repeat the security check.{% endblock %}
+{% block content %}
+  {% if form.site_key %}
+    <form method="post">
+      {% csrf_token %}
+      <label for="{{ form.login.id_for_label }}">Username</label>
+      {{ form.login }}
+      <label for="{{ form.password.id_for_label }}">Password</label>
+      <div class="password">
+        {{ form.password }}
+        <button type="button" id="toggle" hidden>Show</button>
+      </div>
+      <div class="cf-turnstile" data-sitekey="{{ form.site_key }}" data-action="login"
+           data-size="flexible" data-language="en"></div>
+      <button type="submit">Continue</button>
+    </form>
+    <script nonce="{{ request.nonce }}">
+      const toggle = document.getElementById('toggle');
+      const password = document.querySelector('.password input');
+      toggle.hidden = false;
+      toggle.addEventListener('click', () => {
+        const show = password.type === 'password';
+        password.type = show ? 'text' : 'password';
+        toggle.textContent = show ? 'Hide' : 'Show';
+      });
+    </script>
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+  {% else %}
+    <p>Access is temporarily disabled.</p>
+  {% endif %}
+{% endblock %}
