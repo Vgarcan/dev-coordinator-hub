@@ -483,12 +483,15 @@ the next step. The project manager never works, and neither does an agent that h
   the next message starts from the project as it is now. It is also refused when a file it needs has unsaved work.
 - The page marks the files that programs on your computer may use by themselves, such as `.claude/`, `.vscode/` or
   `.github/workflows/`. Read those before you accept.
+- When a difference is too long for the page, it says so, gives the command to read it on your server and asks again before
+  accepting. Every file is always named.
 - Left out: links, files that Git ignores, files over 5 MB, and changes of more than 300 files or 20 MB.
 - There is no internet, so an agent cannot install packages. What is already installed in the folder of the project
   (`.venv`, `venv` or `node_modules`) is there, read only. Tests have 10 minutes, and no database server.
 - Discarded branches stay in Git. Remove one with `git branch -D agents/NUMBER`.
 
-It needs runner 0.17.0 and Git 2.40 or later, and a project in the [projects folder](#projects-folder).
+It needs runner 0.17.0 and Git 2.40 or later, and a project in the [projects folder](#projects-folder). A change
+that touches `.gitattributes` needs Git 2.41.
 
 ### Agents in turns
 

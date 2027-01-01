@@ -75,9 +75,9 @@ def settle():
 
 
 def move(work, before, after, **values):
-    """Only one of two taps at the same time can move it. Its thread waits for the owner only while it is ready."""
+    """Only one of two taps at the same time can move it, and only the version that was read. Its thread waits for the owner only while it is ready."""
     with transaction.atomic():
-        moved = bool(Work.objects.filter(pk=work.pk, state=before).update(state=after, moved=timezone.now(), **values))
+        moved = bool(Work.objects.filter(pk=work.pk, state=before, commit=work.commit).update(state=after, moved=timezone.now(), **values))
         if moved:
             ready = after == Work.State.READY
             Relay.objects.filter(pk=work.relay_id, hold='' if ready else Relay.Hold.CHANGE).exclude(jobs__state__in=Job.OPEN).update(

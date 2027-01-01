@@ -8,7 +8,6 @@ from hashlib import sha256
 import json
 import os
 import re
-import shutil
 import stat
 import subprocess
 import time
@@ -18,7 +17,7 @@ from .agent import Cancelled, plain, stop
 from .undo import UndoError, line, listed, run
 
 BRANCH = re.compile(r'agents/[1-9][0-9]{0,6}(-[1-9][0-9]?)?')
-FILES, LARGEST, TOTAL = 300, 5_000_000, 20_000_000
+FILES, LARGEST, TOTAL, MOST = 300, 5_000_000, 20_000_000, 300_000
 PATCH, PATCHES, SENT = 20_000, 120_000, 350_000
 TEST_SECONDS, TAIL = 600, 3000
 TOOLS = ('.venv', 'venv', 'node_modules')
@@ -43,24 +42,67 @@ def _fail(error):
     raise UndoError(f'The copy could not be read: {error.strerror}.')
 
 
-def _read(path, limit=None):
-    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as file:
-        return file.read() if limit is None else file.read(limit)
+def _mark(name, folder, size):
+    """What identifies the content of a file. It is opened from its own folder, never through a link, and read in pieces.
+
+    ``size`` is the one it had before, if that is known. A large file with another size changed for sure, so it is not read.
+    """
+    with os.fdopen(os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder), 'rb') as file:
+        about = os.fstat(file.fileno())
+        if not stat.S_ISREG(about.st_mode):
+            raise UndoError('The copy changed while it was being read.')
+        runs = bool(about.st_mode & 0o100)
+        if size is not None and about.st_size > LARGEST and about.st_size != size:
+            return '', runs, about.st_size
+        mark = sha256()
+        while data := file.read(1 << 20):
+            mark.update(data)
+        return mark.hexdigest(), runs, about.st_size
 
 
-def marks(root):
-    """Every ordinary file of a copy with what identifies its content, and the links it has."""
-    files, links = {}, set()
-    for folder, folders, names in os.walk(root, onerror=_fail):
+def marks(root, before=None, also=()):
+    """Every ordinary file of a copy with what identifies its content, and the links it has.
+
+    With ``before``, only the files it has and the ones in ``also`` are read. Whoever wrote the copy may have left
+    anything in it, or something may still be running there, so each folder is opened from the one above it.
+    """
+    files, links, seen = {}, set(), 0
+    for folder, folders, names, place in os.fwalk(root, onerror=_fail):
         folders[:] = [name for name in folders if name.lower() != '.git']
-        for name in [*folders, *names]:
-            path = os.path.join(folder, name)
-            mode, inner = os.lstat(path).st_mode, os.path.relpath(path, root)
-            if stat.S_ISLNK(mode):
-                links.add(inner)
-            elif stat.S_ISREG(mode) and name.lower() != '.git':
-                files[inner] = (sha256(_read(path)).hexdigest(), bool(mode & 0o100))
+        seen += len(folders) + len(names)
+        if seen > MOST:
+            raise UndoError('The copy has too many files to read.')
+        for name in [*names, *folders]:
+            try:
+                mode, inner = os.stat(name, dir_fd=place, follow_symlinks=False).st_mode, os.path.relpath(os.path.join(folder, name), root)
+                if stat.S_ISLNK(mode):
+                    links.add(inner)
+                    if name in folders:
+                        folders.remove(name)
+                elif stat.S_ISREG(mode) and name.lower() != '.git' and (before is None or inner in before or inner in also):
+                    files[inner] = _mark(name, place, None if before is None else before[inner][2] if inner in before else -1)
+            except OSError as error:
+                _fail(error)
     return files, links
+
+
+def _read(root, name):
+    """A file of a copy, opening one folder after another. A link in the way is never followed."""
+    *folders, last = name.split('/')
+    place = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for folder in folders:
+            inner = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=place)
+            os.close(place)
+            place = inner
+        with os.fdopen(os.open(last, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=place), 'rb') as file:
+            if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+                raise UndoError('The copy changed while it was being read.')
+            return file.read(LARGEST + 1)
+    except OSError as error:
+        _fail(error)
+    finally:
+        os.close(place)
 
 
 def tip(project, branch):
@@ -74,26 +116,29 @@ def starting(project, branch, commit):
     return replace(project, commit=commit)
 
 
-def _free(project, start, branch):
-    """Where to keep it: the branch it goes on from, or a new one. What an earlier attempt left is never written over."""
-    if start != project.commit:
-        return branch
+def _free(project, branch):
+    """A new branch for it. What an earlier attempt left is never written over."""
     return next(name for name in (branch, *(f'{branch}-{number}' for number in range(2, 100))) if not tip(project, name))
 
 
 def keep(project, start, branch, work, before, message):
-    """Save what differs from before as one commit of a branch. Returns both, and how many links were left out. No commit when nothing changed."""
-    path, (old, links), (new, others), index = project.path, before, marks(work), work.parent / 'index'
+    """Save what differs from before in a branch. Returns what the owner has to read, or nothing when nothing changed.
+
+    A change is always one commit on top of the project, also after several corrections. What was added and then taken away
+    would otherwise reach the history without being on the screen.
+    """
+    path, (old, links), index = project.path, before, work.parent / 'index'
     run(path, 'read-tree', start, index=index)
     # Of the new files, only the ones that the project does not tell Git to leave out, such as what its tests create.
-    wanted = set(old) | set(listed(work, f'--git-dir={path}/.git', f'--work-tree={work}', 'ls-files', '-o', '--exclude-standard', '-z', index=index))
-    touched = sorted(name for name, mark in new.items() if old.get(name) != mark and name in wanted)
+    added = set(listed(work, f'--git-dir={path}/.git', f'--work-tree={work}', 'ls-files', '-o', '--exclude-standard', '-z', index=index))
+    new, others = marks(work, old, added)
+    touched = sorted(name for name, mark in new.items() if old.get(name) != mark)
     gone = sorted(set(old) - set(new))
     if len(touched) + len(gone) > FILES:
         raise UndoError(f'It changed {len(touched) + len(gone)} files, and the most is {FILES}. Ask for a smaller change.')
     rows, size = [f'0 {"0" * len(start)}\t{name}' for name in gone], 0
     for name in touched:
-        data = _read(work / name, LARGEST + 1)
+        data = _read(work, name)
         size += len(data)
         if len(data) > LARGEST or size > TOTAL:
             raise UndoError(f'{plain(name, 120)} is too large to keep in Git.')
@@ -104,11 +149,23 @@ def keep(project, start, branch, work, before, message):
         run(path, 'update-index', '-z', '--index-info', given=b'\0'.join(map(os.fsencode, rows)) + b'\0', index=index)
     tree = run(path, 'write-tree', index=index)[1].strip()
     if tree == line(path, 'rev-parse', f'{start}^{{tree}}'):
-        return '', branch, left
-    made = undo.commit_tree(path, tree, start, message)
-    branch, fresh = _free(project, start, branch), start == project.commit
+        return None
+    fresh, base = start == project.commit, line(path, 'merge-base', project.commit, start)
+    made = undo.commit_tree(path, tree, base, message if fresh else _signed(message, _helpers(path, '-1', start)))
+    about = describe(project, made)  # Before it has a branch: what cannot be shown whole is not kept.
+    branch = _free(project, branch) if fresh else branch
     run(path, 'update-ref', f'refs/heads/{branch}', made, '0' * len(made) if fresh else start)
-    return made, branch, left
+    return {'branch': branch, 'commit': made, 'left': left, **about}
+
+
+def _helpers(path, *which):
+    """Who took part in some commits, as Git writes it at the end of each one."""
+    found = run(path, 'log', '--format=%(trailers:key=Co-Authored-By)', *which)[1]
+    return list(dict.fromkeys(row.strip() for row in found.splitlines() if row.strip()))
+
+
+def _signed(message, others):
+    return '\n'.join([message, *(row for row in others[:5] if row not in message)])
 
 
 def message(title, agent, number):
@@ -117,21 +174,31 @@ def message(title, agent, number):
 
 
 def describe(project, commit):
-    """Everything that would reach the branch in use, for the owner to read."""
+    """Everything that would reach the branch in use, for the owner to read. Every file is named, and a difference that does not fit says so."""
     path = project.path
     base = line(path, 'merge-base', project.commit, commit)
     rows = undo.differences(path, base, commit)
+    if len(rows) > FILES:
+        raise UndoError(f'The whole change has {len(rows)} files, and the most is {FILES}. Accept it in parts or ask for less.')
     shown = undo.patches(path, base, commit, rows, PATCH, PATCHES)
-    files = [{'path': plain(name, 200), **row, 'patch': shown.get(name, '')} for name, row in list(rows.items())[:undo.FILES]]
-    while len(json.dumps(files)) > SENT:  # Office takes half a megabyte, and some alphabets need six bytes for each letter.
-        max(files, key=lambda row: len(json.dumps(row['patch'])))['patch'] = ''
-    return {'base': base, 'more': max(0, len(rows) - undo.FILES), 'files': files}
+    files = [{'path': undo.named(name), **row, 'patch': shown.get(name, '')} for name, row in rows.items()]
+    size = {number: len(json.dumps(row['patch'])) for number, row in enumerate(files)}
+    over = len(json.dumps(files)) - SENT  # Office takes half a megabyte, and some alphabets need six bytes for each letter.
+    for number in sorted(size, key=size.get, reverse=True):
+        if over <= 0 or not files[number]['patch']:
+            break
+        files[number].update(patch='', cut=True)
+        over -= size[number]
+    if over > 0:
+        raise UndoError('The names of its files are too long to show them all. Ask for a smaller change.')
+    return {'base': base, 'more': 0, 'files': files}
 
 
 def pending(project, commit):
-    """The files that a change which still waits has touched."""
+    """What a change which still waits is called, and the files that it touches."""
     path = project.path
-    return [plain(name, 200) for name in listed(path, 'diff-tree', '-r', '-z', '--name-only', '--no-renames', line(path, 'merge-base', project.commit, commit), commit)][:60]
+    title = plain(line(path, 'log', '-1', '--no-show-signature', '--format=%s', commit), 150)
+    return title, [plain(name, 200) for name in listed(path, 'diff-tree', '-r', '-z', '--name-only', '--no-renames', line(path, 'merge-base', project.commit, commit), commit)][:60]
 
 
 def test(config, project, commit, words, folder, tools, beat):
@@ -167,13 +234,13 @@ def test(config, project, commit, words, folder, tools, beat):
 
 
 def wipe(folder):
-    """Delete a copy, also when something in it took its own permissions away."""
-    for inner, folders, _ in os.walk(folder):
-        for name in folders:
-            path = os.path.join(inner, name)
-            if not os.path.islink(path):
-                os.chmod(path, 0o700)
-    shutil.rmtree(folder, ignore_errors=True)
+    """Delete a copy, whatever is in it: folders without permissions, or so deep that their path is too long. Links are never followed."""
+    if os.path.lexists(folder):
+        for line in (['chmod', '-R', 'u+rwx', '--', str(folder)], ['rm', '-rf', '--', str(folder)]):
+            try:
+                subprocess.run(line, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
+            except (OSError, subprocess.TimeoutExpired):
+                pass  # What is left is deleted before the next work starts.
 
 
 def join(project, branch, commit, title):
@@ -195,7 +262,7 @@ def join(project, branch, commit, title):
         if code:
             found = list(dict.fromkeys(names))
             raise Conflict(f'The project has changed since then, on the same lines of {plain(", ".join(found[:3]), 120)}{" and more" if len(found) > 3 else ""}.')
-        who = list(dict.fromkeys(row.strip() for row in run(path, 'log', '--format=%(trailers:key=Co-Authored-By)', f'{head}..{commit}')[1].splitlines() if row.strip()))
+        who = _helpers(path, f'{head}..{commit}')
         made = undo.commit_tree(path, tree, head, '\n\n'.join([plain(title, 150) or 'Work of the agents', *(['\n'.join(who[:5])] if who else [])]), commit)
     rows = undo.differences(path, head, made)
     unsaved, loose = undo.unsaved_work(path)

@@ -17,7 +17,7 @@
   <div><a class="dc-button dc-button-primary" href="{% url 'runners:history' project.pk %}">See the history</a></div></div></section>
 {% else %}<div class="rn-split"><section class="dc-panel" id="files"><header class="dc-panel-head"><h2>What would change</h2><span class="dc-tag">{{ files|length|add:item.seen.more }} file{{ files|length|add:item.seen.more|pluralize }}</span></header>
     {% include 'runners/_files.html' with came='Comes back' went='Goes away' stays='Changes' %}
-    {% if item.seen.more %}<p class="dc-panel-inner rn-help">And {{ item.seen.more }} more.</p>{% endif %}</section>
+    {% if item.seen.more %}<p class="dc-panel-inner rn-problem">And {{ item.seen.more }} more that are not listed here.</p>{% endif %}</section>
   <aside class="dc-stack">
   <section class="dc-panel" id="decide"><header class="dc-panel-head"><h2>Before you decide{% why 'undo' %}</h2></header><div class="dc-panel-inner dc-stack">
     <ul class="rn-points"><li>It adds one change to {{ item.seen.branch }}. Nothing leaves the history.</li>

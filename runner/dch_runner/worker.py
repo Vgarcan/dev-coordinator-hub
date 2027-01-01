@@ -4,8 +4,10 @@ import fcntl
 import re
 import shutil
 import signal
+import subprocess
 import threading
 import time
+import traceback
 
 from . import __version__, agent, changes, checks, history, jail, places, programs, projects, providers, signin, undo
 from .agent import AgentError, Cancelled, NoUsage
@@ -17,6 +19,7 @@ REVIEW_SECONDS = 600
 LOOK_SECONDS = 86_400  # How often it asks the providers whether there is a newer program.
 WATCH_SECONDS = 300  # How often the use of an account with a maximum is looked at while an agent works. The program answers by itself.
 MOST_PICTURE = 8_000_000
+DISK_LEFT, DISK_USED = 2 * 10**9, 5 * 10**9  # What must stay free on the disk, and the most that one work may write.
 LINE = re.compile(r':\d[\d,:-]*$')  # Agents often name a file with its line.
 
 
@@ -37,6 +40,15 @@ def still_true(rows, current):
         return [], []  # Git gave no list. That does not mean the files changed.
     return ([(path, about) for path, blob, about in rows if current.get(path) == blob],
             [path for path, blob, _ in rows if current.get(path) != blob])
+
+
+def weight(folder):
+    """What a folder takes on the disk, in bytes. One that cannot be measured in time counts as full."""
+    try:
+        result = subprocess.run(['du', '-s', '--block-size=1', '--', str(folder)], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+        return int(result.stdout.split()[0])
+    except (OSError, ValueError, IndexError, subprocess.TimeoutExpired):
+        return DISK_USED + 1
 
 
 def say(text):
@@ -297,6 +309,20 @@ class Worker:
         sent = 0
         waiting = []
 
+        folder.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        free = shutil.disk_usage(folder.parent).free
+
+        def room():
+            """Nothing else limits how much a command may write in the copy."""
+            nonlocal free
+            now = shutil.disk_usage(folder.parent).free
+            if now < DISK_LEFT:
+                raise AgentError('disk', 'The disk of the server is almost full.')
+            if free - now > DISK_USED:
+                if weight(folder) > DISK_USED:
+                    raise AgentError('disk', f'It had written more than {DISK_USED // 10**9} GB.')
+                free = now  # It was somebody else.
+
         def beat(lines):
             nonlocal sent, waiting
             waiting += lines
@@ -310,6 +336,7 @@ class Worker:
                 if error.status in (400, 401):
                     raise AgentError('interrupted', str(error)) from None
                 return False  # A dropped connection keeps the lines for the next beat.
+            room()
             self.attend(reply)
             sent += len(batch)
             waiting = waiting[200:]
@@ -374,10 +401,12 @@ class Worker:
         """Leave in its own branch what the agent changed, and run the tests on it. ``tools`` is None when it could not finish."""
         try:
             title = agent.plain(result.get('title') or job.prompt.strip().splitlines()[0], 100)
-            made, branch, left = changes.keep(project, start.commit, job.work['branch'], work, before, changes.message(title, job.work['by'], job.work['number']))
-            if not made:
+            goes_on = job.change and start.commit != project.commit
+            change = changes.keep(project, start.commit, (job.change if goes_on else job.work)['branch'], work, before, changes.message(title, job.work['by'], job.work['number']))
+            if not change:
                 return None
-            change = {'branch': branch, 'commit': made, 'title': title, 'left': left, 'test': None, **changes.describe(project, made)}
+            change |= {'title': title, 'test': None}
+            made, branch = change['commit'], change['branch']
             words = job.work['test'].strip()
             if words and tools is not None:
                 if beat([f'Keeps its work in {branch}.', f'Runs the tests: {words}']):
@@ -410,6 +439,9 @@ class Worker:
             say(f'Failure ({error.code}): {error}')
             if error.code == 'login':
                 self.next_review = 0
+        except Exception as error:  # Nobody foresaw it, and Office must not wait for this work for ever.
+            report.update(state='failed', error='agent', result=None, detail=agent.plain(f'The runner could not go on: {type(error).__name__}. Its own record says more.'))
+            traceback.print_exc()
         if account := next((item for item in self.config.accounts if item.name == job['account']), None):
             self.measure(account)
             report['plan'] = plan_use(before, self.usage.get(account.name, {}).get('windows'))

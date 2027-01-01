@@ -142,6 +142,7 @@ FIXES = {
     'keep': ('What it changed could not be kept.', 'Read the message below. A smaller request usually solves it.', '', ''),
     'budget': ('It was stopped at the most tokens you allow for a request.', 'Try again to allow the same once more, or ask for something smaller.', '', ''),
     'maximum': ('It was stopped because its account reached your maximum.', 'Try again when the account renews, or let another agent do it.', 'settings?tab=accounts', 'See accounts'),
+    'disk': ('It was stopped because the disk of the server was filling up.', 'Free some space on the server, or ask for something smaller.', 'settings?tab=servers', 'See servers'),
     'agent': ('The AI program reported an error.', 'Repeat the request. If it happens again, read the message below.', '', ''),
 }
 

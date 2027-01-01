@@ -19,6 +19,10 @@ Each version has a Git tag, such as `v0.9.0`, so it can be looked at or put back
 - Maximums also stop an agent while it works, not only before the next one: at the tokens you allow for a request, and when
   its account reaches the maximum you set.
 - Agents receive first the notes about files that have to do with the request, in less space.
+- After an independent security review of this version: commands have their own temporary folder, copies no longer obey the
+  `.gitattributes` of a project, a change is always one commit, and the page says what it cannot show whole, which files can
+  be run and which names have hidden characters. A work that fills the disk is stopped, and one that fails in an unexpected
+  way always gives an answer.
 - The browser now refuses to run anything in a page that is not one of Office's own files, even if it got into an answer.
 - Corrected: saving something and opening another page at once took you back to the first one.
 

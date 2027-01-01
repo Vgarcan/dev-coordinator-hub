@@ -670,6 +670,7 @@ class Job(models.Model):
         KEEP = 'keep', 'What the agent changed could not be kept.'
         BUDGET = 'budget', 'It used the most tokens you allow for a request.'
         MAXIMUM = 'maximum', 'The account reached your maximum while it worked.'
+        DISK = 'disk', 'The disk of the server was filling up.'
 
     OPEN = (State.QUEUED, State.RUNNING)
 

@@ -14,6 +14,7 @@ from . import projects
 from .agent import plain
 
 FILES, PATCH, PATCHES = 150, 8_000, 50_000  # Office takes half a megabyte at most.
+NAME = 400
 HALF_DONE = ('MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'BISECT_LOG', 'rebase-merge', 'rebase-apply')
 AGAIN = 'The project has changed since you looked. Look at it again.'
 
@@ -43,6 +44,15 @@ def line(path, *args):
 
 def listed(path, *args, **more):
     return [item for item in run(path, *args, **more)[1].split('\0') if item]
+
+
+def named(name):
+    """A path as the owner has to read it: nothing invisible, nothing that looks like another one, and never cut."""
+    shown = ''.join(char if char.isprintable() else f'\\x{ord(char):02x}' for char in name)
+    shown = re.sub(r'(?<=[ /]) | (?=[ /])|^ | $', '␣', shown)
+    if len(shown) > NAME:
+        raise UndoError(f'The name of a file is too long to show: {plain(name, 80)}')
+    return shown
 
 
 def own(project):
@@ -89,15 +99,37 @@ def differences(path, head, tree):
         old, new, _, _, state = about.lstrip(':').split(' ')
         if '160000' in (old, new):
             raise UndoError(f'{plain(name, 80)} is another repository inside this one. Do it in its folder.')
-        rows[name] = {'state': {'A': 'new', 'D': 'gone'}.get(state[:1], 'changed'), 'added': 0, 'removed': 0, 'binary': False}
+        runs = (new == '100755') - (old == '100755')
+        rows[name] = {'state': {'A': 'new', 'D': 'gone'}.get(state[:1], 'changed'), 'added': 0, 'removed': 0, 'binary': False,
+                      'runs': {1: 'yes', -1: 'no'}.get(runs, '') if state[:1] != 'D' else ''}
     for item in listed(path, 'diff-tree', '-r', '-z', '--no-renames', '--numstat', head, tree):
         added, removed, name = item.split('\t', 2)
+        if added == '-' and _text(path, head, tree, name):  # The project tells Git not to show it. The owner has to see it.
+            added, removed = (sum(row.startswith(sign) for row in _lines(path, head, tree, name).split('\n')) for sign in '+-')
         rows[name].update({'binary': True} if added == '-' else {'added': int(added), 'removed': int(removed)})
     if rows:
-        told = listed(path, 'check-attr', '-z', '--stdin', 'filter', given=b'\0'.join(map(os.fsencode, rows)) + b'\0')
+        names = b'\0'.join(map(os.fsencode, rows)) + b'\0'
+        told = listed(path, 'check-attr', '-z', '--stdin', 'filter', given=names)
+        if any(name.rpartition('/')[2].lower() == '.gitattributes' for name in rows):  # The change itself may say which programs run.
+            try:
+                told += listed(path, f'--attr-source={tree}', 'check-attr', '-z', '--stdin', 'filter', given=names)
+            except UndoError:
+                raise UndoError('It changes .gitattributes, and this server needs Git 2.41 or later to look at that.') from None
         if any(value not in ('unspecified', 'unset') for value in told[2::3]):
             raise UndoError('Some of those files pass through another program, such as Git LFS. Do it in the folder of the project.')
     return rows
+
+
+def _lines(path, head, tree, name):
+    """What changes in a file, from its first mark of place."""
+    text = run(path, 'diff', '--text', '--no-ext-diff', '--no-textconv', '--no-color', '--no-renames', head, tree, '--', name)[1]
+    return text[start:] if (start := text.find('\n@@') + 1) else ''
+
+
+def _text(path, head, tree, name):
+    """Whether both versions of a file are text, as Git itself tells: nothing empty near the start."""
+    sizes = [int(run(path, 'cat-file', '-s', f'{side}:{name}', allowed=(0, 128))[1].strip() or 0) for side in (head, tree)]
+    return max(sizes) < 5_000_000 and not any('\0' in run(path, 'cat-file', 'blob', f'{side}:{name}', allowed=(0, 128))[1][:8000] for side in (head, tree))
 
 
 def unsaved_work(path):
@@ -118,14 +150,17 @@ def in_the_way(path, rows, loose):
 
 
 def patches(path, head, tree, rows, each=PATCH, most=PATCHES):
+    """The lines of each file, and a mark in its row when some of them do not fit."""
     left, found = most, {}
     for name in list(rows)[:FILES]:
-        if left <= 0 or rows[name]['binary']:
+        if rows[name]['binary']:
             continue
-        text = run(path, 'diff', '--no-ext-diff', '--no-textconv', '--no-color', '--no-renames', head, tree, '--', name)[1]
-        text = text[start:] if (start := text.find('\n@@') + 1) else ''
-        text = ''.join(char if char in '\n\t' or char.isprintable() else '·' for char in text)
+        if left <= 0:
+            rows[name]['cut'] = bool(rows[name]['added'] or rows[name]['removed'])
+            continue
+        text = ''.join(char if char in '\n\t' or char.isprintable() else '·' for char in _lines(path, head, tree, name))
         found[name] = text[:min(each, left)]
+        rows[name]['cut'] = len(text) > len(found[name])
         left -= len(found[name])
     return found
 
@@ -148,7 +183,7 @@ def look(project, kind, commit):
     head, tree, rows, unsaved, clash, mark = _seen(project.path, kind, commit)
     shown = patches(project.path, head, tree, rows)
     return {'mark': mark, 'branch': plain(line(project.path, 'branch', '--show-current'), 200), 'unsaved': len(unsaved), 'more': max(0, len(rows) - FILES),
-            'files': [{'path': plain(name, 200), **row, 'clash': name in clash, 'patch': shown.get(name, '')} for name, row in list(rows.items())[:FILES]]}
+            'files': [{'path': named(name), **row, 'clash': name in clash, 'patch': shown.get(name, '')} for name, row in list(rows.items())[:FILES]]}
 
 
 def commit_tree(path, tree, parent, message, *others):

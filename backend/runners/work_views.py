@@ -16,8 +16,9 @@ from .views import back
 def decide(request, pk, choose):
     """Nobody can start in the thread while the owner decides, and two taps at the same time decide once."""
     with transaction.atomic():
-        work = get_object_or_404(Work.objects.select_related('relay__project__runner'), pk=pk)
-        Relay.objects.select_for_update().get(pk=work.relay_id)
+        # The thread first: what an agent brings at this moment is read whole, or not at all.
+        Relay.objects.select_for_update().get(pk=get_object_or_404(Work, pk=pk).relay_id)
+        work = Work.objects.select_related('relay__project__runner').get(pk=pk)
         problem = 'An agent is still working on it. Wait until it ends.' if work.relay.last.is_open else choose(work)
     if problem:
         messages.error(request, problem)

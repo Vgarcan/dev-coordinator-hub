@@ -359,10 +359,11 @@ def lines(row, name, limit):
 
 def read_files(data, patch):
     """The files of a change, as the server of the project worked them out."""
-    files = rows(data, 'files', 200)
+    files = rows(data, 'files', 300)
     if any(text(row, 'state', 7) not in ('new', 'gone', 'changed') for row in files):
         raise BadRequest('Invalid state')
-    return [{'path': text(row, 'path', 200, required=False), 'state': row['state'], 'binary': row.get('binary') is True,
+    return [{'path': text(row, 'path', 400, required=False), 'state': row['state'], 'binary': row.get('binary') is True, 'cut': row.get('cut') is True,
+             'runs': row.get('runs') if row.get('runs') in ('yes', 'no') else '',
              'patch': lines(row, 'patch', patch), **{name: number(row, name, 10**9) for name in ('added', 'removed')}} for row in files]
 
 

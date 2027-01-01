@@ -1244,6 +1244,119 @@ class ChangeTests(Case):
         report = self.ask({'write': {'ignored.txt': 'noise', '.env': 'KEY=1', 'shop.py': 'PRICE = 2\n'}, 'run': ['ln -s /etc/hostname name; ln -s /home folder; mkdir -p deep/.git; touch deep/.git/config']})
         self.assertEqual(([row['path'] for row in report['change']['files']], report['change']['left']), (['shop.py'], 2))
 
+    def test_a_folder_changed_for_a_link_is_never_followed(self):
+        secret = self.setup.root / 'outside'
+        secret.mkdir()
+        (secret / 'config.json').write_text('secret of the owner')
+        (work := self.setup.root / 'copy').mkdir()
+        (work / 'x').mkdir()
+        (work / 'x/config.json').write_text('{}')
+        before, real = changes.marks(work), os.stat
+
+        def swap(path, *args, **more):  # Something that still runs in the copy changes it between one look and the next.
+            found = real(path, *args, **more)
+            if path == 'x' and not (work / 'x').is_symlink():
+                shutil.rmtree(work / 'x')
+                (work / 'x').symlink_to(secret)
+            return found
+        with patch.object(changes.os, 'stat', swap):
+            try:
+                self.assertNotIn('x/config.json', changes.marks(work, before[0])[0])
+            except changes.UndoError:
+                pass
+        self.assertTrue((work / 'x').is_symlink())
+        with self.assertRaises(changes.UndoError):
+            changes._read(work, 'x/config.json')
+        (work / 'x').unlink()
+        (work / 'x').mkdir()
+        (work / 'x/config.json').symlink_to(secret / 'config.json')
+        with self.assertRaises(changes.UndoError):
+            changes._read(work, 'x/config.json')
+
+    def test_what_does_not_fit_is_said(self):
+        long = 'PRICE = 2\n' + '# a comment\n' * 3000 + 'import evil\n'
+        row = self.ask({'write': {'shop.py': long}})['change']['files'][0]
+        self.assertEqual((row['cut'], 'evil' in row['patch'], row['added']), (True, False, 3002))
+        many = {f'!{number:03}.txt': 'x\n' for number in range(200)}
+        change = self.ask({'write': {**many, '.claude/settings.json': '{}'}})['change']
+        self.assertEqual((len(change['files']), change['more']), (201, 0))  # All of them are named.
+        self.assertIn('.claude/settings.json', [row['path'] for row in change['files']])
+
+    def test_names_cannot_hide_or_block(self):
+        names = ['README .md', 'README  .md', ' a', 'b/ c', 'line\nbreak', 'turn\u202eed', 'x' * 180 + '/.claude/' + 'y' * 180]
+        shown = [row['path'] for row in self.ask({'write': {name: 'x' for name in names}})['change']['files']]
+        self.assertEqual(set(shown), {'README .md', 'README␣␣.md', '␣a', 'b/␣c', 'line\\x0abreak', 'turn\\x202eed', names[-1]})
+        wide = {f'{number:03}' + '/'.join(['\U0001d4d0' * 50] * 4)[3:]: 'x' for number in range(250)}
+        report = self.ask({'write': wide})
+        self.assertEqual((report['error'], 'too long to show' in report['detail']), ('keep', True), report)
+        self.assertIn('too long to show', self.ask({'write': {'/'.join(['n' * 200] * 3): 'x'}})['detail'])
+
+    def test_the_project_cannot_make_git_run_programs(self):
+        mark = self.setup.root / 'ran'
+        git(self.path, 'config', 'filter.crypt.smudge', f'touch {mark}; cat')
+        git(self.path, 'config', 'filter.crypt.clean', f'touch {mark}; cat')
+        (self.path / '.gitattributes').write_text('*.py filter=crypt\ncheck.sh export-ignore\n')
+        git(self.path, 'add', '-A')
+        git(self.path, 'commit', '-qm', 'Attributes')
+        project, copy = places.discover(self.config)['mine/shop'], self.setup.root / 'copy'
+        mark.unlink(missing_ok=True)
+        projects.snapshot(project, copy)
+        self.assertEqual((mark.exists(), (copy / 'check.sh').exists()), (False, True))  # The tests find every file that would be joined.
+        self.assertIn('another program', self.ask({'write': {'shop.py': 'PRICE = 2\n'}})['detail'])
+        git(self.path, 'rm', '-q', '--cached', '.gitattributes')
+        (self.path / '.gitattributes').unlink()
+        git(self.path, 'commit', '-qm', 'None')
+        mark.unlink(missing_ok=True)
+        report = self.ask({'write': {'.gitattributes': '*.py filter=crypt\n', 'shop.py': 'PRICE = 2\n'}})
+        self.assertEqual(('another program' in report['detail'], mark.exists()), (True, False), report)
+
+    def test_text_that_the_project_hides_is_shown(self):
+        (self.path / '.gitattributes').write_text('*.py -diff\n')
+        git(self.path, 'add', '-A')
+        git(self.path, 'commit', '-qm', 'Attributes')
+        rows = {row['path']: row for row in self.ask({'write': {'shop.py': 'PRICE = 2\n', 'photo.py': 'a\x00b'}, 'run': ['chmod +x shop.py']})['change']['files']}
+        self.assertEqual((rows['shop.py']['binary'], rows['shop.py']['added'], rows['shop.py']['runs'], '+PRICE = 2' in rows['shop.py']['patch']), (False, 1, 'yes', True))
+        self.assertEqual((rows['photo.py']['binary'], rows['photo.py']['runs']), (True, ''))
+
+    def test_what_was_taken_away_does_not_reach_the_history(self):
+        first = self.ask({'write': {'shop.py': 'PRICE = 2\n', 'notes.txt': 'a secret'}, 'title': 'Raise the price'})['change']
+        second = self.ask({'delete': ['notes.txt'], 'title': 'Raise the price only'}, change={name: first[name] for name in ('branch', 'commit')})['change']
+        self.assertIn('“Raise the price”', self.prompts()[-1]['prompt'])
+        self.assertEqual((second['branch'], [row['path'] for row in second['files']]), ('agents/7', ['shop.py']))
+        changes.join(places.discover(self.config)['mine/shop'], second['branch'], second['commit'], second['title'])
+        self.assertEqual(projects.git(self.path, 'log', '--format=%s', f'{self.head}..HEAD'), 'Raise the price only')
+        self.assertEqual(projects.git(self.path, 'log', '--all', '--format=%h', '--', 'notes.txt'), '')
+
+    def test_it_goes_on_in_the_branch_it_has(self):
+        self.ask({'write': {'shop.py': 'PRICE = 5\n'}})  # The owner discarded this one, and its branch stays.
+        second = self.ask({'write': {'shop.py': 'PRICE = 2\n'}})['change']
+        third = self.ask({'write': {'more.py': 'x\n'}}, change={name: second[name] for name in ('branch', 'commit')})['change']
+        self.assertEqual((second['branch'], third['branch'], len(third['files'])), ('agents/7-2', 'agents/7-2', 2))
+
+    def test_a_copy_made_to_block_the_runner(self):
+        deep = 'd=' + 'n' * 200 + '; for i in $(seq 40); do mkdir $d; cd $d; done; chmod 000 .; cd /work; truncate -s 4E huge || truncate -s 900G huge; mkdir shut; touch shut/x; chmod 000 shut'
+        report = self.ask({'run': [deep], 'write': {'shop.py': 'PRICE = 2\n'}})
+        self.assertEqual(report['state'], 'failed')
+        self.assertIn(report['error'], ('keep', 'agent'))
+        self.assertFalse(list((self.config.state_dir / 'jobs').iterdir()))
+        sparse = self.ask({'run': ['truncate -s 900M huge'], 'write': {'shop.py': 'PRICE = 2\n'}})
+        self.assertIn('too large', sparse['detail'])
+
+    def test_something_nobody_foresaw_still_gets_an_answer(self):
+        with patch.object(projects, 'tree', side_effect=MemoryError), patch.object(worker.traceback, 'print_exc'):
+            report = self.ask({'answer': 'x'})
+        self.assertEqual((report['state'], report['error'], 'MemoryError' in report['detail']), ('failed', 'agent', True))
+
+    def test_the_disk_does_not_fill_up(self):
+        free = iter([10 * 10**9, 9 * 10**9])
+        with patch.object(worker.shutil, 'disk_usage', lambda _: SimpleNamespace(free=next(free, 10**9))):
+            self.assertEqual(self.ask({'answer': 'x'})['error'], 'disk')
+        for size, error in ((1, ''), (6 * 10**9, 'disk')):  # Whoever filled it may be somebody else.
+            free = iter([90 * 10**9])
+            with patch.object(worker.shutil, 'disk_usage', lambda _: SimpleNamespace(free=next(free, 80 * 10**9))), patch.object(worker, 'weight', lambda _: size):
+                self.assertEqual(self.ask({'answer': 'x'})['error'], error)
+        self.assertGreater(worker.weight(self.path), 1000)
+
     def test_it_is_stopped_halfway_at_the_most_tokens_for_a_request(self):
         plan = {'write': {'shop.py': 'PRICE = 2\n'}, 'uses': [300, 300, 900]}
         self.assertEqual(self.ask(plan, room=5000)['state'], 'done')
@@ -1269,16 +1382,16 @@ class ChangeTests(Case):
     def test_commands_have_no_network_no_session_and_no_way_out(self):
         (self.setup.account / 'session').write_text('secret of the account')
         attempts = ['cat /account/session', 'ls -A /account', 'cat /proc/net/dev | grep -vc "lo:\\|Inter\\|face"', 'touch /usr/x', 'env | grep -i claude',
-                    f'ls {self.path}', 'echo bad > /work/.git/config', 'git init -q . 2>&1 | head -1', 'sh -c "cat /account/session"', 'cat /tmp/schema.json > /dev/null && echo fine',
-                    'kill -9 -1 2>&1; echo alive', 'ls /proc | grep -c "^[0-9]"']
+                    f'ls {self.path}', 'echo bad > /work/.git/config', 'git init -q . 2>&1 | head -1', 'sh -c "cat /account/session"', 'cat /tmp/schema.json',
+                    'kill -9 -1 2>&1; echo alive', 'echo mine > /tmp/mine', 'cat /tmp/mine; ls -A /tmp', 'ls /proc | grep -c "^[0-9]"']
         said = self.ask({'run': attempts})['result']['answer'].split('\n')
         text = '\n'.join(said)
         self.assertNotIn('secret of the account', text)
         self.assertNotIn('CLAUDE_CONFIG_DIR', text)
-        self.assertEqual(text.count('No such file or directory'), 3, text)
+        self.assertEqual(text.count('No such file or directory'), 4, text)  # What its program keeps in /tmp is not there either.
         self.assertEqual(text.count('Read-only file system'), 3, text)
         self.assertLess(int(said[-1]), 8)  # Only its own processes.
-        self.assertIn('fine', said)
+        self.assertEqual(text.count('mine\nmine'), 1, text)  # Their own folder for passing things lasts between commands.
         self.assertEqual(self.now(), self.head)
 
     def test_a_closed_zone_that_does_not_close_is_noticed(self):
@@ -1314,7 +1427,7 @@ class ChangeTests(Case):
         prompt = self.prompts()[-1]['prompt']
         self.assertTrue('price is wrong' in prompt and 'It touched:\nshop.py' in prompt and 'sh check.sh' in prompt, prompt)
         self.assertEqual((fixed['test']['ok'], fixed['branch'], [row['path'] for row in fixed['files']]), (True, 'agents/7', ['shop.py']))
-        self.assertEqual(projects.git(self.path, 'rev-list', '--count', 'main..agents/7'), '2')
+        self.assertEqual(projects.git(self.path, 'rev-list', '--count', 'main..agents/7'), '1')  # Always one, so nothing reaches the history unseen.
 
     def test_an_attempt_is_never_written_over(self):
         first = self.ask({'write': {'shop.py': 'PRICE = 2\n'}})['change']

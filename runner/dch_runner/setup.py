@@ -188,6 +188,7 @@ Restart=on-failure
 RestartSec=10
 TimeoutStopSec=60
 MemoryMax=4G
+OOMPolicy=continue
 TasksMax=1000
 
 [Install]

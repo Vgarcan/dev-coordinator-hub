@@ -35,6 +35,7 @@ def change(relay):
     if work:
         work.shown = [{**row, 'lines': undo.lines(row['patch']), 'delicate': works.delicate(row['path'])} for row in work.files]
         work.careful = [row['path'] for row in work.shown if row['delicate']]
+        work.hidden = work.more or any(row.get('cut') for row in work.shown)  # Something the owner cannot read here.
     return work
 
 

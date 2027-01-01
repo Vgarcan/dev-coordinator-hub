@@ -1715,6 +1715,24 @@ class WorkTests(OfficeCase):
         again = Relay.objects.get()
         self.assertEqual((again.room, self.call('claim').json()['job']['room']), (50_000, 50_000))
 
+    def test_what_does_not_fit_on_the_page_is_said_before_accepting(self):
+        relay = self.assigned()
+        change = self.change()
+        change['files'] = [{**change['files'][0], 'cut': True, 'runs': 'yes'}, {**change['files'][0], 'path': 'x' * 400, 'patch': '', 'cut': True, 'runs': 'odd'}]
+        self.deliver(change)
+        page = self.shown(relay)
+        for words in ('Part of this change does not fit here', f'git diff {"a" * 10} {"b" * 10}', 'Accept it without reading it whole?', '>Accept anyway</button>', 'not shown whole', 'can be run as a program', 'There is more. Only the start fits here.'):
+            self.assertContains(page, words)
+        self.assertEqual(Work.objects.get().files[1]['runs'], '')
+        self.assertContains(self.accept(), 'Waiting for the server')
+
+    def test_only_the_version_that_was_read_moves(self):
+        self.ready()
+        read = Work.objects.get()
+        Work.objects.update(commit='c' * 40)  # An agent brought another one at that moment.
+        self.assertFalse(works.move(read, 'ready', 'agreed'))
+        self.assertEqual(Work.objects.get().state, 'ready')
+
     def test_corrections_stop_at_the_maximum(self):
         Project.objects.update(budget=1500)
         relay = self.ready(ok=False)

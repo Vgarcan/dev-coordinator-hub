@@ -16,6 +16,7 @@ WORK = '/work'
 PICTURES = '/pictures'
 ACCOUNT = '/account'
 TOOLS = '/tools'
+SHARED = '/opt/agent/tmp'  # What commands find as /tmp. The program keeps its own files in the real one, and no command may touch them.
 SHELLS = ('bash', 'sh', 'dash', 'zsh', 'ksh', 'fish')
 SYSTEM = ('/bin', '/sbin', '/lib', '/lib32', '/lib64')
 ETC = ('ssl', 'pki', 'ca-certificates', 'crypto-policies', 'resolv.conf', 'hosts',
@@ -29,14 +30,20 @@ for real in /opt/agent/shells/*; do args+=(--ro-bind "$real" "/usr/bin/${{real##
 while IFS= read -r tool; do [ -n "$tool" ] && args+=(--ro-bind "{tools}/$tool" "{work}/$tool"); done < /opt/agent/tools
 case "$PWD" in {work}|{work}/*) here=$PWD;; *) here={work};; esac
 ulimit -c 0 -f {largest}
-exec {bwrap} --unshare-all --die-with-parent --ro-bind / / --bind {work} {work} --bind /tmp /tmp --dev /dev --proc /proc \\
+exec {bwrap} --unshare-all --die-with-parent --ro-bind / / --bind {work} {work} --bind {shared} /tmp --dev /dev --proc /proc \\
   --tmpfs {account} --tmpfs /home --dir /home/agent "${{args[@]}}" --clearenv {settings} --chdir "$here" -- "$0" "$@"
 '''
 LARGEST = 1_000_000  # The size of a file that a command may write, in blocks of 1024 bytes.
+# Whatever an agent starts inherits these limits. When memory runs out, the system ends it before the runner.
+LIMITED = f'ulimit -c 0 -f {LARGEST}; echo 800 > /proc/self/oom_score_adj; exec "$@"'
 
 
 class JailError(Exception):
     pass
+
+
+def limited(line):
+    return ['/usr/bin/bash', '-c', LIMITED, 'bash', *line]
 
 
 def environment(**extra):
@@ -98,10 +105,10 @@ def _closed(config, folder, tools):
         raise JailError('bubblewrap is not in /usr, so commands cannot be closed in.')
     script, listed = folder / 'closed', folder / 'tools'
     settings = ' '.join(f'--setenv {name} {shlex.quote(value)}' for name, value in inside(tools).items())
-    script.write_text(CLOSED.format(tools=TOOLS, work=WORK, account=ACCOUNT, largest=LARGEST, bwrap=bwrap, settings=settings), encoding='utf-8')
+    script.write_text(CLOSED.format(shared=SHARED, tools=TOOLS, work=WORK, account=ACCOUNT, largest=LARGEST, bwrap=bwrap, settings=settings), encoding='utf-8')
     script.chmod(0o755)
     listed.write_text(''.join(f'{name}\n' for name in tools), encoding='utf-8')
-    line = ['--ro-bind', str(listed), '/opt/agent/tools']
+    line = ['--ro-bind', str(listed), '/opt/agent/tools', '--tmpfs', SHARED]
     for name, path in tools.items():
         line += ['--ro-bind', str(path), f'{TOOLS}/{name}']
     for real, name in _shells().items():
@@ -138,7 +145,8 @@ def command(config, program, args, *, account_home, work=None, files=None, chang
                 line += ['--ro-bind', str(path), f'{WORK}/{place}']
     for inside_path, path in (files or {}).items():
         line += ['--ro-bind', str(path), inside_path]
-    return [*line, '--', name, *args]
+    line += ['--', name, *args]
+    return limited(line) if change else line
 
 
 def alone(config, words, work, tools=None):
@@ -146,7 +154,7 @@ def alone(config, words, work, tools=None):
     line = [*_base(config, network=False), '--bind', str(work), WORK, '--chdir', WORK]
     for name, path in (tools or {}).items():
         line += ['--ro-bind', str(path), f'{WORK}/{name}']
-    return [*line, '--', '/usr/bin/bash', '-c', f'ulimit -c 0 -f {LARGEST}; exec /usr/bin/bash -c "$1"', 'bash', words]
+    return limited([*line, '--', '/usr/bin/bash', '-c', words])
 
 
 def ask(config, program, args, account_home, env):
