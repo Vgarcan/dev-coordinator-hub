@@ -105,6 +105,38 @@ def portrait(ground, skin, hair):
     return out.getvalue()
 
 
+BROKEN = (
+    """The date is empty in your picture, and the form does not accept that: `blog/forms.py:24` asks for **Cooked on** although the page says it is optional.
+
+The reader only sees "Something went wrong", so they cannot know what is missing.""",
+    "Only there. The other two forms leave the date out, and both say which field is wrong.",
+    """Two small changes:
+
+1. `blog/forms.py:24`: let **Cooked on** stay empty.
+2. `templates/recipe_form.html:18`: show the message of each field next to it.
+
+Nothing else uses that date.""")
+
+
+def screenshot():
+    """What a reader could send: a page of the blog with an error on it."""
+    from PIL import Image, ImageDraw, ImageFont
+    picture = Image.new('RGB', (1180, 720), '#f7f4ef')
+    draw, font = ImageDraw.Draw(picture), ImageFont.load_default
+    draw.rectangle((0, 0, 1180, 76), fill='#7a3b2e')
+    draw.text((40, 22), 'Cooking blog', fill='#ffffff', font=font(28))
+    draw.text((60, 120), 'Add a recipe', fill='#2b2523', font=font(40))
+    draw.rounded_rectangle((60, 196, 1120, 276), 10, fill='#f6d9d4', outline='#b4473a', width=2)
+    draw.text((84, 220), 'Something went wrong. Your recipe was not saved.', fill='#8f2f24', font=font(26))
+    for top, label, value in ((310, 'Title', 'Lentils with rice'), (430, 'Cooked on', ''), (550, 'Photo', 'lentils.jpg')):
+        draw.text((60, top), label, fill='#5c534f', font=font(22))
+        draw.rounded_rectangle((60, top + 34, 1120, top + 88), 8, fill='#ffffff', outline='#c9c0b8', width=2)
+        draw.text((80, top + 48), value, fill='#2b2523', font=font(22))
+    out = BytesIO()
+    picture.save(out, 'PNG')
+    return out.getvalue()
+
+
 def fill(empty, month=False):
     """Runs inside the sample's own process and database."""
     import django
@@ -116,6 +148,7 @@ def fill(empty, month=False):
     from runners import budgets, prices
     from runners.models import Account, Agent, Change, Criterion, Entry, FileNote, Goal, History, Job, JobEvent, Photo, Project, Relay, Runner, Undo
     from runners.faces import square
+    from runners.pictures import clean
     from runners.relays import snapshot
     from runners.roles import DEPARTMENTS, MANAGER, ROLES, model_for
     now = timezone.now()
@@ -126,7 +159,7 @@ def fill(empty, month=False):
     session.save()
     if not empty:
         home = Runner.objects.create(
-            name='home', token_sha256='0' * 64, version='0.15.0', last_seen=now + timedelta(days=1), max_minutes=30,
+            name='home', token_sha256='0' * 64, version='0.16.0', last_seen=now + timedelta(days=1), max_minutes=30,
             timeout_minutes=15, checks=[{'name': 'git', 'problem': ''}],
             places={'folder': 'projects', 'existing': ['old-website', 'work/invoices', 'work/newsletter']},
             providers=[{'name': 'claude', 'version': '2.1.352', 'own': True, 'previous': '2.1.340', 'latest': '2.1.358', 'models': ['opus', 'sonnet', 'haiku'], 'sign_in': False},
@@ -159,6 +192,9 @@ def fill(empty, month=False):
         Project.objects.filter(pk=blog.pk).update(card=CARD, card_commit=blog.commit, card_at=now)
 
         def job(project, agent, account, state, age, **values):
+            if values['kind'] == 'ask' and 'relay' not in values:  # A question is always the start of a thread.
+                values |= {'step': 1, 'relay': Relay.objects.create(project=project, prompt=values['prompt'], requested_by='sample', managed=True, max_tokens=100_000, steps=[
+                    {'agent': agent, 'account': account, 'model': values.get('model', ''), 'effort': values.get('effort', ''), 'instructions': '', 'part': 'direct'}])}
             item = Job.objects.create(project=project, agent=agent, account=account, state=state, requested_by='sample', **values)
             Job.objects.filter(pk=item.pk).update(
                 created=now - age, started=now - age, finished=None if state in Job.OPEN else now - age + timedelta(seconds=94))
@@ -208,6 +244,16 @@ def fill(empty, month=False):
         turn(table, 2, 'lead', answered('hire', hires=[{'who': 'Explorer', 'task': 'Find the slow queries'}]), timedelta(minutes=42), 5_400)
         turn(table, 3, 'note', {'summary': 'The home page asks the database once per recipe.', 'files': ['blog/views.py:31'], 'open': []}, timedelta(minutes=39), 8_300)
         turn(table, 4, 'lead', answered('answer', answer=TABLE), timedelta(minutes=36), 6_200)
+        broken = request('Adding a recipe fails with this error.', [first, lead, {**hired[1], 'part': 'direct', 'task': ''}, lead])
+        broken.pictures.create(**clean(BytesIO(screenshot())))
+        turn(broken, 1, 'manage', answered('assign', department='Development'), timedelta(minutes=33), 2_000)
+        turn(broken, 2, 'lead', answered('answer', answer=BROKEN[0]), timedelta(minutes=31), 7_100)
+        said = [Entry.objects.create(project=blog, relay=broken, kind='comment', author='sample', text=text, read=now) for text in ('@Reviewer does the same happen in other forms?', 'Good. What would you change?')]
+        for number, (kind, age) in enumerate((('ask', 28), ('lead', 25))):
+            broken.steps[number + 2]['entry'], broken.round = said[number].pk, number + 2
+            broken.save()
+            Entry.objects.filter(pk=said[number].pk).update(created=now - timedelta(minutes=age, seconds=8))
+            turn(broken, number + 3, kind, answered('answer', answer=BROKEN[number + 1]) if kind == 'lead' else {'answer': BROKEN[number + 1]}, timedelta(minutes=age), 5_200)
         ask = request('Let readers save their favourite recipes.', [first, lead, lead], hold='question')
         turn(ask, 1, 'manage', answered('assign', department='Development'), timedelta(minutes=16), 2_000)
         turn(ask, 2, 'lead', answered('ask', question='Should readers need an account to save recipes?', options=['Yes, with an account', 'No, keep them on the device'],
@@ -274,6 +320,11 @@ def fill(empty, month=False):
                     plan={'session': [used, used + int(moved + chance.random())], 'week': [used, used + int(moved / 9 + chance.random())]})
         for item in Job.objects.filter(tokens_in__isnull=False):
             Job.objects.filter(pk=item.pk).update(cost=prices.cost(item.ran_on, item.tokens_in, item.tokens_cached, item.tokens_out))
+        for relay in Relay.objects.all():  # Everything happened before now, in its order.
+            jobs = relay.jobs.order_by('created')
+            began, last = jobs[0].created, jobs.last()
+            Relay.objects.filter(pk=relay.pk).update(created=began - timedelta(seconds=5), moved=last.finished or last.created)
+            relay.entries.exclude(kind='comment').update(created=last.finished or last.created)
         # All read but two answers.
         Job.objects.filter(finished__isnull=False).exclude(prompt__startswith='Which pages').exclude(prompt__startswith='Where is it').update(read=now)
         Job.objects.filter(used_model='gpt-6-luna').update(account='studio')  # Two accounts of the same provider.

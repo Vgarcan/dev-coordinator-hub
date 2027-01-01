@@ -4,6 +4,26 @@ Every version that has been in use, newest first. Office and its runner share on
 be the [MVP](docs/ROADMAP.md), the second number grows with new features and the third with corrections.
 Each version has a Git tag, such as `v0.9.0`, so it can be looked at or put back.
 
+## 0.16.0 · not in use yet
+
+- Every request is a thread, a conversation that you can go on with at any time. Write at the end of it and the team goes
+  on from there, with a new maximum of tokens. Nobody has to send a new request because the last one ended.
+- One message wakes one agent: the project manager, or the one you name with an @, such as `@Development`, or choose in the
+  list. **Nobody, just a note** keeps what you say without spending anything. What you write while somebody works is read
+  in the next step.
+- Send pictures with any message, such as a screenshot of an error: choose them, take a photo or paste them. The browser
+  makes them smaller, and Office keeps its own copy without the place, the date or any other data of the file.
+- Agents receive the first message, the latest ones and the notes of the work in progress, never the whole thread. Claude
+  opens only the pictures it needs, and Codex receives only the new ones.
+- A project can have several requests in the queue. They are done in the order they arrived.
+- Threads shows every conversation, the one that moved last first, and its search also finds what was answered.
+- New projects no longer ask before a department hires. The maximum of tokens and the number of specialists are the limit.
+  Projects that already asked keep asking until you change it in their team.
+
+Update the site first and then the runner: with an earlier one, threads that have ended cannot go on and pictures are
+refused. Database changes: `0022`, the number and the rounds of each thread and the pictures, and `0023`, which gives a
+thread to every question that had none.
+
 ## 0.15.0 · 2027-01-01
 
 - Red numbers show where you are needed: on the button, then on the tab, and a red edge on the thing itself. They go out

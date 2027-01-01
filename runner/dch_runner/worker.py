@@ -1,4 +1,5 @@
 """Ask Office for work, one job at a time, and report how it went."""
+from base64 import b64decode
 import fcntl
 import re
 import shutil
@@ -14,6 +15,7 @@ from .office import Office, OfficeError
 INVENTORY_SECONDS = 60
 REVIEW_SECONDS = 600
 LOOK_SECONDS = 86_400  # How often it asks the providers whether there is a newer program.
+MOST_PICTURE = 8_000_000
 LINE = re.compile(r':\d[\d,:-]*$')  # Agents often name a file with its line.
 
 
@@ -237,6 +239,26 @@ class Worker:
                 time.sleep(2 ** attempt)
         self.next_inventory = 0  # The history shows it, even if the answer was lost.
 
+    def fetch(self, job, folder):
+        """Bring the pictures of the thread. This host names the files, and only a JPEG of a sensible size is taken."""
+        folder.mkdir(mode=0o700)
+        found = []
+        for number, (key, _) in enumerate(job.pictures, 1):
+            for attempt in range(3):
+                try:
+                    data = b64decode(str(self.office.post(f'jobs/{job.id}/pictures/{key}/', {}).get('data')), validate=True)
+                    break
+                except (OfficeError, ValueError) as error:
+                    if attempt == 2 or self.stopping or getattr(error, 'status', None) in (400, 401):
+                        raise AgentError('interrupted', f'A picture could not be brought: {error}') from None
+                    time.sleep(2 ** attempt)
+            if not data.startswith(b'\xff\xd8\xff') or len(data) > MOST_PICTURE:
+                raise AgentError('not_allowed', 'Office sent something that is not a picture.')
+            path = folder / f'{number}.jpg'
+            path.write_bytes(data)
+            found.append(path)
+        return found
+
     def execute(self, job, count):
         """Run one job. Office chose names, this host decides what they mean."""
         account = next((item for item in self.config.accounts if item.name == job.account), None)
@@ -273,6 +295,7 @@ class Worker:
                 work.mkdir(parents=True, mode=0o700) if job.kind == 'manage' else projects.snapshot(project, work)
             except (projects.ProjectError, OSError) as error:
                 raise AgentError('snapshot', str(error)) from None
+            pictures = self.fetch(job, folder / 'pictures') if job.pictures and job.kind != 'manage' else []
             files, partial = projects.tree(work)
             current = projects.blobs(project)
             known, stale = still_true(job.known, current)
@@ -282,7 +305,7 @@ class Worker:
             with open(folder / 'agent.log', 'w+', encoding='utf-8', errors='replace') as log:
                 try:
                     result = agent.run(providers.of(account), self.config, account, job, work, files,
-                                       partial, log, beat, count, known)
+                                       partial, log, beat, count, known, pictures)
                     result['learned'] = learned(result.get('learned'), current)
                     return result, project.commit, stale
                 finally:

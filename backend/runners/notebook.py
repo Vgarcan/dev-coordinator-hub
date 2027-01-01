@@ -12,6 +12,9 @@ from .models import Entry, FileNote, Job
 FILES = 300
 FILE_CHARACTERS = 12_000
 ABOUT = 240
+MESSAGES = 12  # Of a thread, for who goes on with it.
+OWNER = 'The person responsible'
+ANSWERED = Q(state=Job.State.DONE) & (Q(kind=Job.Kind.ASK) | Q(result__action='answer'))
 
 
 def fit(lines, limit):
@@ -60,9 +63,9 @@ def decided(project, but=None):
 
 
 def comments(relay):
-    """This request's own questions, answers and comments, oldest first."""
+    """What was asked, answered and said after the message they are working on, oldest first."""
     lines = []
-    for item in relay.entries.order_by('created', 'pk'):
+    for item in relay.since.order_by('created', 'pk'):
         if item.kind == Entry.Kind.COMMENT:
             lines.append(f'- {item.text}')
         elif item.answer:
@@ -71,9 +74,28 @@ def comments(relay):
     return '\n'.join(reversed(fit([line[:3000] for line in reversed(lines)], 8000)))
 
 
+def conversation(relay):
+    """What was said before the message they are working on: how it started and the last messages, never the whole thread."""
+    opening = relay.opening
+    if not opening:
+        return ''
+    said = [(item.created, OWNER, item.text) for item in relay.entries.filter(kind=Entry.Kind.COMMENT, pk__lt=opening.pk)[:MESSAGES]]
+    said += [(item.answered, OWNER, f'(asked: {item.text}) {item.answer}') for item in relay.entries.filter(kind=Entry.Kind.QUESTION, pk__lt=opening.pk).exclude(answer='')[:MESSAGES]]
+    said += [(job.finished, job.agent, job.result['answer']) for job in relay.jobs.filter(ANSWERED, step__lte=relay.round)[:MESSAGES]]
+    said = [(who, text) for _, who, text in sorted(said, key=lambda row: row[0], reverse=True)][:MESSAGES]
+    lines = [f'{who}: {cut(text, 2500 if number < 2 else 500)}' for number, (who, text) in enumerate(said)]
+    kept = fit(lines, 6000)
+    left = ['(Older messages are left out.)'] if len(kept) < len(lines) or len(said) == MESSAGES else []
+    return '\n\n'.join([f'{OWNER}: {cut(relay.prompt, 1500)}', *left, *reversed(kept)])
+
+
+def cut(text, limit):
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + '…'
+
+
 def recent(project, but):
     """How the latest requests ended, so that the manager can answer without waking anybody."""
-    found = project.jobs.filter(Q(kind=Job.Kind.ASK) | Q(result__action='answer'), state=Job.State.DONE).exclude(relay=but)
+    found = project.jobs.select_related('relay').filter(ANSWERED).exclude(relay=but)
     lines = []
     for job in found.order_by('-created')[:6]:
         day = date_format(timezone.localtime(job.finished or job.created), 'j M')

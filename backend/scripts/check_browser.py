@@ -1,7 +1,7 @@
 """Check the private site and the public demo in a real browser, on loopback.
 
 Requires the Django environment, Playwright for Python and Google Chrome.
-CHROME_PATH selects another Chromium. DCH_ONLY=pages, widths, office, team, desk, alerts, spending, layout, undo, trail or plain runs one part, so they can run side by side.
+CHROME_PATH selects another Chromium. DCH_ONLY=pages, widths, office, team, desk, threads, alerts, spending, layout, undo, trail or plain runs one part, so they can run side by side.
 """
 from contextlib import contextmanager
 from functools import partial
@@ -369,7 +369,7 @@ def check_office(browser, address, session):
 
     # Filters, search and the answer in place.
     bottom.get_by_text('Work').click()
-    expect(posts).to_have_count(10)
+    expect(posts).to_have_count(11)
     main.locator('.dc-chips').get_by_text('To review').click()
     expect(posts).to_have_count(4)
     posts.filter(has_text='Summary of cooking-blog').locator('summary').click()
@@ -415,7 +415,7 @@ def check_office(browser, address, session):
     page.go_back()
     expect(text).to_have_value(re.compile('^Look only'))
     main.get_by_role('button', name='Send request').dblclick()
-    expect(main.locator('h1')).to_have_text('Request on tools')
+    expect(main.locator('h1')).to_have_text('Look only at the payments folder.')
     expect(main.get_by_role('button', name='Stop')).to_be_visible()
     page.go_back()
     expect(main.get_by_text('See current work')).to_be_visible()
@@ -498,18 +498,18 @@ def check_team(browser, address, session):
         block.get_by_role('button', name='Save').click()
         expect(main.get_by_role('status')).to_contain_text(f'5 hours {value}%')
     main.get_by_role('button', name='Send request').click()
-    expect(main.locator('#job')).to_contain_text('Starting in a few seconds')
+    expect(main.locator('#thread')).to_contain_text('Starting in a few seconds')
     request = page.url
     maximum('30')
     page.goto(request)
     page.evaluate('window.sameDocument = true')
-    expect(main.locator('#job')).to_contain_text('has used 32% of the 5 hours and your maximum is 30%')
+    expect(main.locator('#thread')).to_contain_text('has used 32% of the 5 hours and your maximum is 30%')
     page.locator('.dc-bottom-nav').get_by_text('Dashboard').click()
     expect(main.locator('#attention')).to_contain_text('Requests for personal are waiting')
     expect(main.locator('#usage')).to_contain_text('Your maximum: 30%')
     maximum('90')
     page.goto(request)
-    expect(main.locator('#job')).to_contain_text('Starting in a few seconds')
+    expect(main.locator('#thread')).to_contain_text('Starting in a few seconds')
     # Who uses each account, and giving its agents to another one.
     page.locator('.dc-bottom-nav').get_by_text('Settings').click()
     tab(page, 'Accounts')
@@ -535,26 +535,16 @@ def check_turns(page, main, address):
     page.goto(address)
     page.evaluate('window.sameDocument = true')
     main.locator('#attention').get_by_role('link', name='Read and decide').click()
-    steps = main.locator('.rn-turns li')
-    expect(steps.first).to_contain_text('compresses every file again')
-    expect(steps.last).to_contain_text('Next')
+    thread, details = main.locator('#thread'), main.locator('#details')
+    expect(thread).to_contain_text('compresses every file again')
+    expect(details).to_contain_text('NextAna')
     page.screenshot(path=EVIDENCE / 'relay-waiting.png', full_page=True)
-    # The project already has other work, so it explains itself. Once that is stopped the relay goes on.
-    main.get_by_role('button', name='Continue with Ana').click()
-    expect(main.get_by_text('Continue when it ends')).to_be_visible()
-    page.goto(address + '/runners/projects/3/')
-    page.evaluate('window.sameDocument = true')
-    main.get_by_role('link', name='See current work').click()
-    main.get_by_role('button', name='Stop').click()
-    page.locator('#dc-detail-dialog').get_by_role('button', name='Stop').click()
-    expect(main.get_by_text('You stopped it.')).to_be_visible()
-    main.get_by_role('link', name='New request').click()
-    main.get_by_role('link', name='Read and decide').click()
     main.get_by_role('button', name='End here').click()
     page.locator('#dc-detail-dialog').get_by_role('button', name='End here').click()
-    expect(main.locator('#stopped')).to_contain_text('You ended it here')
+    expect(thread).to_contain_text('You ended it here')
 
-    main.get_by_role('link', name='New request').click()
+    page.goto(address + '/runners/projects/3/')
+    page.evaluate('window.sameDocument = true')
     main.get_by_role('textbox', name='Request').fill('Which parts are risky?')
     main.get_by_text('Use several agents in turns').click()
     picked = main.locator('#turns select[name^=step] option:checked')
@@ -566,13 +556,13 @@ def check_turns(page, main, address):
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     page.screenshot(path=EVIDENCE / 'relay-form.png', full_page=True)
     main.get_by_role('button', name='Send to these agents').click()
-    expect(main.locator('#turns')).to_contain_text('0 of 50k tokens used')
-    expect(main.locator('.rn-turns [aria-current=step]')).to_contain_text('Explorer')
+    expect(details).to_contain_text('0 of 50k tokens used')
+    expect(details).to_contain_text('Working nowExplorer')
     page.screenshot(path=EVIDENCE / 'relay-running.png', full_page=True)
     main.get_by_role('button', name='Stop').click()
     page.locator('#dc-detail-dialog').get_by_role('button', name='Stop').click()
     main.get_by_role('button', name='Try again with Explorer').click()
-    expect(main.locator('.rn-turns [aria-current=step]')).to_contain_text('Queued')
+    expect(details).to_contain_text('Working nowExplorer')
     page.locator('.dc-bottom-nav').get_by_text('Work').click()
     expect(main.locator('.dc-post').filter(has_text='Which parts are risky?')).to_have_count(1)
     assert page.evaluate('window.sameDocument'), 'The page was loaded again'
@@ -597,12 +587,13 @@ def check_desk(browser, address, session):
     expect(main.locator('#decide')).to_contain_text('What it would do: Keep them on the device')
     photo('question')
     main.get_by_role('button', name='No, keep them on the device').click()
-    expect(main.locator('#comments')).to_contain_text('You: No, keep them on the device')
-    expect(main.locator('.rn-turns [aria-current=step]')).to_contain_text('Development')
-    main.get_by_label('Add something').fill('Up to fifty recipes')
-    main.locator('#comments').get_by_role('button', name='Send').click()
-    expect(main.locator('#comments')).to_contain_text('Not read yet')
-    expect(main.get_by_label('Add something')).to_have_value('')
+    thread, details, box = main.locator('#thread'), main.locator('#details'), main.get_by_label('Your message')
+    expect(thread.locator('.rn-mine').last).to_contain_text('No, keep them on the device')
+    expect(details).to_contain_text('Working nowDevelopment')
+    box.fill('Up to fifty recipes')
+    main.locator('#reply').get_by_role('button', name='Send').click()
+    expect(thread.locator('.rn-mine').last).to_contain_text('Not read yet')
+    expect(box).to_have_value('')
     photo('comments')
     project = main.get_by_role('navigation').get_by_role('link', name='cooking-blog').or_(page.get_by_role('link', name='cooking-blog')).first
     project.click()
@@ -612,13 +603,12 @@ def check_desk(browser, address, session):
     expect(main.locator('#talk')).to_contain_text('See current work')
     photo('manager')
 
-    # Another plan waits for its turn. One that is approved too.
+    # Another plan: the department thinks again with what the owner said.
     main.get_by_text('Ask for something different').click()
     main.get_by_label('What should change').fill('Without the reviewer')
     main.locator('[id^=plan-]').get_by_role('button', name='Send').click()
-    expect(main.locator('#relay')).to_contain_text('It continues when the current work ends')
-    expect(main.locator('.rn-turns li')).to_have_count(3)
-    main.get_by_role('button', name='Send').wait_for()
+    expect(thread.locator('.rn-mine').last).to_contain_text('Without the reviewer')
+    expect(details).to_contain_text('Working nowDevelopment')
     page.go_back()
     expect(main.locator('[id^=plan-]')).to_have_count(0)
 
@@ -646,8 +636,8 @@ def check_desk(browser, address, session):
 
     # An answer with a table and code never widens the page, and its table scrolls inside.
     main.locator('#work').get_by_text('Which pages of the blog').click()
-    expect(main.locator('#answer td').first).to_have_text('Home')
-    expect(main.locator('#answer pre code')).to_contain_text('select_related("author")')
+    expect(thread.locator('td').first).to_have_text('Home')
+    expect(thread.locator('pre code')).to_contain_text('select_related("author")')
     photo('answer')
 
     # The branches of the project, with their lines, and the way back to it.
@@ -674,14 +664,94 @@ def check_desk(browser, address, session):
     tab(page, 'Overview')
     main.get_by_label('What do you need?').fill('Why is the backup slow?')
     main.locator('#talk').get_by_role('button', name='Send', exact=True).click()
-    expect(main.locator('#turns')).to_contain_text('0 of 50k tokens used')
-    expect(main.locator('.rn-turns [aria-current=step]')).to_contain_text('Project manager')
+    expect(details).to_contain_text('0 of 50k tokens used')
+    expect(details).to_contain_text('Working nowProject manager')
     main.get_by_role('button', name='Stop').click()
     dialog.get_by_role('button', name='Stop').click()
-    expect(main.locator('#stopped')).to_contain_text('You can start it again')
+    expect(thread).to_contain_text('You stopped it here')
+    expect(main.get_by_role('button', name='Try again with Project manager')).to_be_visible()
     assert page.evaluate('window.sameDocument'), 'The page was loaded again'
     assert not errors, errors
     print('Project manager journey passed')
+
+
+def check_threads(browser, address, session):
+    """Go on with a thread: a picture, who answers, a note that wakes nobody and the same box beside the list."""
+    errors = []
+    page = visitor(browser, address, session, errors, viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
+    main, dialog = page.locator('#main-content'), page.locator('#dc-detail-dialog')
+    thread, box, mine = main.locator('#thread'), main.get_by_label('Your message'), main.locator('#thread .rn-mine')
+    page.goto(address + '/conversations/')
+    page.evaluate('window.sameDocument = true')
+    main.locator('.rn-item').filter(has_text='Adding a recipe').click()
+    expect(thread.locator('.rn-shown img')).to_have_count(1)
+    assert page.evaluate("document.querySelector('.rn-shown img').decode().then(() => true)")
+    expect(mine).to_have_count(3)
+    # It opens where the new part begins, with the earlier messages above.
+    assert page.evaluate("Math.abs(document.getElementById('last').getBoundingClientRect().top) < 400 && scrollY > 300")
+    main.get_by_role('link', name='Details').click()
+    expect(main.locator('#details')).to_contain_text('Last to workDevelopment')
+
+    # Two pictures: one is taken out before sending. A large one leaves this browser already small.
+    large = page.evaluate("""async () => { const made = Object.assign(document.createElement('canvas'), {width: 3200, height: 1600});
+        made.getContext('2d').fillRect(0, 0, 3200, 1600); return (await new Promise(done => made.toBlob(done, 'image/png'))).arrayBuffer().then(data => [...new Uint8Array(data)]); }""")
+    attach = main.locator('#reply input[type=file]')
+    attach.set_input_files([{'name': name, 'mimeType': 'image/png', 'buffer': bytes(large)} for name in ('one.png', 'two.png')])
+    previews = main.locator('#reply [data-previews] button')
+    expect(previews).to_have_count(2)
+    previews.first.click()
+    expect(previews).to_have_count(1)
+    box.fill('@Reviewer and like this?')
+    for width in (320, 390, 1280):
+        page.set_viewport_size({'width': width, 'height': 844})
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), ('thread', width)
+        page.screenshot(path=EVIDENCE / f'thread-{width}.png', full_page=True)
+    page.set_viewport_size({'width': 390, 'height': 844})
+    with page.expect_request('**/reply/') as sent:
+        main.locator('#reply').get_by_role('button', name='Send').click()
+    assert len(sent.value.post_data_buffer or b'') < 400_000
+    expect(mine).to_have_count(4)
+    expect(mine.last.locator('img')).to_have_count(1)
+    assert page.evaluate("[...document.querySelectorAll('.rn-shown img')].at(-1).decode().then(() => [...document.querySelectorAll('.rn-shown img')].at(-1).naturalWidth)") == 1568
+    expect(main.locator('#details')).to_contain_text('Working nowReviewer')
+    expect(previews).to_have_count(0)
+    expect(box).to_have_value('')
+    expect(box).to_be_in_viewport()
+    main.get_by_role('button', name='Stop').click()
+    dialog.get_by_role('button', name='Stop').click()
+    expect(thread).to_contain_text('You stopped it here')
+    # A note wakes nobody.
+    box.fill('The printer also uses that form.')
+    main.get_by_label('Who answers').select_option(label='Nobody, just a note')
+    main.locator('#reply').get_by_role('button', name='Send').click()
+    expect(mine).to_have_count(5)
+    expect(main.locator('#details')).to_contain_text('Last to workReviewer')
+
+    # The same box beside the list, on a computer. A pasted picture goes with the message, and a draft survives other threads.
+    page.set_viewport_size({'width': 1280, 'height': 844})
+    page.goto(address + '/conversations/')
+    page.evaluate('window.sameDocument = true')
+    main.locator('.rn-item').filter(has_text='Which pages of the blog').click()
+    expect(mine).to_have_count(1)
+    box.fill('And on a phone?')
+    main.locator('.rn-item').filter(has_text='Adding a recipe').click()
+    expect(mine).to_have_count(5)
+    expect(box).to_have_value('')
+    main.locator('.rn-item').filter(has_text='Which pages of the blog').click()
+    expect(box).to_have_value('And on a phone?')
+    page.evaluate("""data => { const files = new DataTransfer(); files.items.add(new File([new Uint8Array(data)], 'image.png', {type: 'image/png'}));
+        document.querySelector('#reply textarea').dispatchEvent(new ClipboardEvent('paste', {clipboardData: files, bubbles: true, cancelable: true})); }""", large)
+    expect(previews).to_have_count(1)
+    main.locator('#reply').get_by_role('button', name='Send').click()
+    expect(mine).to_have_count(2)
+    expect(mine.last.locator('img')).to_have_count(1)
+    expect(thread).to_contain_text('Starting in a few seconds')
+    expect(main.locator('.rn-item').first).to_contain_text('Which pages of the blog')
+    assert '/conversations/?open=' in page.url, page.url
+    expect(box).to_be_in_viewport()
+    assert page.evaluate('window.sameDocument'), 'The page was loaded again'
+    assert not errors, errors
+    print('Threads passed')
 
 
 def check_alerts(browser, address, session):
@@ -858,9 +928,9 @@ def check_layout(browser, address, session):
     row.click()
     page.wait_for_url('**open=**')
     expect(main.locator('.rn-item[aria-current]')).to_have_count(1)
-    expect(main.locator('#reading .dc-message').first).to_contain_text(words)
+    expect(main.locator('#reading .rn-say').first).to_contain_text(words)
     assert page.evaluate('scrollY') == 500, page.evaluate('scrollY')
-    main.get_by_role('link', name='Older →').click()
+    main.locator('.dc-pages').get_by_role('link', name='Older').click()
     expect(main.locator('.dc-pages')).to_contain_text('21–40 of')
     main.get_by_role('searchbox', name='Search threads').fill('test of the cart')
     page.keyboard.press('Enter')
@@ -944,7 +1014,7 @@ def check_trail(browser, address, session):
     expect(bottom.locator('a').first.locator('[data-badge]')).to_have_count(0)  # The dashboard would only repeat the others.
     for spot, value in (('work', 4), ('projects', 8), ('settings', 2)):
         says(bottom, spot, value)
-    says(menu.locator('summary'), 'menu', 4)
+    says(menu.locator('summary'), 'menu', 6)
     assert page.title().startswith('(10) ') and page.evaluate('window.iconNumber') == 10, page.title()
     # They are seen in both themes and at every width, and never cover the number beside them.
     for theme in ('light', 'dark'):
@@ -978,16 +1048,16 @@ def check_trail(browser, address, session):
 
     # An answer is new until it is opened.
     menu.locator('summary').click()
-    says(page.locator('.dc-mobile-nav'), 'threads', 2)
+    says(page.locator('.dc-mobile-nav'), 'threads', 5)  # Two answers and three that wait for a decision.
     page.locator('.dc-mobile-nav').get_by_text('Threads').click()
-    expect(main.locator('.rn-item.dc-lit')).to_have_count(2)
-    main.locator('.rn-item.dc-lit').first.click()
+    expect(main.locator('.rn-item.dc-lit')).to_have_count(5)
+    main.locator('.rn-item.dc-lit').filter(has_text='Which pages').click()
     expect(main.locator('#reading')).to_be_visible()
-    says(menu.locator('summary'), 'menu', 3)
+    says(menu.locator('summary'), 'menu', 5)
     # In the list of work it is enough to unfold it.
     bottom.get_by_text('Work').click()
     main.locator('.dc-post').filter(has_text='Where is it decided').locator('summary').click()
-    says(menu.locator('summary'), 'menu', 2)
+    says(menu.locator('summary'), 'menu', 4)
 
     # A question, and then the same number in another window that nobody touches.
     other = visitor(browser, address, session, errors, viewport={'width': 1280, 'height': 844})
@@ -998,7 +1068,7 @@ def check_trail(browser, address, session):
     says(main, 'questions:waiting', 2)
     main.get_by_role('button', name='Only in English').click()
     says(main, 'questions:waiting', 1)
-    says(menu.locator('summary'), 'menu', 1)
+    says(menu.locator('summary'), 'menu', 3)
     other.evaluate("document.dispatchEvent(new Event('visibilitychange'))")  # Coming back to it.
     says(other.locator('.dc-desktop-nav'), 'projects', 4)
     # It also notices that another project was chosen.
@@ -1020,9 +1090,9 @@ def check_plain(browser, address, session):
     page.locator('a.dc-act').filter(has_text='cooking-blog').click()
     page.get_by_label('What do you need?').fill('Without JavaScript')
     page.get_by_role('button', name='Send', exact=True).click()
-    expect(page.locator('h1')).to_have_text('Request on cooking-blog')
+    expect(page.locator('h1')).to_have_text('Without JavaScript')
     page.get_by_role('button', name='Stop').click()
-    expect(page.get_by_text('You can start it again.')).to_be_visible()
+    expect(page.get_by_role('button', name='Try again with Project manager')).to_be_visible()
     print('Office works without JavaScript')
 
 
@@ -1036,7 +1106,7 @@ if __name__ == '__main__':
                 tab = browser.new_page(has_touch=True, is_mobile=True, device_scale_factor=2)
                 check(tab, url)
                 tab.close()
-        for name, journey in (('widths', check_widths), ('office', check_office), ('team', check_team), ('desk', check_desk), ('alerts', check_alerts), ('spending', check_spending), ('layout', check_layout), ('undo', check_undo), ('trail', check_trail), ('plain', check_plain)):
+        for name, journey in (('widths', check_widths), ('office', check_office), ('team', check_team), ('desk', check_desk), ('threads', check_threads), ('alerts', check_alerts), ('spending', check_spending), ('layout', check_layout), ('undo', check_undo), ('trail', check_trail), ('plain', check_plain)):
             if only in ('', name):
                 with office(month=name in ('spending', 'layout')) as (address, session):
                     journey(browser, address, session)

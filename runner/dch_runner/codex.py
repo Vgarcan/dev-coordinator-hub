@@ -15,6 +15,7 @@ from . import jail
 from .agent import AgentError, failure, plain, stop
 
 SCHEMA = '/tmp/schema.json'
+ATTACHES = True  # It sees the pictures from the start, so only the new ones go.
 SIGN_IN_FROM_OFFICE = True
 PERMISSIONS = (
     'permissions.lector.filesystem={":minimal"="read","' + jail.WORK + '"="read",'
@@ -125,6 +126,8 @@ def arguments(account, job):
             '--web-search', 'disabled', '--no-subagents', '--output-schema', SCHEMA]
     for setting in PERMISSIONS:
         args += ['-c', setting]
+    if job.kind != 'manage':
+        args += [f'--image={jail.PICTURES}/{number}.jpg' for number, (_, new) in enumerate(job.pictures, 1) if new]
     if model := job.model or account.model:
         args += ['--model', model]
     if job.effort:

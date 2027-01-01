@@ -1,7 +1,7 @@
 """What waits for the owner, and the trail that leads to it: a number on the button, on the tab and a mark on the thing itself.
 
 Each number says how many things wait inside that place, so following them always ends at something to solve. The same
-thing can wait in two places, such as a request in Work items and in its project: solving it clears both. The dashboard
+thing can wait in several places, such as a request in Work items, in Threads and in its project: solving it clears all. The dashboard
 counts it once. What can wait, such as a newer program, is listed but never counted.
 """
 from collections import Counter
@@ -153,10 +153,12 @@ class Needs:
         for item in self.servers + self.rest:
             if not item['quiet']:
                 light(item['spot'], item['project'])
-        # A question that holds a request is in both lists.
-        found['questions'] += waiting_relays(self.project).filter(hold=Relay.Hold.QUESTION).count()
+        # A request that waits is also a thread to open, and its question is in the list of questions. The menu button counts each one once.
+        held = waiting_relays(self.project)
+        found['threads'] += held.count()
+        found['menu'] = found['questions'] + found['threads']
+        found['questions'] += held.filter(hold=Relay.Hold.QUESTION).count()
         found['questions:waiting'] = found['questions']
-        found['menu'] = found['questions'] + found['threads']  # What is only behind the menu button.
         return found
 
     @property

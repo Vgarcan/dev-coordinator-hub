@@ -1,22 +1,32 @@
 """Where the owner talks to a project: its manager, its departments and what they ask."""
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect
 from django.views.decorators.http import require_POST
 
-from . import budgets, desk, notebook
+from . import budgets, desk, notebook, pictures
 from .agent_views import name_taken
+from .faces import PhotoError
 from .models import Account, Agent, Entry, Job, Project, Relay
 from .prices import dollars
 from .relays import BUDGETS
 from .roles import DEPARTMENTS, MANAGER, model_for
 from .settings_views import note
 from .tabs import project_page
+from .views import back
 
 
 def written(request, name, limit=4000):
     return request.POST.get(name, '').replace('\x00', '').strip()[:limit]
+
+
+def sent(request, project):
+    """The pictures of a message, made ready to keep."""
+    found = pictures.read(request.FILES.getlist('pictures'))
+    if found and not project.runner.talks:
+        raise desk.Refused('The program on this server is too old for pictures. Update it first.')
+    return found
 
 
 def show(request, problem, *address):
@@ -57,12 +67,12 @@ def talk(request, pk):
                'The program on this server is too old for a project manager. Update it first.' if not project.runner.manages else
                f'The {manager.account.name} account is not connected.' if not manager.account.ready else '')
     if not problem:
+        number = request.POST.get('goal', '')
+        goal = project.goals.filter(pk=number).first() if number.isascii() and number.isdigit() and len(number) < 10 else None
         try:
-            number = request.POST.get('goal', '')
-            goal = project.goals.filter(pk=number).first() if number.isascii() and number.isdigit() and len(number) < 10 else None
-            return redirect('runners:relay', key=desk.open_request(project, text, request.user.get_username(), goal).pk)
-        except IntegrityError:
-            problem = 'This project already has work in progress. Add your comment to it, or wait until it ends.'
+            return redirect('runners:relay', key=desk.open_request(project, text, request.user.get_username(), goal, sent(request, project)).pk)
+        except (PhotoError, desk.Refused) as error:
+            problem = str(error)
     return show(request, problem, 'runners:project', pk)
 
 
@@ -70,25 +80,34 @@ def talk(request, pk):
 @require_POST
 def answer(request, pk):
     """The owner picks an option or answers in their own words."""
-    entry = get_object_or_404(Entry, pk=pk, kind=Entry.Kind.QUESTION)
+    entry = get_object_or_404(Entry.objects.select_related('project__runner'), pk=pk, kind=Entry.Kind.QUESTION)
     text = written(request, 'option', 600) or written(request, 'answer')
-    problem = desk.answer(pk, text) if text else 'Choose an option or write your answer.'
+    problem = '' if text else 'Choose an option or write your answer.'
+    if text:
+        try:
+            desk.answer(pk, text, sent(request, entry.project) if entry.relay_id else ())
+        except (PhotoError, desk.Refused) as error:
+            problem = str(error)
     return show(request, problem, 'runners:relay', entry.relay_id) if entry.relay_id else show(request, problem, 'runners:questions')
 
 
 @staff_member_required
 @require_POST
-def comment(request, key):
-    """Something to add while they work. They read it between one step and the next."""
-    relay, text = get_object_or_404(Relay, pk=key, managed=True), written(request, 'text')
-    problem = '' if text else 'Write your comment first.'
-    if text and relay.hold == Relay.Hold.PLAN:
-        problem = desk.revise(key, text, request.user.get_username())
-    elif text and relay.state in ('done', 'stopped'):
-        problem = 'That request has already ended. Send a new one.'
-    elif text:
-        desk.comment(relay, text, request.user.get_username())
-    return show(request, problem, 'runners:relay', key)
+def reply(request, key):
+    """Write in a thread, at any time. See desk.reply for who reads it."""
+    relay, text = get_object_or_404(Relay.objects.select_related('project__runner'), pk=key), written(request, 'text')
+    problem = ''
+    try:
+        shown = sent(request, relay.project)
+        if text or shown:
+            desk.reply(key, text or 'Look at this.', request.user.get_username(), request.POST.get('to', ''), shown)
+        else:
+            problem = 'Write something first.'
+    except (PhotoError, desk.Refused) as error:
+        problem = str(error)
+    if problem:
+        messages.error(request, problem)
+    return back(request, 'runners:relay', key)
 
 
 @staff_member_required

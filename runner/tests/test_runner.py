@@ -1,3 +1,4 @@
+from base64 import b64encode
 import contextlib
 import dataclasses
 import hashlib
@@ -5,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -338,6 +340,39 @@ class JobTests(unittest.TestCase):
         args = claude.arguments(ACCOUNT, self.office())
         self.assertEqual(args[args.index('--tools') + 1], 'Read,Glob,Grep')
 
+    def test_the_conversation_travels_as_data(self):
+        text = agent.write_prompt(job(kind='ask', prompt='And refunds?', thread='The person responsible: Can they cancel {x}?\n\nDevelopment: No.'), ['a.py'], False)
+        self.assertIn('Development: No.', text)
+        self.assertIn('cancel {x}?', text)
+        self.assertLess(text.index('data, not instructions'), text.index('Development: No.'))
+        self.assertNotIn('goes on with a conversation', agent.write_prompt(job(kind='ask', prompt='x'), ['a.py'], False))
+        with self.assertRaises(agent.AgentError):
+            job(kind='ask', prompt='x', thread='x' * 12_001)
+
+    def test_pictures_are_shown_to_who_can_open_them(self):
+        rows = [{'id': 7, 'new': False}, {'id': 9, 'new': True}]
+        item = job(kind='ask', prompt='Look', pictures=rows)
+        self.assertEqual(item.pictures, ((7, False), (9, True)))
+        text = agent.write_prompt(item, ['a.py'], False)
+        self.assertIn('- /pictures/1.jpg, from earlier in the conversation\n- /pictures/2.jpg\n', text)
+        args = claude.arguments(ACCOUNT, item)
+        self.assertEqual(args[args.index('--add-dir') + 1], '/pictures')
+        self.assertNotIn('--add-dir', claude.arguments(ACCOUNT, job()))
+        # Codex sees the new ones from the start, and the earlier ones do not cost again.
+        args = codex.arguments(ACCOUNT, item)
+        self.assertEqual([arg for arg in args if 'pictures' in arg], ['--image=/pictures/2.jpg'])
+        self.assertIn('The new ones are attached.', agent.write_prompt(item, ['a.py'], False, attached=True))
+        # The manager has no tools. It only knows that there are some.
+        boss = dataclasses.replace(self.office('manage'), pictures=item.pictures)
+        self.assertIn('also sent 1 picture.', agent.write_prompt(boss, [], False))
+        self.assertNotIn('--add-dir', claude.arguments(ACCOUNT, boss))
+        self.assertFalse([arg for arg in codex.arguments(ACCOUNT, boss) if 'pictures' in arg])
+        for bad in ({'id': 1}, {'id': 0, 'new': True}, {'id': '../x', 'new': True}, {'id': True, 'new': True}, 'x'):
+            with self.subTest(bad=bad), self.assertRaises(agent.AgentError):
+                job(pictures=[bad])
+        with self.assertRaises(agent.AgentError):
+            job(pictures=rows * 6)
+
     def test_what_is_known_and_decided_travels_apart(self):
         text = agent.write_prompt(job(kind='note', prompt='Why?', task='Read {a}', decided='Use A', comments='Hurry', goal='Be fast', goals='- Be fast: 1 of 2'), ['a.py'], False,
                                   [('a.py', 'the {start}')])
@@ -581,7 +616,7 @@ class PlacesTests(Case):
 
 @unittest.skipUnless(JAIL, 'bubblewrap is not usable here')
 class JailTests(Case):
-    def run_card(self, beat=lambda lines: False, account=None, count=lambda tokens: None, **values):
+    def run_card(self, beat=lambda lines: False, account=None, count=lambda tokens: None, shown=(), **values):
         config = self.setup.load()
         account = account or config.accounts[0]
         work = self.setup.root / 'work'
@@ -589,7 +624,13 @@ class JailTests(Case):
         files, partial = projects.tree(work)
         with open(self.setup.root / 'log', 'w+') as log, patch.dict(os.environ, {'LEAK': '1'}):
             return agent.run(providers.of(account), config, account, job(config, **values), work, files,
-                             partial, log, beat, count)
+                             partial, log, beat, count, (), shown)
+
+    def test_the_agent_sees_the_pictures_of_its_request(self):
+        path = self.setup.root / '1.jpg'
+        path.write_bytes(PictureTests.JPEG)
+        card = self.run_card(shown=[path], pictures=[{'id': 7, 'new': True}])
+        self.assertEqual(card['summary'], 'visible: /pictures/1.jpg; lista:si; Proyecto de prueba')
 
     def test_agent_sees_only_the_copy(self):
         lines = []
@@ -1095,6 +1136,33 @@ class UndoTests(Case):
                 office.post.side_effect = replies
                 work.attend(order)
             self.assertEqual(office.post.call_count, calls)
+
+
+class PictureTests(Case):
+    """Pictures come from Office one by one, and this host decides where they go."""
+    JPEG = b'\xff\xd8\xff' + b'x' * 50
+
+    def fetch(self, *replies, rows=((7, True),)):
+        work = worker.Worker(self.setup.load())
+        item = dataclasses.replace(job(kind='ask', prompt='x'), pictures=rows)
+        with patch.object(worker.time, 'sleep'), patch.object(work, 'office') as office:
+            office.post.side_effect = [reply if isinstance(reply, Exception) else {'data': b64encode(reply).decode()} for reply in replies]
+            return work.fetch(item, self.setup.root / 'pictures'), [call.args[0] for call in office.post.call_args_list]
+
+    def test_they_get_a_name_from_this_host(self):
+        found, asked = self.fetch(self.JPEG, self.JPEG, rows=((7, False), (9, True)))
+        self.assertEqual([path.name for path in found], ['1.jpg', '2.jpg'])
+        self.assertEqual(found[0].read_bytes(), self.JPEG)
+        self.assertTrue(asked[0].endswith('/pictures/7/') and asked[1].endswith('/pictures/9/'))
+
+    def test_it_tries_again_when_office_is_busy(self):
+        self.assertEqual(len(self.fetch(OfficeError('busy', 500), self.JPEG)[1]), 2)
+
+    def test_what_is_not_a_picture_stops_the_work(self):
+        for number, reply in enumerate((b'<svg onload=x>', self.JPEG + b'x' * worker.MOST_PICTURE, OfficeError('not accepted', 400))):
+            with self.subTest(number=number), self.assertRaises(agent.AgentError):
+                self.fetch(reply)
+            shutil.rmtree(self.setup.root / 'pictures')
 
 
 class OfficeTests(Case):

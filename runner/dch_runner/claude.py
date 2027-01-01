@@ -12,6 +12,7 @@ SCHEMA = '/tmp/schema.json'
 # Aliases the program resolves to its latest model of each family.
 MODELS = ('opus', 'sonnet', 'haiku', 'fable')
 WINDOWS = {'session': 'session', 'weekly_all': 'week'}
+ATTACHES = False  # It opens the pictures it needs, so the others cost nothing.
 SIGN_IN_FROM_OFFICE = False  # Its terms do not let other applications relay the sign-in.
 
 
@@ -88,6 +89,8 @@ def arguments(account, job):
             '--restricted', '--tools', '' if job.kind == 'manage' else 'Read,Glob,Grep', '--strict-mcp-config',
             '--disable-slash-commands', '--permission-prompts', 'none',
             '--no-session-persistence', '--max-turns', '60', '--json-schema', json.dumps(schema(job))]
+    if job.pictures and job.kind != 'manage':
+        args += ['--add-dir', jail.PICTURES]
     if model := job.model or account.model:
         args += ['--model', model]
     if job.effort:
@@ -106,7 +109,8 @@ def progress(message):
         elif block.get('type') == 'tool_use':
             target = block.get('input') or {}
             if block.get('name') == 'Read':
-                yield plain('Reads ' + str(target.get('file_path', '')).removeprefix(jail.WORK + '/'))
+                name = str(target.get('file_path', ''))
+                yield plain('Looks at a picture' if name.startswith(jail.PICTURES + '/') else 'Reads ' + name.removeprefix(jail.WORK + '/'))
             elif block.get('name') in ('Glob', 'Grep'):
                 yield plain('Searches ' + str(target.get('pattern', '')))
 

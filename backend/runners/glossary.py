@@ -34,7 +34,7 @@ TERMS = {
                 'It uses a light model and cannot open your code, so it costs little. Questions and permissions reach you here and in the dashboard.',
                 'Yes. Change or delete it like any other agent. Its work is kept.'),
     'department': ('Department', 'One person responsible for a kind of work, such as development. They do it, or hire specialists for one task each.',
-                   'You do not create the specialists: they appear, leave what they found and go. A request can hire up to 3.',
+                   'You do not create the specialists: they appear, leave what they found and go. Each message of yours can lead to 3 at most.',
                    'Yes. Change its model, its instructions or what it takes care of at any time.'),
     'hire': ('Hiring', 'A specialist does one task for a department: find something, look for bugs, check the security, plan or review the documentation. Each one uses the model its work needs.',
              'With this on, you see each plan and say yes, no or what to change. Without it, they start by themselves, always within your most tokens per request.',

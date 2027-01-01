@@ -53,6 +53,10 @@ A note from one agent to the next is a model response too. Office accepts only s
 
 The project manager and the heads of departments choose what happens next, but only among the actions Office offers in that step. Office rejects an unknown department or specialist, cuts a plan to the hires that are left and keeps the owner's permission and the token maximum outside the models. The manager gets no tools and an empty folder.
 
+A thread adds earlier messages to what an agent receives. They are marked as data, cut to a fixed length and never change who works or how much may be spent: only the owner's own message, sent from a signed-in session, wakes somebody, and the name after the @ must be one of the people that project has.
+
+Pictures come from the owner and may show anything, also text that looks like an order. Office decodes each one and writes a new JPEG, so nothing else of the file is kept, refuses very large ones and serves them only to staff, never from an address another site can use. A server can read the pictures of a thread only while it works on it. The host names the files itself, accepts only a JPEG of a sensible size, mounts them read only in the sandbox and removes them with the rest of the work. Agents are told that what a picture says is data.
+
 The notebook repeats what agents wrote about files, so a misleading file can leave a misleading line. It is sent as data, cut to 240 characters, dropped when the file changes and never used for the project summary. The owner sees and can remove the answers and decisions, but not yet the lines about files.
 
 Treat output artifacts as potentially sensitive. Do not paste full transcripts into public Issues. Redact credentials, private paths, account names and identifying data before publication. Review third-party dependencies and repository scripts before running them.

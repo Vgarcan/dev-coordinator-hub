@@ -3,6 +3,7 @@
 A runner calls these routes with its own token. The administrator gate skips this
 namespace, so every view here must be wrapped in ``runner_view``.
 """
+from base64 import b64encode
 import hashlib
 import json
 import re
@@ -19,7 +20,7 @@ from django.views.decorators.csrf import csrf_exempt
 
 from . import alerts, budgets, desk, notebook, prices, relays, undo as going_back
 from .cards import brief, clean_answer, clean_card, clean_note
-from .models import CODE_LIFETIME, WINDOWS, Account, History, Job, JobEvent, Project, Provider, Runner, Start, Undo
+from .models import CODE_LIFETIME, WINDOWS, Account, History, Job, JobEvent, Picture, Project, Provider, Relay, Runner, Start, Undo
 from .relays import notes_for, turn
 
 MAX_BODY = 512 * 1024
@@ -428,7 +429,6 @@ def claim(runner, body):
     """Hand over the oldest queued job. A runner works on one job at a time."""
     reply = {'job': None, 'sync': runner.sync_wanted, **errands(runner)}
     mine = Job.objects.filter(project__runner=runner)
-    desk.wake(runner)
     if not mine.filter(state__in=Job.OPEN).exists():
         return JsonResponse(reply)
     now = timezone.now()
@@ -456,6 +456,16 @@ def claim(runner, body):
         'notes': notes_for(job), 'turn': turn(job), **desk.offer(job),
         'max_used': accounts[job.account].max_used if job.account in accounts else {},
     }})
+
+
+@runner_view
+def picture(runner, body, key, pk):
+    """One picture of the thread, for the agent that is working on it now."""
+    job = own_job(runner, key)
+    found = Picture.objects.filter(pk=pk, relay=job.relay_id).first() if job.relay_id and job.state == Job.State.RUNNING else None
+    if not found:
+        raise BadRequest('Unknown picture')
+    return JsonResponse({'data': b64encode(found.data).decode()})
 
 
 def own_job(runner, key):
@@ -513,6 +523,7 @@ def finish(runner, body, key):
         if changed:
             notebook.learn(job.project, body.get('result'), body.get('stale'))
         if changed and job.relay_id:
+            Relay.objects.filter(pk=job.relay_id).update(moved=values['finished'])
             job.refresh_from_db()
             (desk if job.relay.managed else relays).advance(job)
     if changed:

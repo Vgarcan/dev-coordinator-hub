@@ -4,10 +4,10 @@ from django.db.models import Count, Q
 from django.shortcuts import render
 from django.views.decorators.http import require_POST
 
-from runners import lists
+from runners import lists, threads
 from runners.models import Account, Agent, Job
-from runners.office import ANSWERS, CHOSEN, REVIEW, Activity, active, chosen, mark_read, next_step, requests, selected, tiles
-from runners.views import back
+from runners.office import CHOSEN, REVIEW, Activity, active, chosen, mark_read, next_step, requests, selected, tiles
+from runners.views import back, fix_url
 
 COLUMN = 10  # Cards of each column of the board. The list has the rest.
 
@@ -50,7 +50,7 @@ def task_list(request):
     if agent:
         everything = everything.filter(agent=agent)
     if query:
-        everything = everything.filter(Q(prompt__icontains=query) | Q(project__key__icontains=query) | Q(agent__icontains=query))
+        everything = everything.filter(Q(prompt__icontains=query) | Q(relay__prompt__icontains=query) | Q(project__key__icontains=query) | Q(agent__icontains=query))
     counts = everything.aggregate(all=Count('pk'), queued=Count('pk', filter=Q(state=Job.State.QUEUED)), **{key: Count('pk', filter=rule) for key, (_, rule) in FILTERS.items()})
     status = status if status in FILTERS else ''
     jobs = everything.filter(FILTERS[status][1]) if status else everything
@@ -74,20 +74,20 @@ def task_list(request):
 
 @staff_member_required
 def conversations(request):
-    """What was asked and what was answered: the list, and one of them open beside it. A phone shows one or the other."""
+    """Every thread, the one that moved last first, and one of them open beside the list. A phone shows one or the other."""
     query, wanted = lists.words(request), lists.key(request, 'open')
-    jobs = requests(selected(request)).filter(ANSWERS)
+    found = threads.inbox(selected(request))
     if query:
-        jobs = jobs.filter(Q(prompt__icontains=query) | Q(project__key__icontains=query) | Q(agent__icontains=query) | Q(result__answer__icontains=query))
-    opened = jobs.filter(pk=wanted).first() if wanted else None
+        found = threads.search(found, query)
+    opened = found.filter(pk=wanted).first() if wanted else None
     if opened:
-        mark_read(pk=opened.pk)
-    # Only the open one needs its answer. The list goes without them.
-    page = lists.page(request, jobs.defer('result', 'instructions'), 20, opened and jobs.filter(created__gt=opened.created).count())
+        mark_read(relay=opened)
+    page = lists.page(request, found, 20, opened and found.filter(moved__gt=opened.moved).count())
     reading = opened or next(iter(page), None)
     return render(request, 'dashboard/conversations.html', {
-        'page': page, 'search': query, 'opened': opened, 'reading': reading,
-        'newer': reading and jobs.filter(created__gt=reading.created).last(), 'older': reading and jobs.filter(created__lt=reading.created).first()})
+        'page': page, 'search': query, 'opened': opened, 'reading': reading, **(threads.context(request, reading) if reading else {}),
+        'fix_url': reading and fix_url(reading.last),
+        'newer': reading and found.filter(moved__gt=reading.moved).last(), 'older': reading and found.filter(moved__lt=reading.moved).first()})
 
 
 @staff_member_required

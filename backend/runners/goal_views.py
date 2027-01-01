@@ -36,7 +36,7 @@ def goal(request, pk):
     return render(request, 'runners/goal.html', {
         'goal': item, 'project': item.project, 'jobs': requests(item.project).filter(relay__goal=item)[:10], 'states': Goal.State.choices,
         'can_ask': bool(manager and manager.account.ready and item.project.usable and item.project.runner.manages),
-        'busy': item.project.jobs.filter(state__in=Job.OPEN).exists(), 'full': item.total >= goals.CRITERIA})
+        'full': item.total >= goals.CRITERIA})
 
 
 def read(request, project):

@@ -86,8 +86,10 @@
       const address = result.response.url + url.hash;
       if (push) history.pushState({}, '', address);
       show(result);
-      const target = url.hash && document.getElementById(url.hash.slice(1));
+      const target = url.hash ? document.getElementById(url.hash.slice(1)) : null;
+      const reader = target?.closest('.rn-reader');
       if (!stay) target ? target.scrollIntoView() : window.scrollTo(0, 0);
+      else if (reader) reader.scrollTop = target.getBoundingClientRect().top - reader.getBoundingClientRect().top;
       main.focus({preventScroll: true});
     } catch {
       if (!current.signal.aborted) fail('This could not be loaded. Check your connection.', url.href);
@@ -123,6 +125,7 @@
       show(result);
       // An action on a list leaves you where you were, with its result in sight.
       window.scrollTo(0, same ? height : 0);
+      if (form.id === 'reply') document.getElementById('reply')?.scrollIntoView({block: 'nearest'});
       main.focus({preventScroll: true});
     } catch {
       fail('There is no connection. It may or may not have arrived: look in Work items before repeating it.', location.href);
@@ -226,6 +229,7 @@
     const copy = node.cloneNode(true);
     all('[data-glyph]', copy).forEach(icon => icon.replaceChildren());
     all('details', copy).forEach(item => { item.open = false; });
+    all('[data-previews]', copy).forEach(row => { row.replaceChildren(); });
     all('[data-copy], [data-idea], [data-recipe]', copy).forEach(button => { button.hidden = true; });
     all('[name=csrfmiddlewaretoken]', copy).forEach(token => token.setAttribute('value', ''));
     return copy.outerHTML;
@@ -245,7 +249,8 @@
           let changed = false;
           for (const old of regions) {
             const fresh = page.getElementById(old.id);
-            if (!fresh || !old.isConnected || old.contains(document.activeElement) && document.activeElement.matches('input, select, textarea')) continue;
+            // What someone is writing or has just attached is never taken away.
+            if (!fresh || !old.isConnected || all('input[type=file]', old).some(item => item.files.length) || old.contains(document.activeElement) && document.activeElement.matches('input, select, textarea')) continue;
             if (plain(old) === plain(fresh)) continue;
             all('details[id][open]', old).forEach(item => { const same = page.getElementById(item.id); if (same) same.open = true; });
             old.replaceWith(document.importNode(fresh, true));

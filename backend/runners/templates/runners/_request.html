@@ -1,17 +1,17 @@
 {% load office %}  <section class="dc-panel" id="request" {% if open_job %}data-live{% endif %}><header class="dc-panel-head"><h2>{% if manager %}Ask one agent yourself{% else %}New request{% endif %}{% why 'request' %}</h2><span class="dc-tag">Read only</span></header>
     <div class="dc-panel-inner">
-    {% if open_job %}<div class="dc-filter-actions"><span>{{ open_job.agent }} {% if open_job.state == 'running' %}is working on it.{% elif open_job.waiting %}has it in the queue. {{ open_job.waiting }}{% else %}has it in the queue.{% endif %}</span><a class="dc-button dc-button-primary" href="{{ open_job.url }}">See current work</a></div>
-    {% elif project.runner.outdated %}<p>The program on {{ project.runner.name }} is out of date. Update it in its terminal with <code>runner/install.sh</code>.</p>
+    {% if open_job %}<div class="dc-filter-actions"><span>{{ open_job.agent }} {% if open_job.state == 'running' %}is working on it.{% elif open_job.waiting %}has it in the queue. {{ open_job.waiting }}{% else %}has it in the queue.{% endif %}</span><a class="dc-button dc-button-primary" href="{{ open_job.url }}">See current work</a></div>{% endif %}
+    {% if project.runner.outdated %}<p>The program on {{ project.runner.name }} is out of date. Update it in its terminal with <code>runner/install.sh</code>.</p>
     {% elif not project.available %}<p>The server no longer offers this project.</p>
     {% elif not project.enabled %}<p>This project is disabled. <a href="{% url 'runners:settings' %}?tab=projects">Enable it in Settings</a>.</p>
     {% elif not project.commit %}<p>The repository has no commits yet. Agents read the last one.</p>
     {% elif agents %}
-      <form class="rn-form" method="post" action="{% url 'runners:request' project.pk %}">{% csrf_token %}
+      <form class="rn-form" method="post" enctype="multipart/form-data" action="{% url 'runners:request' project.pk %}">{% csrf_token %}
         <div class="rn-full"><label for="agent">Agent</label><select id="agent" name="agent">{% for agent in agents %}<option value="{{ agent.pk }}" data-role="{{ agent.role }}" {% if agent.name == chosen_agent %}selected{% endif %}>{{ agent.name }} · {{ agent.account.get_provider_display }}{% if agent.effective_model %} {{ agent.effective_model }}{% endif %}{% if agent.effort %}, {{ agent.get_effort_display|lower }} effort{% endif %}</option>{% endfor %}</select></div>
         <div class="rn-full"><label for="prompt">Request</label>
           <div class="dc-chips rn-ideas">{% for key, idea in ideas.items %}<button type="button" data-idea="{{ idea.2 }}" data-role="{{ idea.0 }}" hidden>{{ idea.1 }}</button>{% endfor %}</div>
           <textarea id="prompt" name="prompt" rows="4" maxlength="8000" data-draft="{% if manager %}direct-{% endif %}{{ project.pk }}" placeholder="Example: explain how the total of an order is calculated">{{ direct_prompt }}</textarea></div>
-        <button class="dc-button dc-button-primary" name="kind" value="ask">Send request</button>
+        {% include 'runners/_pictures.html' %}<button class="dc-button dc-button-primary" name="kind" value="ask">Send request</button>
         <button class="dc-button" name="kind" value="card">{% if project.card %}Update summary{% else %}Get summary{% endif %}</button>
         <p class="rn-help rn-full">It reads the last {% why 'commit' 'commit' %} and answers here. It cannot change {% why 'read' 'anything.' %}{% if project.dirty %} You have uncommitted changes it will not see.{% endif %}</p>
         {% if agents|length > 1 %}{% if project.runner.relays %}<details class="rn-full rn-relay" id="turns" {% if again %}open{% endif %}><summary>Use several agents in turns</summary>

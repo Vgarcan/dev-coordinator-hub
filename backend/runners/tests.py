@@ -1,3 +1,4 @@
+from base64 import b64decode
 from datetime import timedelta
 from html.parser import HTMLParser
 from importlib import import_module
@@ -18,7 +19,7 @@ from uuid import uuid4
 
 from allauth.mfa.models import Authenticator
 from allauth.mfa.totp.internal.auth import TOTP, format_hotp_value, generate_totp_secret, hotp_value
-from config.view_tests import isolated_views
+from config.view_tests import isolated_views, make_job
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -64,7 +65,7 @@ class Base(TestCase):
         self.staff = User.objects.create_superuser('owner', password='x')
 
     def job(self, **values):
-        return Job.objects.create(**{'project': self.project, 'account': 'personal', 'requested_by': 'owner', **values})
+        return make_job(**{'project': self.project, 'account': 'personal', 'requested_by': 'owner', **values})
 
     def call(self, name, body=None, token=TOKEN, **kwargs):
         return self.client.post(reverse('runner_api:' + name, kwargs=kwargs), json.dumps(body or {}),
@@ -79,7 +80,7 @@ class ProtocolTests(Base):
         for route in api_urls.urlpatterns:
             if route.name == 'pair':
                 continue  # Closed unless the owner opens it. See PairingTests.
-            kwargs = {'key': uuid4()} if 'uuid' in str(route.pattern) else {}
+            kwargs = {name: uuid4() if name == 'key' else 1 for name in route.pattern.converters}
             with self.subTest(route=route.name):
                 self.assertTrue(route.callback.runner_only)
                 for token in ('', 'x' * 43, digest(TOKEN)):
@@ -144,7 +145,7 @@ class ProtocolTests(Base):
         self.assertEqual({key: job[key] for key in job if key != 'id'}, {
             'project': 'code/app', 'account': 'personal', 'kind': 'ask', 'model': 'opus', 'effort': 'high',
             'instructions': 'Eres Ana', 'prompt': '¿Qué es?', 'language': 'English', 'timeout_minutes': 7,
-            'brief': '', 'max_used': {}, 'notes': '', 'turn': {}, 'known': [], 'decided': ''})
+            'brief': '', 'max_used': {}, 'notes': '', 'turn': {}, 'known': [], 'decided': '', 'comments': '', 'thread': '', 'pictures': [], 'task': '', 'goal': ''})
 
     def reading(self, *used, ago=0, resets=3600):
         now = int(time.time())
@@ -668,7 +669,7 @@ class RelayTests(Base):
         self.assertIsNone(self.call('claim').json()['job'])
         self.assertEqual((relay.state, relay.used, relay.names), ('done', (3300, 0), 'Ana → Eva → Leo'))
         page = self.client.get(reverse('runners:relay', args=[relay.pk]))
-        for words in ('<strong>so</strong>', 'Who may cancel?', '3.3k of 100k tokens used', 'Repeat this one'):
+        for words in ('<strong>so</strong>', 'Who may cancel?', '3.3k of 100k tokens used', 'Ask again in a new thread'):
             self.assertContains(page, words)
 
     def test_what_cannot_start(self):
@@ -680,10 +681,7 @@ class RelayTests(Base):
         Runner.objects.update(version='0.3.0')
         self.assertContains(self.send(), 'too old')
         self.assertContains(self.client.get(self.page), 'update the program on casa')
-        Runner.objects.update(version='0.4.0')
-        self.job()
-        self.assertContains(self.send(), 'already has work in progress')
-        self.assertEqual((Relay.objects.count(), Job.objects.count()), (0, 1))
+        self.assertEqual((Relay.objects.count(), Job.objects.count()), (0, 0))
 
     def test_it_waits_when_the_owner_wants_to_read_each_note(self):
         self.send(review='on')
@@ -697,10 +695,6 @@ class RelayTests(Base):
         listed = self.client.get('/tasks/?status=review')
         self.assertContains(listed, 'Waiting for you')
         self.assertContains(listed, 'To review <b class="dc-badge">1</b>')
-        # Other work may go first. The relay then continues from its note.
-        other = self.job()
-        self.assertContains(self.act('relay-continue', relay), 'Continue when it ends')
-        other.delete()
         self.act('relay-continue', relay)
         self.act('relay-continue', relay)
         self.assertEqual(relay.jobs.count(), 2)
@@ -730,7 +724,7 @@ class RelayTests(Base):
         self.work('failed', error='limit', result={})
         self.assertIsNone(self.call('claim').json()['job'])
         page = self.client.get(reverse('runners:relay', args=[relay.pk]))
-        self.assertContains(page, 'Eva could not finish')
+        self.assertContains(page, 'Could not finish.')
         self.assertContains(page, 'Try again with Eva')
         Account.objects.filter(name='personal').update(ready=False)
         self.assertContains(self.act('relay-continue', relay), 'not available right now')
@@ -910,7 +904,7 @@ class GoalTests(Base):
         goal, other = self.goal(why='They write to us'), self.goal('Faster home')
         self.post('criterion', goal.criteria.first().pk)
         page = self.post('talk', self.project.pk, prompt='What is missing?', goal=goal.pk)
-        self.assertContains(page, 'For the goal')
+        self.assertContains(page, f'<dt>Goal</dt><dd><a href="{reverse("runners:goal", args=[goal.pk])}">')
         self.assertEqual(Goal.objects.get(pk=goal.pk).state, 'active')
         self.assertContains(self.client.get(reverse('runners:goals')), 'is about to start')
         job = self.call('claim').json()['job']
@@ -1106,8 +1100,8 @@ class StartTests(Base):
 
 
 @isolated_views
-class OfficeTests(Base):
-    """The owner talks to a project manager, and a department hires what it needs."""
+class OfficeCase(Base):
+    """A project with its manager and one department, and a runner that is a direct call."""
     BLANK = {'answer': '', 'question': '', 'options': [], 'suggestion': '', 'learned': []}
     NOTE = {'summary': 'Orders live in **shop/orders.py**', 'files': [], 'open': [],
             'learned': [{'path': 'shop/orders.py', 'blob': 'b1', 'about': 'Creates orders'}]}
@@ -1142,6 +1136,10 @@ class OfficeTests(Base):
 
     HIRES = [{'who': 'Explorer', 'task': 'Find where orders change'}, {'who': 'Reviewer', 'task': 'Look for bugs there'}]
 
+
+class OfficeTests(OfficeCase):
+    """The owner talks to a project manager, and a department hires what it needs."""
+
     def test_setting_it_up_creates_two_people_once(self):
         self.post('set-up', self.project.pk, account=self.account.pk)
         self.assertEqual(sorted(Agent.objects.exclude(post='').values_list('name', 'post', 'model', 'effort')), [
@@ -1153,6 +1151,8 @@ class OfficeTests(Base):
         self.assertContains(self.post('set-up', self.project.pk, account='x'), 'Choose an account')
 
     def test_from_the_request_to_the_answer(self):
+        self.assertFalse(Project.objects.get().ask_first)
+        self.post('limits', self.project.pk, budget='100000', ask_first='on')
         relay = self.talk()
         manager = self.work('assign', department='Development')
         self.assertEqual((manager['kind'], manager['model'], manager['prompt']), ('manage', 'haiku', 'Can customers cancel an order?'))
@@ -1178,7 +1178,7 @@ class OfficeTests(Base):
         self.assertEqual((relay.state, relay.used, relay.jobs.count()), ('done', (5000, 0), 5))
         page = self.client.get(reverse('runners:relay', args=[relay.pk]))
         self.assertContains(page, '<td><code>a.py</code></td>')
-        self.assertContains(page, 'Development answers')
+        self.assertContains(page, 'passed it to Development')
         self.assertContains(self.client.get('/tasks/'), 'All 1<')
         self.assertContains(self.client.get('/conversations/'), 'Development')
         self.assertContains(self.client.get('/activity/'), 'passed it to Development')
@@ -1238,9 +1238,10 @@ class OfficeTests(Base):
         self.assertEqual(self.work('answer', answer='x')['decided'], '')
 
     def test_another_plan_on_request(self):
+        Project.objects.update(ask_first=True)
         relay = self.assigned()
         self.work('hire', hires=self.HIRES)
-        self.post('comment', relay.pk, text='Without the reviewer')
+        self.post('reply', relay.pk, text='Without the reviewer')
         again = self.work('hire', hires=self.HIRES[:1])
         self.assertIn('Without the reviewer', again['comments'])
         self.assertEqual(again['office']['hires'], 3)
@@ -1250,19 +1251,19 @@ class OfficeTests(Base):
 
     def test_comments_are_read_between_steps(self):
         relay = self.assigned()
-        self.post('comment', relay.pk, text='Look at refunds too')
+        self.post('reply', relay.pk, text='Look at refunds too')
         self.assertContains(self.client.get(reverse('runners:relay', args=[relay.pk])), 'Not read yet')
         job = self.call('claim').json()['job']
         self.assertIn('Look at refunds too', job['comments'])
         # One that arrives while the answer is being written gets another round.
-        self.post('comment', relay.pk, text='And in Spanish')
+        self.post('reply', relay.pk, text='And in Spanish')
         self.call('finish', {'state': 'done', 'tokens': {'input': 1, 'cached': 0, 'output': 1},
                              'result': {**self.BLANK, 'action': 'answer', 'answer': 'First version'}}, key=job['id'])
         again = self.work('answer', answer='Final')
         self.assertIn('And in Spanish', again['comments'])
         self.assertIn('First version', again['notes'])
         self.assertEqual(Relay.objects.get().state, 'done')
-        self.assertContains(self.post('comment', relay.pk, text='Late'), 'already ended')
+        self.assertContains(self.post('reply', relay.pk, text='Late'), 'too old to go on')
 
     def test_only_what_was_offered_is_accepted(self):
         Project.objects.update(ask_first=False)
@@ -1294,16 +1295,15 @@ class OfficeTests(Base):
         self.post('relay-continue', relay.pk)
         self.assertEqual(self.call('claim').json()['job']['kind'], 'lead')
 
-    def test_an_answer_waits_for_its_turn(self):
-        relay = self.assigned()
+    def test_work_is_done_in_the_order_it_was_asked(self):
+        self.assigned()
         self.work('ask', question='Which one?')
-        other = self.job(kind='ask', prompt='x', agent='Ana')
+        other = self.talk('Another thing')
+        self.assertEqual(Relay.objects.count(), 2)
+        self.talk('Another thing')  # Two taps are one request.
+        self.assertEqual(Relay.objects.count(), 2)
         self.post('answer', Entry.objects.get().pk, answer='The first')
-        self.assertEqual(Relay.objects.get().state, 'queued')
-        self.assertContains(self.client.get(reverse('runners:relay', args=[relay.pk])), 'continues when the current work ends')
-        job = self.call('claim').json()['job']
-        self.assertEqual(job['id'], str(other.pk))
-        self.call('finish', {'state': 'done', 'result': {'answer': 'x'}}, key=job['id'])
+        self.assertEqual(self.work('assign', department='Development')['prompt'], other.prompt)
         self.assertIn('The first', self.work('answer', answer='Done')['comments'])
 
     def test_files_are_read_once_while_they_do_not_change(self):
@@ -1354,10 +1354,205 @@ class OfficeTests(Base):
         self.work('ask', question='Which?')
         entry = Entry.objects.get()
         for name, key in (('set-up', self.project.pk), ('talk', self.project.pk), ('limits', self.project.pk), ('answer', entry.pk),
-                          ('comment', relay.pk), ('forget', entry.pk)):
+                          ('reply', relay.pk), ('forget', entry.pk)):
             address = reverse('runners:' + name, args=[key])
             self.assertEqual(Client().post(address).status_code, 302, name)
             self.assertEqual(self.client.get(address).status_code, 405, name)
+
+
+class ThreadTests(OfficeCase):
+    """A request is a conversation: the owner writes at any time, and one agent goes on from there."""
+
+    def setUp(self):
+        super().setUp()
+        Runner.objects.update(version='0.16.0')
+
+    def answered(self, text='No, not yet.'):
+        relay = self.assigned()
+        self.work('answer', answer=text)
+        return relay
+
+    def say(self, text, to='', **more):
+        return self.post('reply', Relay.objects.last().pk, text=text, to=to, **more)
+
+    def direct(self, answer='Yes'):
+        job = self.call('claim').json()['job']
+        self.assertEqual(self.call('finish', {'state': 'done', 'result': {'answer': answer}, 'tokens': {'input': 10, 'cached': 0, 'output': 0}}, key=job['id']).status_code, 200)
+        return job
+
+    def shot(self, size=(3000, 1500), kind='PNG', name='error.png'):
+        out = io.BytesIO()
+        picture, exif = Image.new('RGB', size, 'navy'), Image.Exif()
+        exif[0x010F] = 'A private camera'
+        picture.save(out, kind, exif=exif)
+        return SimpleUploadedFile(name, out.getvalue(), 'image/png')
+
+    def test_it_goes_on_after_the_answer(self):
+        relay = self.answered()
+        self.assertContains(self.say('Then plan how to do it'), 'Then plan how to do it')
+        relay.refresh_from_db()
+        self.assertEqual((relay.round, relay.state, relay.used, relay.number), (2, 'running', (0, 0), 1))
+        manager = self.work('assign', department='Development')
+        self.assertEqual((manager['kind'], manager['prompt'], manager['comments'], manager['notes']), ('manage', 'Then plan how to do it', '', ''))
+        self.assertEqual(manager['thread'], 'The person responsible: Can customers cancel an order?\n\nDevelopment: No, not yet.')
+        self.assertTrue(manager['office']['informed'])
+        self.assertEqual(self.work('answer', answer='In two steps.')['prompt'], 'Then plan how to do it')
+        # One thread everywhere, with the name it was born with.
+        page = self.client.get(reverse('runners:relay', args=[relay.pk]))
+        text = page.content.decode()
+        self.assertLess(text.index('No, not yet.'), text.index('Then plan how to do it'))
+        self.assertLess(text.index('Then plan how to do it'), text.index('In two steps.'))
+        self.assertContains(page, '<h1>Can customers cancel an order?</h1>')
+        self.assertContains(self.client.get('/tasks/'), 'All 1<')
+        inbox = self.client.get('/conversations/')
+        self.assertEqual([item.pk for item in inbox.context['page']], [relay.pk])
+        self.assertContains(inbox, 'In two steps.')
+        self.assertContains(self.client.get('/conversations/?q=two+steps'), 'Can customers cancel')
+        self.assertContains(self.client.get('/conversations/?q=nowhere'), 'Nothing matches')
+
+    def test_the_owner_chooses_who_answers(self):
+        self.answered()
+        self.say('@development and refunds?')
+        self.assertEqual(self.work('answer', answer='No')['kind'], 'lead')
+        self.say('Is it safe?', to='Reviewer')
+        job = self.direct('It is')
+        self.assertEqual((job['kind'], job['model'], job['effort'], job['prompt']), ('ask', 'sonnet', 'high', 'Is it safe?'))
+        self.assertIn('Development: No', job['thread'])
+        self.say('Mail me at me@Reviewer.test, @Nobody', to='Stranger')  # Names nobody, so the manager reads it.
+        self.assertEqual(self.work('answer', answer='x')['kind'], 'manage')
+        page = self.client.get(reverse('runners:relay', args=[Relay.objects.get().pk]))
+        self.assertContains(page, 'Reviewer</strong>')
+        self.assertEqual(page.context['usual'], 'Project manager')
+        self.assertIn('Ana', page.context['people'])
+
+    def test_a_new_request_can_name_somebody_too(self):
+        self.talk('@Development look at the cart')
+        self.assertEqual(self.work('answer', answer='x')['kind'], 'lead')
+
+    def test_a_note_wakes_nobody(self):
+        self.answered()
+        self.say('I will ask the clinic', to='-')
+        self.assertIsNone(self.call('claim').json()['job'])
+        self.assertEqual(Relay.objects.get().state, 'done')
+        self.say('They said yes')
+        self.assertIn('I will ask the clinic', self.work('answer', answer='x')['thread'])
+
+    def test_it_goes_on_after_a_stop_a_failure_or_an_end(self):
+        relay = self.assigned()
+        job = self.call('claim').json()['job']
+        self.call('finish', {'state': 'failed', 'error': 'timeout'}, key=job['id'])
+        self.say('Only the cart, then')
+        self.assertEqual(self.work('ask', question='Which one?')['prompt'], 'Only the cart, then')
+        self.say('The small one')  # Writing answers the question that is waiting.
+        self.assertEqual(Entry.objects.get(kind='question').answer, 'The small one')
+        self.client.post(reverse('runners:cancel', args=[Relay.objects.get().last.pk]))
+        self.say('Forget that. What is missing?')
+        self.assertEqual(self.work('answer', answer='x')['office']['questions'], 3)
+        self.assertEqual(Relay.objects.get(pk=relay.pk).state, 'done')
+
+    def test_writing_gives_the_same_maximum_again(self):
+        self.post('limits', self.project.pk, budget='50000')
+        self.talk()
+        self.work('assign', department='Development', tokens=60_000)
+        self.assertEqual(Relay.objects.get().hold, 'budget')
+        self.say('Be brief')
+        self.assertEqual(Relay.objects.get().max_tokens, 110_000)
+        self.assertIn('Be brief', self.work('answer', answer='x', tokens=60_000)['comments'])
+        self.say('And the rest?')
+        self.assertEqual((Relay.objects.get().max_tokens, Relay.objects.get().used), (50_000, (0, 0)))
+
+    def test_while_they_work_the_one_named_reads_it_next(self):
+        self.assigned()
+        job = self.call('claim').json()['job']
+        self.say('@Reviewer look at it afterwards')
+        self.call('finish', {'state': 'done', 'result': {**self.BLANK, 'action': 'answer', 'answer': 'Here it is'}, 'tokens': {'input': 1, 'cached': 0, 'output': 1}}, key=job['id'])
+        job = self.direct()
+        self.assertEqual(job['kind'], 'ask')
+        self.assertIn('look at it afterwards', job['comments'])
+        self.assertIn('Here it is', job['notes'])
+
+    def test_agents_in_turns_become_a_conversation(self):
+        second = Agent.objects.create(name='Eva', account=self.account, project=self.project)
+        self.post('request', self.project.pk, kind='relay', prompt='How do orders work?', max_tokens='100000', step1=self.agent.pk, step2=second.pk)
+        self.work()
+        self.direct('With a cart')
+        self.say('And without an account?', to='Eva')
+        job = self.direct()
+        self.assertEqual((job['kind'], job['turn']), ('ask', {}))
+        self.assertIn('Eva: With a cart', job['thread'])
+
+    def test_without_a_manager_the_same_agent_goes_on(self):
+        Agent.objects.exclude(post='').delete()
+        self.post('request', self.project.pk, kind='ask', prompt='What is it?', agent=self.agent.pk)
+        self.assertEqual(self.direct('A shop')['instructions'], 'Eres Ana')
+        self.say('For whom?')
+        self.assertEqual(self.direct()['instructions'], 'Eres Ana')
+        self.assertContains(self.client.get(reverse('runners:relay', args=[Relay.objects.get().pk])), 'Ana answers')
+
+    def test_agents_never_get_the_whole_thread(self):
+        relay = self.answered('First. ' + 'x' * 5000)
+        for number in range(40):
+            Entry.objects.create(project=self.project, relay=relay, kind='comment', author='owner', text=f'Note {number} ' + 'y' * 900, read=timezone.now())
+        self.say('Go on')
+        thread = self.call('claim').json()['job']['thread']
+        self.assertLess(len(thread), 8000)
+        self.assertTrue(thread.startswith('The person responsible: Can customers cancel an order?'))
+        self.assertIn('Older messages are left out', thread)
+        self.assertIn('Note 39', thread)
+        self.assertNotIn('Note 20 ', thread)
+        address = reverse('runners:relay', args=[relay.pk])
+        page = self.client.get(address)
+        self.assertEqual((len(page.context['rows']), page.context['earlier']), (30, 15))
+        self.assertEqual(self.client.get(address + '?more=2').context['earlier'], 0)
+
+    def test_pictures_reach_the_agent_clean_and_small(self):
+        self.post('talk', self.project.pk, prompt='Look at this error', pictures=[self.shot(), self.shot((40, 30), 'JPEG', 'x.jpg')])
+        relay = Relay.objects.get()
+        rows = list(relay.pictures.all())
+        self.assertEqual([(row.width, row.height) for row in rows], [(1568, 784), (40, 30)])
+        self.assertNotIn(b'private camera', bytes(rows[1].data))
+        job = self.call('claim').json()['job']
+        self.assertEqual(job['pictures'], [{'id': row.pk, 'new': True} for row in rows])
+        data = self.call('picture', key=job['id'], pk=rows[0].pk).json()['data']
+        self.assertEqual(Image.open(io.BytesIO(b64decode(data))).size, (1568, 784))
+        other = Relay.objects.create(project=self.project, prompt='x', steps=[], max_tokens=1)
+        stray = other.pictures.create(data=b'x', width=1, height=1)
+        self.assertEqual(self.call('picture', key=job['id'], pk=stray.pk).status_code, 400)
+        self.assertEqual(self.call('picture', key=job['id'], pk=rows[0].pk, token='bad').status_code, 401)
+        other.delete()
+        self.call('finish', {'state': 'done', 'result': {**self.BLANK, 'action': 'assign', 'department': 'Development'}}, key=job['id'])
+        self.assertEqual(self.call('picture', key=job['id'], pk=rows[0].pk).status_code, 400)  # Only while it works.
+        self.post('relay-continue', relay.pk)
+        self.work('answer', answer='Seen')
+        self.say('', pictures=[self.shot((50, 50))])
+        self.assertEqual([row['new'] for row in self.call('claim').json()['job']['pictures']], [False, False, True])
+        address = reverse('runners:picture', args=[rows[0].pk])
+        self.assertContains(self.client.get(reverse('runners:relay', args=[relay.pk])), address)
+        found = self.client.get(address)
+        self.assertEqual((found['Content-Type'], found['X-Content-Type-Options']), ('image/jpeg', 'nosniff'))
+        self.assertEqual(Client().get(address).status_code, 302)
+
+    def test_what_is_not_a_picture_is_refused(self):
+        for files, words in (([SimpleUploadedFile('x.png', b'<svg onload=alert(1)>')], 'not a picture'), ([self.shot((9, 9)) for _ in range(5)], '4 pictures at most')):
+            self.assertContains(self.post('talk', self.project.pk, prompt='Look', pictures=files), words)
+        self.assertFalse(Relay.objects.exists())
+        relay = self.answered()
+        self.assertContains(self.say('See', pictures=[SimpleUploadedFile('x.png', b'no')]), 'not a picture')
+        self.assertContains(self.say(' '), 'Write something first')
+        Runner.objects.update(version='0.15.0')
+        self.assertContains(self.say('See', pictures=[self.shot((9, 9))]), 'too old')
+        self.assertContains(self.say('See'), 'too old')
+        self.assertFalse(relay.entries.exists())  # Nothing is kept halfway.
+
+    def test_old_requests_become_threads(self):
+        self.answered()
+        job = self.job(kind='ask', relay=None, prompt='Alone', agent='Ana', state='done', result={'answer': 'Yes'}, finished=timezone.now())
+        Relay.objects.update(number=0)
+        import_module('runners.migrations.0023_fill_threads').fill(apps, None)
+        job.refresh_from_db()
+        self.assertEqual((job.relay.title, job.step, job.relay.state, sorted(Relay.objects.values_list('number', flat=True))), ('Alone', 1, 'done', [1, 2]))
+        self.assertEqual(job.relay.moved, job.finished)
+        self.assertContains(self.client.get(reverse('runners:relay', args=[job.relay_id])), 'Yes')
 
 
 class PriceTests(SimpleTestCase):
@@ -1918,10 +2113,15 @@ class LongListTests(Base):
         now = timezone.now()
         Job.objects.bulk_create(Job(project=self.project, account='personal', agent='Ana', requested_by='owner', kind='ask' if number % 2 else 'card', state='done',
                                     prompt=f'Request {number}' if number % 2 else '', result={'answer': f'Answer {number}'} if number % 2 else CARD) for number in range(2 * self.MANY))
-        jobs = list(Job.objects.all())
+        jobs, threads = list(Job.objects.all()), []
         for number, job in enumerate(jobs):
             job.created = now - timezone.timedelta(minutes=number)
-        Job.objects.bulk_update(jobs, ['created'], batch_size=300)
+            if job.kind == 'ask':
+                job.step, job.relay = 1, Relay(project=self.project, prompt=job.prompt, requested_by='owner', managed=True, max_tokens=1, number=number + 1,
+                                               moved=job.created, steps=[{'agent': 'Ana', 'account': 'personal', 'part': 'direct'}])
+                threads.append(job.relay)
+        Relay.objects.bulk_create(threads)
+        Job.objects.bulk_update(jobs, ['created', 'relay', 'step'], batch_size=300)
         Entry.objects.bulk_create(Entry(project=self.project, kind=kind, author='Ana', text=f'{kind} {number}', answer=answer, answered=now if answer else None)
                                   for kind, answer in (('question', ''), ('question', 'Yes'), ('decision', '')) for number in range(self.MANY))
         Agent.objects.create(name='Boss', post='manager', project=self.project, account=self.account)
@@ -1960,15 +2160,15 @@ class LongListTests(Base):
         self.assertIn(waiting[437], page.object_list)
 
     def test_threads_open_one_at_a_time(self):
-        found = list(Job.objects.filter(kind='ask'))
+        found = list(Relay.objects.order_by('-moved'))
         page = self.client.get('/conversations/')
         self.assertEqual((page.context['opened'], page.context['reading']), (None, found[0]))  # A computer shows the latest beside the list.
         page = self.client.get('/conversations/', {'open': str(found[437].pk)})
         self.assertEqual((page.context['reading'], page.context['newer'], page.context['older']), (found[437], found[436], found[438]))
         self.assertEqual(page.context['page'].number, 22)
-        self.assertContains(page, found[437].result['answer'])
-        self.assertNotContains(page, found[436].result['answer'] + '<')  # The rest of the list goes without its answers.
-        one = self.client.get('/conversations/', {'q': found[437].result['answer']})
+        self.assertContains(page, found[437].last.result['answer'])
+        self.assertNotContains(page, found[436].last.result['answer'] + '<')  # The rest of the list goes without its answers.
+        one = self.client.get('/conversations/', {'q': found[437].last.result['answer']})
         self.assertIn(found[437], one.context['page'].object_list)
         self.assertLess(one.context['page'].paginator.count, 20)
         for odd in ('x', str(uuid4()), str(Job.objects.filter(kind='card').first().pk)):
@@ -2037,9 +2237,9 @@ class NeedsTests(Base):
                                        seen={'mark': 'e' * 64, 'branch': 'main', 'unsaved': 0, 'more': 0, 'files': []})
 
         for make, spots in (
-                (summary, {**place, 'work': 1, 'work:review': 1}), (lambda: self.relay('plan'), {**place, 'work': 1, 'work:review': 1}),
+                (summary, {**place, 'work': 1, 'work:review': 1}), (lambda: self.relay('plan'), {**place, 'work': 1, 'work:review': 1, 'threads': 1, 'menu': 1}),
                 (question, {**place, 'questions': 1, 'questions:waiting': 1, 'menu': 1}),
-                (held, {**place, 'work': 1, 'work:review': 1, 'questions': 1, 'questions:waiting': 1, 'menu': 1}),
+                (held, {**place, 'work': 1, 'work:review': 1, 'questions': 1, 'questions:waiting': 1, 'threads': 1, 'menu': 1}),
                 (back, {'all': 1, 'projects': 1, mine: 1, mine + ':history': 1}),
                 (lambda: self.job(kind='ask', prompt='x', state='done', result={'answer': 'y'}, finished=timezone.now()), {**place, 'threads': 1, 'menu': 1}),
                 (lambda: self.job(kind='ask', prompt='x', state='failed', error='agent', finished=timezone.now()), {**place, 'work': 1, 'work:failed': 1})):
@@ -2081,9 +2281,9 @@ class NeedsTests(Base):
         first, second, third = answer(), answer(), answer()
         self.assertEqual(self.spots()['threads'], 3)
         self.assertContains(self.client.get('/conversations/'), 'rn-item dc-lit', count=3)  # The list alone does not read them.
-        self.assertContains(self.client.get('/'), '3 not read yet')
+        self.assertContains(self.client.get('/'), '3 to look at')
         self.client.get(first.url)
-        self.client.get('/conversations/', {'open': str(second.pk)})
+        self.client.get('/conversations/', {'open': str(second.relay_id)})
         self.assertEqual(self.client.get(reverse('runners:read', args=[third.pk])).status_code, 405)
         self.assertEqual(self.client.post(reverse('runners:read', args=[third.pk])).status_code, 204)
         self.assertEqual(self.spots(), {})
@@ -2641,6 +2841,7 @@ class EndToEndTests(LiveServerTestCase):
         project = Project.objects.get()
         self.client.post(reverse('runners:enable', args=[project.pk]))
         self.client.post(reverse('runners:set-up', args=[project.pk]), {'account': Account.objects.get(name='personal').pk})
+        Project.objects.update(ask_first=True)
         self.client.post(reverse('runners:talk', args=[project.pk]), {'prompt': 'Why?'})
         for _ in range(2):
             self.round()
@@ -2655,6 +2856,25 @@ class EndToEndTests(LiveServerTestCase):
         self.assertEqual((relay.state, relay.last.result['answer']), ('done', 'final known:yes'))
         self.assertEqual([note.path for note in project.file_notes.all()], ['README.md'])
         self.assertIn('1 files are already known and have not changed.', [event.text for event in relay.last.events.all()])
+
+    def test_a_conversation_with_a_picture_with_the_real_program(self):
+        (self.install.account / 'answers').touch()
+        self.round()
+        project = Project.objects.get()
+        self.client.post(reverse('runners:enable', args=[project.pk]))
+        agent = Agent.objects.create(name='Ana', account=Account.objects.get(name='personal'))
+        out = io.BytesIO()
+        Image.new('RGB', (1200, 800), 'navy').save(out, 'PNG')
+        self.client.post(reverse('runners:request', args=[project.pk]), {
+            'kind': 'ask', 'agent': agent.pk, 'prompt': 'What is wrong here?', 'pictures': SimpleUploadedFile('error.png', out.getvalue(), 'image/png')})
+        self.round()
+        relay = Relay.objects.get()
+        self.assertEqual((relay.state, relay.last.result['answer']), ('done', 'final earlier:no said:no seen: /pictures/1.jpg'))
+        self.client.post(reverse('runners:reply', args=[relay.pk]), {'text': 'And now?'})
+        self.round()
+        relay = Relay.objects.get()
+        self.assertEqual((relay.round, relay.last.prompt, relay.last.result['answer']), (1, 'And now?', 'final earlier:no said:yes seen: /pictures/1.jpg'))
+        self.assertFalse(list((self.install.root / 'state').rglob('*.jpg')))  # They leave with the work.
 
     def test_folder_removed_after_the_request(self):
         self.round()

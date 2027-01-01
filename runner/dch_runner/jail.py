@@ -10,6 +10,7 @@ import shutil
 import subprocess
 
 WORK = '/work'
+PICTURES = '/pictures'
 ACCOUNT = '/account'
 SYSTEM = ('/bin', '/sbin', '/lib', '/lib32', '/lib64')
 ETC = ('ssl', 'pki', 'ca-certificates', 'crypto-policies', 'resolv.conf', 'hosts',

@@ -11,6 +11,7 @@ from django.utils.functional import SimpleLazyObject
 from . import goals, spending
 from .glossary import rows
 from .models import Account, Agent, Change, Goal, Job, Project, Relay, Runner
+from .notebook import ANSWERED
 from .prices import dollars
 
 # Key, words, icon and address of each module. The key also picks its count in the dashboard.
@@ -25,7 +26,7 @@ MODULES = (
 )
 SUMMARIES = Q(kind=Job.Kind.CARD, state=Job.State.DONE, accepted=None)
 # What waits for the owner's decision: a proposed summary, or agents that paused after a note.
-REVIEW = SUMMARIES | Q(state=Job.State.DONE, relay__hold__in=[hold for hold in Relay.Hold.values if hold != Relay.Hold.QUEUE])
+REVIEW = SUMMARIES | Q(state=Job.State.DONE, relay__hold__in=Relay.Hold.values)
 
 
 def active_projects():
@@ -96,16 +97,14 @@ def with_usage(agents, jobs):
 
 
 def waiting_relays(project=None):
-    found = Relay.objects.exclude(hold__in=['', Relay.Hold.QUEUE]).filter(ended=False).select_related('project')
+    found = Relay.objects.exclude(hold='').filter(ended=False).select_related('project')
     return found.filter(project=project) if project else found
 
-
-ANSWERS = Q(state=Job.State.DONE) & (Q(kind=Job.Kind.ASK) | Q(result__action='answer'))
 
 
 def unread(project=None):
     """Answers the owner has not opened yet."""
-    return requests(project).filter(ANSWERS, read=None)
+    return requests(project).filter(ANSWERED, read=None)
 
 
 def mark_read(**which):
@@ -149,14 +148,15 @@ def tiles(project=None):
     jobs, agents = requests(project), team(project).count()
     opened, review = jobs.filter(state__in=Job.OPEN).count(), jobs.filter(REVIEW).count()
     active, waiting, spent = active_projects().count(), goals.questions(project).count(), spending.week(scoped(project))
-    answers, new = jobs.filter(ANSWERS).count(), unread(project).count()
+    threads, new = Relay.objects.filter(**({'project': project} if project else {})).count(), unread(project).count()
+    look = new + waiting_relays(project).count()
     active_goals = Goal.objects.filter(state=Goal.State.ACTIVE, **({'project': project} if project else {'project__enabled': True})).count()
     return {
         'opened': opened, 'review': review, 'waiting': waiting, 'unread': new,
         'tasks': f'{opened} in progress' if opened else f'{jobs.count():,} in total',
         'board': f'{review:,} to review' if review else 'Everything by status',
         'projects': project.title if project else f'{active} enabled',
-        'conversations': f'{new:,} not read yet' if new else f'{answers:,} answer{"" if answers == 1 else "s"}',
+        'conversations': f'{look:,} to look at' if look else f'{threads:,} conversation{"" if threads == 1 else "s"}',
         'agents': f'{agents} in your team',
         'questions': f'{waiting:,} for you' if waiting else 'Nothing to answer',
         'goals': f'{active_goals} in progress' if active_goals else 'What you want to reach',

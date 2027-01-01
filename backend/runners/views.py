@@ -13,9 +13,10 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from . import budgets, desk, git_history, goals, lists, notebook, relays, tabs, undo
+from . import budgets, desk, git_history, goals, lists, notebook, pictures, relays, tabs, threads, undo
+from .faces import PhotoError
 from .glossary import IDEAS
-from .models import HISTORY_SINCE, Account, Agent, History, Job, Project, Relay, Runner
+from .models import HISTORY_SINCE, Account, Agent, History, Job, Picture, Project, Relay, Runner
 from .needs import Needs
 from .office import active_projects, mark_read, next_review, requests, waiting_relays, week_total, with_usage
 from .roles import RECIPES, ROLES
@@ -68,8 +69,9 @@ def project(request, pk):
     recipes = [(name, order) for name, order in RECIPES if {agent.role for agent in agents}.issuperset(order)]
     again = previous.relay if previous else None
     # The order to start from: the one being repeated, or the first usual one this team can do.
-    managed = bool(again and again.managed)
-    again = None if managed else again
+    managed = bool(manager and again and again.managed and again.steps[0]['part'] != 'direct')
+    wording = (again or previous).prompt if previous else ''
+    again = None if again and again.managed else again
     order = ([next((agent.pk for agent in agents if agent.name == plan['agent']), None) for plan in again.steps] if again else
              [next(agent.pk for agent in agents if agent.role == role) for role in recipes[0][1]] if recipes else [])
     # An agent the owner calls directly lives with the team, unless there is nobody else to write to.
@@ -91,9 +93,9 @@ def project(request, pk):
         'accounts': Account.objects.filter(runner=item.runner_id).order_by('-ready', 'name'),
         'goals': list(goals.of(item).filter(state__in=['active', 'planned'])[:6]), 'open_job': open_job, 'picture': History.objects.filter(project=item).first(),
         'study': bool(manager and manager.account.ready and item.usable and not item.card and not jobs),
-        'prompt': previous.prompt if previous and managed else '', 'direct_prompt': previous.prompt if previous and not managed else '',
+        'prompt': wording if managed else '', 'direct_prompt': '' if managed else wording,
         'direct': direct,
-        'chosen_agent': previous.agent if previous else jobs[0].agent if jobs else '',
+        'chosen_agent': previous.relay.steps[0]['agent'] if previous and previous.relay else previous.agent if previous else jobs[0].agent if jobs else '',
     })
 
 
@@ -128,15 +130,20 @@ def request_job(request, pk):
     elif kind == Job.Kind.ASK and not 0 < len(prompt) <= 8000:
         messages.error(request, 'Write the request (8000 characters at most).')
     else:
+        user = request.user.get_username()
         try:
+            if kind == Job.Kind.ASK:
+                shown = pictures.read(request.FILES.getlist('pictures'))
+                if shown and not item.runner.talks:
+                    raise desk.Refused('The program on this server is too old for pictures. Update it first.')
+                return redirect('runners:relay', key=desk.open_request(item, prompt, user, shown=shown, to={**relays.snapshot(agent), 'part': 'direct'}).pk)
             with transaction.atomic():
-                created = Job.objects.create(
-                    project=item, kind=kind, agent=agent.name, account=agent.account.name,
-                    model=agent.effective_model, effort=agent.effort, instructions=agent.instructions,
-                    prompt=prompt if kind == Job.Kind.ASK else '', requested_by=request.user.get_username())
+                created = Job.objects.create(project=item, kind=kind, requested_by=user, **relays.snapshot(agent))
             return redirect('runners:job', key=created.pk)
         except IntegrityError:
-            messages.error(request, 'This project already has work in progress.')
+            messages.error(request, 'Its summary is already on the way.')
+        except (PhotoError, desk.Refused) as error:
+            messages.error(request, str(error))
     return redirect('runners:project', pk=pk)
 
 
@@ -153,12 +160,8 @@ def request_relay(request, item, prompt):
                'Write the request (8000 characters at most).' if not 0 < len(prompt) <= 8000 else
                'Choose one of the maximums.' if top not in map(str, relays.BUDGETS) else '')
     if not problem:
-        try:
-            created = relays.create(item, [ready[value] for value in chosen], prompt, request.user.get_username(),
-                                    int(top), request.POST.get('review') == 'on')
-            return redirect('runners:relay', key=created.pk)
-        except IntegrityError:
-            problem = 'This project already has work in progress.'
+        created = relays.create(item, [ready[value] for value in chosen], prompt, request.user.get_username(), int(top), request.POST.get('review') == 'on')
+        return redirect('runners:relay', key=created.pk)
     messages.error(request, problem)
     return redirect('runners:project', pk=item.pk)
 
@@ -171,31 +174,28 @@ def fix_url(job):
 
 @staff_member_required
 def relay(request, key):
-    """The whole request in one page: who does what, each note, the tokens and the answer."""
-    item = get_object_or_404(Relay.objects.select_related('project__runner'), pk=key)
+    """A thread: everything that was said and done about one request, and the box to go on with it."""
+    item = get_object_or_404(Relay.objects.select_related('project__runner', 'goal'), pk=key)
     mark_read(relay=item)
-    latest = {job.step: job for job in item.jobs.select_related('project').order_by('created')}
-    steps = [{'number': number, 'plan': plan, 'job': latest.get(number)} for number, plan in enumerate(item.steps, 1)]
-    used, silent = item.used
     return render(request, 'runners/relay.html', {
-        'relay': item, 'project': item.project, 'steps': steps, 'job': item.last, 'used': used, 'silent': silent,
-        'comments': item.entries.exclude(kind='decision').exclude(kind='question', answer='').order_by('created'),
-        'review': next_review(item.last) if item.state != 'done' else None,
-        'fix_url': fix_url(item.last), 'events': item.last.events.all() if item.last.is_open else [],
-    })
+        **threads.context(request, item), 'review': next_review(item.last) if item.state != 'done' else None, 'fix_url': fix_url(item.last)})
+
+
+@staff_member_required
+def picture(request, pk):
+    """A picture of a thread. Only for who is signed in, and only as a picture."""
+    found = get_object_or_404(Picture, pk=pk)
+    return HttpResponse(bytes(found.data), content_type='image/jpeg', headers={
+        'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'"})
 
 
 @staff_member_required
 @require_POST
 def continue_relay(request, key):
     get_object_or_404(Relay, pk=key)
-    try:
-        problem = relays.resume(key)
-    except IntegrityError:
-        problem = 'This project already has work in progress. Continue when it ends.'
-    if problem:
+    if problem := relays.resume(key):
         messages.error(request, problem)
-    return redirect('runners:relay', key=key)
+    return back(request, 'runners:relay', key)
 
 
 @staff_member_required
@@ -203,7 +203,7 @@ def continue_relay(request, key):
 def end_relay(request, key):
     get_object_or_404(Relay, pk=key)
     Relay.objects.filter(pk=key).exclude(jobs__state__in=Job.OPEN).update(ended=True, hold='')
-    return redirect('runners:relay', key=key)
+    return back(request, 'runners:relay', key)
 
 
 @staff_member_required
@@ -220,7 +220,8 @@ def job(request, key):
 @require_POST
 def read(request, key):
     """An answer was opened inside a list, without going to its page."""
-    mark_read(pk=get_object_or_404(Job, pk=key).pk)
+    item = get_object_or_404(Job, pk=key)
+    mark_read(**({'relay': item.relay_id} if item.relay_id else {'pk': key}))
     return HttpResponse(status=204)
 
 

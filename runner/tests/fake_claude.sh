@@ -25,7 +25,7 @@ case "$mode" in
   shapeless) echo '{"type":"result","subtype":"success","is_error":false,"result":"hola"}'; exit 0;;
 esac
 seen=
-for path in /home/*/.ssh /home/*/.config /var/run/docker.sock /run/docker.sock .env ignored.txt; do
+for path in /home/*/.ssh /home/*/.config /var/run/docker.sock /run/docker.sock .env ignored.txt /pictures/*; do
   [ -e "$path" ] && seen="$seen $path"
 done
 touch escaped 2>/dev/null && seen="$seen writable"
@@ -57,6 +57,8 @@ if grep -q '"open"' /tmp/schema.json; then
 fi
 if grep -q '"answer"' /tmp/schema.json && [ -e "$CLAUDE_CONFIG_DIR/answers" ]; then
   case "$prompt" in *"NOTE ONE"*) had=yes;; *) had=no;; esac
+  case "$prompt" in *"goes on with a conversation"*"What is wrong here?"*) had="$had said:yes";; *"/pictures/"*) had="$had said:no";; esac
+  [ -e /pictures/1.jpg ] && had="$had seen:$seen"
   echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"modelUsage\":{\"claude-main\":{\"inputTokens\":500,\"outputTokens\":50}},\"structured_output\":{\"answer\":\"final earlier:$had\"}}"
   exit 0
 fi

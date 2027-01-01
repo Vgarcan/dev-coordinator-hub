@@ -44,7 +44,7 @@ The goals and their acceptance criteria are in the [roadmap to the MVP](ROADMAP.
 2. Prove Codex with a real account (D-034).
 3. Copy the database every day and restore one copy.
 4. Undo one change of the practice project from a phone (D-051).
-5. Design how the owner approves a change before any agent may write (Phase 2, D-012 and D-016).
+5. Let agents work in a branch of their own, and the owner accept or undo it (Phase 2, D-012, D-016 and D-054).
 6. Add projects from Office (D-031).
 
 ## Definition of done

@@ -19,6 +19,6 @@
     {% elif job.pause %}<a class="dc-post-action" href="{{ job.url }}"><i data-glyph="book"></i>Read and decide</a><p class="dc-last"><b>{{ job.agent }}</b> {{ job.result.summary|truncatechars:170 }}</p>
     {% elif job.state == 'failed' %}<a class="dc-post-action" href="{{ job.url }}"><i data-glyph="next"></i>What to do</a><p class="dc-last">{{ job.fix.0 }} {{ job.fix.1 }}</p>
     {% else %}<a class="dc-post-action" href="{{ job.url }}"><i data-glyph="next"></i>Open</a>{% endif %}
-    {% if not job.is_open and not job.to_review and not job.pause and job.kind != 'card' %}<a class="dc-post-action dc-story-link" href="{% url 'runners:project' job.project_id %}?repeat={{ job.pk }}"><i data-glyph="cycle"></i>Repeat</a>{% endif %}
+    {% if job.relay_id and not job.is_open and not job.pause %}<a class="dc-post-action dc-story-link" href="{% url 'runners:relay' job.relay_id %}#reply"><i data-glyph="chat"></i>Reply</a>{% endif %}
   </footer>
 </article>

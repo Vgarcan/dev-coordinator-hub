@@ -5,6 +5,7 @@ starts from it. The owner approves the agents, their order and the most tokens b
 """
 from django.db import transaction
 from django.db.models import Avg, F
+from django.utils import timezone
 
 from .models import Account, Job, Relay
 
@@ -13,7 +14,7 @@ BUDGETS = (50_000, 100_000, 200_000, 400_000)
 NOTE = 3800  # Characters of each note that the next agents receive.
 NOTES = 11_500  # And of all of them together.
 SNAPSHOT = ('agent', 'account', 'model', 'effort', 'instructions')
-PARTS = {'manager': Job.Kind.MANAGE, 'lead': Job.Kind.LEAD, 'worker': Job.Kind.NOTE}
+PARTS = {'manager': Job.Kind.MANAGE, 'lead': Job.Kind.LEAD, 'worker': Job.Kind.NOTE, 'direct': Job.Kind.ASK}
 
 
 def snapshot(agent):
@@ -38,11 +39,11 @@ def create(project, agents, prompt, user, max_tokens, review=False):
 
 def start(relay, step):
     """Queue one agent. Only the last one writes an answer; the others leave a note."""
-    Relay.objects.filter(pk=relay.pk).update(hold='')
-    plan = relay.steps[step - 1]
+    Relay.objects.filter(pk=relay.pk).update(hold='', moved=timezone.now())
+    plan, asked = relay.steps[step - 1], relay.opening
     kind = PARTS[plan['part']] if relay.managed else Job.Kind.ASK if step == len(relay.steps) else Job.Kind.NOTE
     return Job.objects.create(
-        project_id=relay.project_id, relay=relay, step=step, prompt=relay.prompt, requested_by=relay.requested_by,
+        project_id=relay.project_id, relay=relay, step=step, prompt=asked.text if asked else relay.prompt, requested_by=relay.requested_by,
         kind=kind, **{name: plan[name] for name in SNAPSHOT})
 
 
@@ -77,25 +78,23 @@ def resume(key):
         if not relay.project.usable or not Account.objects.filter(
                 runner=relay.project.runner_id, name=plan['account'], ready=True).exists():
             return f'The project or the {plan["account"]} account is not available right now.'
-        if relay.project.jobs.filter(state__in=Job.OPEN).exists():
-            if relay.managed:
-                Relay.objects.filter(pk=key).update(hold=Relay.Hold.QUEUE)
-                return ''
-            return 'This project already has work in progress. Continue when it ends.'
+        if relay.hold == Relay.Hold.BUDGET:  # Saying go on allows the same again. Otherwise it would stop after every step.
+            relay.max_tokens = relay.used[0] + relay.project.budget
+            relay.save(update_fields=['max_tokens'])
         start(relay, relay.next_step)
     return ''
 
 
 def notes_for(job):
-    """The notes of the agents before this one, each cut to a safe length."""
+    """The notes of the agents before this one since the owner last wrote, each cut to a safe length."""
     if not job.relay_id:
         return ''
-    done = {item.step: item for item in job.relay.jobs.filter(state=Job.State.DONE, step__lt=job.step).order_by('created')}
+    done = {item.step: item for item in job.relay.jobs.filter(state=Job.State.DONE, step__gt=job.relay.round, step__lt=job.step).order_by('created')}
     parts = []
     for step, item in sorted(done.items()):
         note = item.result
-        if item.kind in (Job.Kind.MANAGE, Job.Kind.LEAD):
-            if item.kind == Job.Kind.LEAD and note['answer']:
+        if 'answer' in note:
+            if item.kind != Job.Kind.MANAGE and note['answer']:
                 parts.append(f'{step}. {item.agent}, before this\n{note["answer"]}'[:NOTE])
             continue
         text = [f'{step}. {item.agent}', note['summary']]

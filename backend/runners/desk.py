@@ -3,17 +3,29 @@
 The owner writes to the manager. It answers, asks the owner, or passes the request to a department. The head
 of the department answers, asks, or hires specialists for one task each. The models only choose: Office checks
 every choice, keeps the limits and moves the work with ordinary code.
+
+A request is a thread: the owner can reply at any time and it goes on from there. A reply wakes one agent, never all.
 """
+from datetime import timedelta
+import re
+
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
-from . import goals, notebook
+from . import goals, notebook, pictures
 from .cards import clean_choice
 from .models import HIRES, QUESTIONS, Agent, Entry, Goal, Job, Relay
 from .relays import proceed, snapshot, start
 from .roles import ROLES, model_for
 
 SPECIALISTS = {role.title: role for role in ROLES.values()}
+NOBODY = '-'  # The owner leaves a note and wakes nobody.
+PARTS = {Agent.Post.MANAGER: 'manager', Agent.Post.HEAD: 'lead'}
+
+
+class Refused(Exception):
+    """Why a message was not taken, in the owner's words."""
 
 
 def manager_of(project):
@@ -24,11 +36,52 @@ def heads(project):
     return project.agents.select_related('account__runner').filter(post=Agent.Post.HEAD)
 
 
-def open_request(project, prompt, user, goal=None):
-    """What the owner writes always reaches the manager first."""
+def hired(role, head):
+    """A specialist as the head of a department gets it: on its account, with the lightest model that can do that work."""
+    return {'agent': role.title, 'account': head.account.name, 'model': model_for(role, head.account), 'effort': role.effort, 'instructions': role.instructions}
+
+
+def people(project):
+    """Who can answer in the threads of a project, by name: its manager, its departments, its other agents and who it could hire."""
+    found = Agent.objects.select_related('account').filter(Q(project=project) | Q(project=None), account__runner=project.runner_id, account__ready=True)
+    found = sorted(found, key=lambda agent: (list(Agent.Post.values).index(agent.post) if agent.post else 9, agent.project_id is None, agent.name))
+    names = {}
+    for agent in found:
+        names.setdefault(agent.name, {**snapshot(agent), 'part': PARTS.get(agent.post, 'direct')})
+    head = next((agent for agent in found if agent.post == Agent.Post.HEAD), None)
+    for name, role in SPECIALISTS.items() if head else ():
+        names.setdefault(name, {**hired(role, head), 'part': 'direct'})
+    return names
+
+
+def named(text, names):
+    """The first person the owner calls with an @, such as @Development."""
+    words = '|'.join(re.escape(name) for name in sorted(names, key=len, reverse=True))
+    found = re.search(rf'(?<![\w@])@({words})(?!\w)', text, re.IGNORECASE) if words else None
+    return next(name for name in names if name.lower() == found[1].lower()) if found else ''
+
+
+def named_step(project, text):
+    names = people(project)
+    return names.get(named(text, names))
+
+
+def addressee(relay, text, to=''):
+    """Who works on a message: the one the owner names, the manager, or whoever spoke last where there is no manager."""
+    names = people(relay.project)
+    manager = next((name for name, step in names.items() if step['part'] == 'manager'), '')
+    return names.get(named(text, names) or to) or names.get(manager) or names.get(relay.last.agent)
+
+
+def open_request(project, prompt, user, goal=None, shown=(), to=None):
+    """What the owner writes reaches the manager first, unless they chose who answers."""
+    same = project.relays.filter(prompt=prompt, created__gt=timezone.now() - timedelta(seconds=20), jobs__state__in=Job.OPEN).first()
+    if same:  # Two taps on the button are one request.
+        return same
     with transaction.atomic():
         relay = Relay.objects.create(project=project, goal=goal, prompt=prompt, requested_by=user, managed=True, review=project.ask_first,
-                                     max_tokens=project.budget, steps=[{**snapshot(manager_of(project)), 'part': 'manager'}])
+                                     max_tokens=project.budget, steps=[to or named_step(project, prompt) or {**snapshot(manager_of(project)), 'part': 'manager'}])
+        pictures.save(relay, shown)
         start(relay, 1)
         if goal:
             Goal.objects.filter(pk=goal.pk, state=Goal.State.PLANNED).update(state=Goal.State.ACTIVE)
@@ -36,11 +89,11 @@ def open_request(project, prompt, user, goal=None):
 
 
 def hires_left(relay):
-    return max(0, HIRES - sum(step['part'] == 'worker' for step in relay.steps))
+    return max(0, HIRES - sum(step['part'] == 'worker' for step in relay.steps[relay.round:]))
 
 
 def questions_left(relay):
-    return max(0, QUESTIONS - relay.entries.filter(kind=Entry.Kind.QUESTION).count())
+    return max(0, QUESTIONS - relay.since.filter(kind=Entry.Kind.QUESTION).count())
 
 
 def offer(job):
@@ -53,7 +106,7 @@ def offer(job):
     if not managed:
         return data
     relay.entries.filter(kind=Entry.Kind.COMMENT, read=None).update(read=timezone.now())
-    data |= {'comments': notebook.comments(relay), 'task': relay.steps[job.step - 1].get('task', ''), 'goal': goals.described(relay.goal)}
+    data |= {'comments': notebook.comments(relay), 'thread': notebook.conversation(relay), 'pictures': pictures.within_reach(relay), 'task': relay.steps[job.step - 1].get('task', ''), 'goal': goals.described(relay.goal)}
     if job.kind == Job.Kind.MANAGE:
         data |= {'recent': notebook.recent(job.project, relay), 'goals': goals.overview(job.project)}
     if job.kind in (Job.Kind.MANAGE, Job.Kind.LEAD):
@@ -68,7 +121,7 @@ def offer(job):
 def informed(relay):
     """Whether the manager has anything to answer from. On a project nobody has looked at yet it could only guess."""
     project = relay.project
-    return bool(project.card or project.file_notes.exists() or project.goals.exists() or notebook.decisions(project).exists()
+    return bool(relay.round or project.card or project.file_notes.exists() or project.goals.exists() or notebook.decisions(project).exists()
                 or notebook.recent(project, relay) or notebook.comments(relay))
 
 
@@ -98,70 +151,85 @@ def advance(job):
         return
     hold, same = '', dict(relay.steps[job.step - 1])
     if job.kind != Job.Kind.NOTE:
-        result = job.result
-        if result['action'] == 'ask':
+        result, unread = job.result, relay.entries.filter(kind=Entry.Kind.COMMENT, read=None)
+        action = result.get('action', 'answer')
+        if action == 'ask':
             Entry.objects.create(project_id=relay.project_id, relay=relay, kind=Entry.Kind.QUESTION, author=job.agent,
                                  text=result['question'], options=result['options'], suggestion=result['suggestion'])
             relay.steps.append(same)
             hold = Relay.Hold.QUESTION
-        elif result['action'] == 'assign':
+        elif action == 'assign':
             relay.steps.append({**snapshot(heads(relay.project).get(name=result['department'])), 'part': 'lead'})
-        elif result['action'] == 'hire':
+        elif action == 'hire':
             head = heads(relay.project).filter(name=job.agent).first() or heads(relay.project).first()
             for row in result['hires']:
                 role = SPECIALISTS[row['who']]
-                relay.steps.append({'agent': role.title, 'account': job.account, 'model': model_for(role, head.account) if head else '',
-                                    'effort': role.effort, 'instructions': role.instructions, 'part': 'worker', 'task': row['task']})
+                relay.steps.append({**(hired(role, head) if head else {'agent': role.title, 'model': '', 'effort': role.effort, 'instructions': role.instructions}),
+                                    'account': job.account, 'part': 'worker', 'task': row['task']})
             relay.steps.append(same)
             hold = Relay.Hold.PLAN if relay.review else ''
-        elif relay.entries.filter(kind=Entry.Kind.COMMENT, read=None).exists():
-            relay.steps.append(same)  # The owner wrote while the answer was being written.
+        elif last := unread.first():  # The owner wrote while the answer was being written.
+            names = people(relay.project)
+            relay.steps.append(names.get(named(last.text, names)) or same)
         relay.save(update_fields=['steps'])
     if job.step < len(relay.steps):
         proceed(relay, job.step + 1, hold)
 
 
-def go_on(relay):
-    """Take the next step now, or as soon as the project finishes other work."""
-    if relay.project.jobs.filter(state__in=Job.OPEN).exists():
-        Relay.objects.filter(pk=relay.pk).update(hold=Relay.Hold.QUEUE)
-    else:
-        proceed(relay, relay.next_step)
+def tell(relay, text, user, shown=(), read=None):
+    """Something the owner says in a thread."""
+    entry = Entry.objects.create(project_id=relay.project_id, relay=relay, kind=Entry.Kind.COMMENT, author=user, text=text, read=read)
+    pictures.save(relay, shown, entry)
+    Relay.objects.filter(pk=relay.pk).update(moved=timezone.now())
+    return entry
 
 
-def wake(runner):
-    """Continue the requests that were waiting for their project to be free."""
-    for key in Relay.objects.filter(project__runner=runner, hold=Relay.Hold.QUEUE, ended=False).order_by('created').values_list('pk', flat=True):
-        with transaction.atomic():
-            relay = Relay.objects.select_for_update().filter(pk=key, hold=Relay.Hold.QUEUE, ended=False).first()
-            if relay:
-                go_on(relay)
-
-
-def answer(key, text):
+def answer(key, text, shown=()):
     """The owner answers a question. The answer also stays in the notebook."""
     with transaction.atomic():
         entry = Entry.objects.select_related('relay').get(pk=key)
         relay = Relay.objects.select_for_update().get(pk=entry.relay_id) if entry.relay_id else None
         if relay and relay.hold != Relay.Hold.QUESTION or not Entry.objects.filter(pk=key, answer='').update(answer=text, answered=timezone.now()):
-            return 'That question was already answered.'
+            raise Refused('That question was already answered.')
         if relay:
-            go_on(relay)
-    return ''
+            pictures.save(relay, shown, entry)
+            proceed(relay, relay.next_step)
 
 
-def comment(relay, text, user):
-    Entry.objects.create(project_id=relay.project_id, relay=relay, kind=Entry.Kind.COMMENT, author=user, text=text)
-
-
-def revise(key, text, user):
-    """The owner wants another plan: the department thinks again with what they said."""
+def reply(key, text, user, to='', shown=()):
+    """The owner writes in a thread. Whoever is working reads it in the next step. When nobody is, it wakes one agent."""
     with transaction.atomic():
-        relay = Relay.objects.select_for_update().get(pk=key)
-        if relay.hold != Relay.Hold.PLAN:
-            return 'That plan is no longer waiting for you.'
-        comment(relay, text, user)
-        relay.steps = [*relay.steps[:relay.last.step], relay.steps[-1]]
-        relay.save(update_fields=['steps'])
-        go_on(relay)
-    return ''
+        relay = Relay.objects.select_for_update(of=('self',)).select_related('project__runner').get(pk=key)
+        if to == NOBODY:
+            return tell(relay, text, user, shown, read=timezone.now())
+        if relay.last.is_open:
+            return tell(relay, text, user, shown)
+        if relay.state == 'waiting':
+            if relay.hold == Relay.Hold.QUESTION:
+                return answer(relay.question.pk, text, shown)
+            if not relay.managed:
+                raise Refused('Decide first whether the next agent goes on.')
+            tell(relay, text, user, shown)
+            if relay.hold == Relay.Hold.PLAN:  # They want another plan: the department thinks again with what they said.
+                relay.steps = [*relay.steps[:relay.last.step], relay.steps[-1]]
+            else:
+                relay.max_tokens = relay.used[0] + relay.project.budget
+            relay.save(update_fields=['steps', 'max_tokens'])
+            return start(relay, relay.next_step)
+        wake(relay, tell(relay, text, user, shown), to)
+
+
+def wake(relay, entry, to=''):
+    """Go on with a thread where nobody was working: a new round, with its own maximum."""
+    project, step = relay.project, addressee(relay, entry.text, to)
+    if not project.usable or not step:
+        raise Refused('That project or that agent is not available right now.')
+    if not project.runner.talks:
+        raise Refused('The program on this server is too old to go on with a thread. Update it first.')
+    if not relay.managed:
+        relay.steps = [{**plan, 'part': 'worker'} for plan in relay.steps[:-1]] + [{**relay.steps[-1], 'part': 'direct'}]
+    relay.steps = [*relay.steps[:relay.last.step], {**step, 'entry': entry.pk}]
+    relay.round, relay.managed, relay.ended, relay.hold, relay.max_tokens = relay.last.step, True, False, '', project.budget
+    relay.save()
+    Entry.objects.filter(pk=entry.pk).update(read=timezone.now())
+    start(relay, len(relay.steps))

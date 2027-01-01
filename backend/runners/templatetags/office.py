@@ -98,6 +98,13 @@ def ago(moment):
     return date_format(timezone.localtime(moment), 'j M' if moment.year == timezone.now().year else 'j M Y')
 
 
+@register.filter
+def moment(time):
+    """When something was said: only the hour if it was today."""
+    time = timezone.localtime(time)
+    return date_format(time, 'H:i' if time.date() == timezone.localdate() else 'j M, H:i' if time.year == timezone.localdate().year else 'j M Y, H:i')
+
+
 register.filter('short', prices.short)
 register.filter('dollars', prices.dollars)
 register.filter('real', prices.real)

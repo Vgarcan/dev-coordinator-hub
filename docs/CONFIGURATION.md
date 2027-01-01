@@ -89,7 +89,7 @@ with a red edge. It goes out when you answer, decide, read or fix it.
 | --- | --- |
 | Work items | Requests to review or decide, and the last failure of a project, until you open it |
 | Projects | Everything that waits in each project. Its tabs say where |
-| Questions, Threads | Questions without an answer, and answers you have not opened. On a phone both are behind the menu button, which adds them up |
+| Questions, Threads | Questions without an answer, and conversations with an answer you have not opened or that wait for your decision. On a phone both are behind the menu button, which counts each one once |
 | Settings | Servers without connection or to be updated, accounts to connect and limits that hold work back |
 
 The same thing can be in two places, such as a request in Work items and in its project. Solving it puts out both. The
@@ -366,13 +366,12 @@ and Development on a medium one. After that you write to the manager, under "Wha
   the request to a department.
 - The head of the department answers, asks you, or hires specialists: an Explorer, a Planner, a
   Reviewer and so on. Each one does a single task and leaves a note. Nothing has to be created.
-- Hiring waits for your permission. You can approve it, ask for something different or end it there.
-  "Ask me before hiring" turns this off for the project.
-- One request can hire three specialists and ask you three questions at most.
+- Departments hire without asking, inside the limits below. "Ask me before hiring", in the team of the project, makes
+  each plan wait for you: approve it, ask for something different or end it there.
+- Each message of yours can lead to three specialists and three questions at most.
 - **Most tokens per request** works as in [agents in turns](#agents-in-turns): it is checked between
   one step and the next, so the one at work can go over it.
-- You can add a comment while they work. They read it between steps.
-- If the project is busy when you answer, the request continues by itself when the other work ends.
+- You can write at any time. See [threads](#threads).
 
 To add a department, create an agent with the position "Department" and say what it takes
 care of. The manager chooses by that sentence. The first ones are in `backend/runners/roles.py`.
@@ -440,6 +439,29 @@ when it is done. **Goals**, in the Dashboard, shows them all with what is happen
 
 It needs runner 0.7.0 or later. With an earlier one, goals work but agents do not receive them.
 
+### Threads
+
+Every request is a conversation. Its page, and **Threads** in the menu, show what you said and what each agent did, with
+what it took and what it cost.
+
+- Write at the end at any time, also when the work has finished, failed or been stopped. The team goes on from there.
+- The project manager reads your message, unless you name somebody with an @, such as `@Development look at the cart`, or
+  choose them in the list beside the box. Only that agent works, and passes it on if it needs to.
+- **Nobody, just a note** keeps what you say for the next agent and spends nothing.
+- While somebody works, what you write is read in the next step.
+- Each message of yours has the whole "Most tokens per request" of the project again. What the thread cost is in Details.
+- Agents receive your first message, the latest ones (about 6,000 characters at most) and the notes of the work in
+  progress. What was decided and what is known of the files comes from the notebook.
+- A project can have several requests waiting. They are done one at a time, in order.
+
+**Pictures**: up to 4 in each message, in JPEG, PNG or WebP. Choose them, or paste a screenshot in the box. Office makes its
+own copy, 1568 pixels at most on its longest side and without the other data of the file, and keeps it in its database, so
+it is also in the daily copy. Only people who can enter Office see them. The 6 newest ones of a thread are within reach of
+the agents. Claude opens the ones it needs. Codex receives the ones of your last message. The project manager cannot see
+them: it passes the request to a department.
+
+To go on with a thread that has ended, or to send pictures, the server needs runner 0.16.0 or later.
+
 ### Agents in turns
 
 "Use several agents in turns", in the request form, sends one request to two, three or four agents.
@@ -452,7 +474,7 @@ You choose who takes part, in what order, and the most tokens they may use toget
 - The maximum is checked between agents. The one at work can go over it before it finishes.
 - If an agent fails or you stop it, the finished notes are kept and you can try that step again.
 - Changing an agent does not change a request that has already been sent.
-- The project does no other work while an agent is at work. While Office waits for you, it can.
+- When they finish you can go on with the thread. From then on each message wakes only one agent.
 
 It needs runner 0.4.0 or later. Update the site first and then the runner.
 

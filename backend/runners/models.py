@@ -5,8 +5,8 @@ from uuid import uuid4
 from django.conf import settings
 from django.core.cache import cache
 from django.core.validators import MaxValueValidator, MinValueValidator
-from django.db import models
-from django.db.models import Count, F, Q, Sum
+from django.db import models, transaction
+from django.db.models import Count, F, Max, Q, Sum
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.formats import date_format
@@ -20,8 +20,9 @@ CODE_LIFETIME = timedelta(minutes=15)  # A provider's device code stops working 
 OLDEST_RUNNER = (0, 2)
 RELAYS_SINCE = (0, 4)
 MANAGER_SINCE = (0, 5)
+THREADS_SINCE = (0, 16)
 HISTORY_SINCE = '0.6.0'
-HIRES = QUESTIONS = 3  # The most of each in one request.
+HIRES = QUESTIONS = 3  # The most of each after a message of the owner.
 FRESH = timedelta(minutes=5)  # How long to trust a reading of the plan that says no, or says nothing.
 PERCENT = [MinValueValidator(1), MaxValueValidator(100)]
 WINDOWS = {'session': '5 hours', 'week': 'Week'}
@@ -104,6 +105,11 @@ class Runner(models.Model):
     def manages(self):
         """Whether its program knows the project manager and the departments."""
         return self.at_least(MANAGER_SINCE)
+
+    @property
+    def talks(self):
+        """Whether its agents can go on with a thread that was answered, and receive pictures."""
+        return self.at_least(THREADS_SINCE)
 
     @property
     def minutes(self):
@@ -303,7 +309,7 @@ class Project(models.Model):
     card_at = models.DateTimeField(null=True, blank=True)
     # What its departments may do without asking.
     budget = models.PositiveIntegerField(default=100_000)
-    ask_first = models.BooleanField(default=True)
+    ask_first = models.BooleanField(default=False)
     # What it may spend each week, in Office dollars, and what the owner added for one week only. See budgets.py.
     weekly = models.PositiveIntegerField(null=True, blank=True)
     extra = models.PositiveIntegerField(default=0)
@@ -495,10 +501,16 @@ class Criterion(models.Model):
         verbose_name_plural = 'criteria'
 
 
-class Relay(models.Model):
-    """One request that several agents work on in turns. ``steps`` keeps what the owner approved.
+def first_line(text):
+    return text.strip().splitlines()[0] if text.strip() else ''
 
-    A managed one starts with the project manager, and grows as a department hires (see desk.py).
+
+class Relay(models.Model):
+    """One thread: what the owner asked, and everything that was said and done about it. ``steps`` keeps who works on it.
+
+    A managed one grows as it goes: the manager passes it on, a department hires and the owner replies (see desk.py).
+    Each reply of the owner opens a round, with its own maximum. The other kind has its agents and their order chosen
+    beforehand, until the owner replies to it.
     """
 
     class Hold(models.TextChoices):
@@ -507,7 +519,6 @@ class Relay(models.Model):
         UNKNOWN = 'unknown', 'An agent did not say how many tokens it used, so the maximum cannot be checked.'
         PLAN = 'plan', 'It wants to hire help and needs your permission.'
         QUESTION = 'question', 'It needs your answer to go on.'
-        QUEUE = 'queue', 'It continues when the current work ends.'
 
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
     project = models.ForeignKey(Project, related_name='relays', on_delete=models.CASCADE)
@@ -517,13 +528,33 @@ class Relay(models.Model):
     max_tokens = models.PositiveIntegerField()
     review = models.BooleanField(default=False)
     managed = models.BooleanField(default=False)
+    number = models.PositiveIntegerField(default=0, editable=False)  # Its number in the project, to name it.
+    round = models.PositiveSmallIntegerField(default=0)  # Steps that were finished when the owner last replied.
     hold = models.CharField(max_length=10, choices=Hold.choices, blank=True)
     ended = models.BooleanField(default=False)  # The owner decided not to go on.
     requested_by = models.CharField(max_length=150)
     created = models.DateTimeField(auto_now_add=True)
+    moved = models.DateTimeField(default=timezone.now, db_index=True)  # The last time anybody said or did something.
 
     class Meta:
         ordering = ['-created']
+        constraints = [models.UniqueConstraint(fields=['project', 'number'], condition=Q(number__gt=0), name='one_number_per_thread')]
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and not self.number:
+            with transaction.atomic():
+                Project.objects.select_for_update().get(pk=self.project_id)
+                self.number = (Relay.objects.filter(project=self.project_id).aggregate(most=Max('number'))['most'] or 0) + 1
+                return super().save(*args, **kwargs)
+        return super().save(*args, **kwargs)
+
+    @property
+    def title(self):
+        return first_line(self.prompt)
+
+    @property
+    def key(self):
+        return str(self.pk)
 
     @cached_property
     def last(self):
@@ -535,20 +566,18 @@ class Relay(models.Model):
             return 'running'
         if self.last.state == Job.State.DONE and self.last.step == len(self.steps):
             return 'done'
-        if self.hold == self.Hold.QUEUE and not self.ended:
-            return 'queued'
         return 'waiting' if self.hold and not self.ended else 'stopped'
 
     @property
     def used(self):
-        """Tokens of every step, repeated ones too, and how many steps did not report them."""
-        total = self.jobs.order_by().filter(started__isnull=False, finished__isnull=False).aggregate(
+        """Tokens since the owner last wrote, repeated steps too, and how many steps did not report them."""
+        total = self.jobs.order_by().filter(step__gt=self.round, started__isnull=False, finished__isnull=False).aggregate(
             tokens=Sum(F('tokens_in') + F('tokens_out'), default=0), silent=Count('pk', filter=Q(tokens_in=None)))
         return total['tokens'], total['silent']
 
     @property
     def cost(self):
-        """In Office dollars, or None when no step has a known price."""
+        """Of the whole thread, in Office dollars, or None when no step has a known price."""
         return self.jobs.order_by().aggregate(total=Sum('cost'))['total']
 
     @property
@@ -559,6 +588,17 @@ class Relay(models.Model):
     @property
     def next_agent(self):
         return self.steps[self.next_step - 1]['agent']
+
+    @property
+    def opening(self):
+        """The reply of the owner that they are working on, or None while it is still the first message."""
+        key = next((step['entry'] for step in reversed(self.steps[:self.round + 1]) if step.get('entry')), None)
+        return self.entries.filter(pk=key).first() if key else None
+
+    @property
+    def since(self):
+        """What was said after the message they are working on."""
+        return self.entries.filter(pk__gt=self.opening.pk) if self.opening else self.entries.all()
 
     @property
     def question(self):
@@ -640,10 +680,9 @@ class Job(models.Model):
 
     class Meta:
         ordering = ['-created']
-        constraints = [models.UniqueConstraint(
-            fields=['project'], condition=Q(state__in=['queued', 'running']),
-            name='one_open_job_per_project',
-        )]
+        constraints = [
+            models.UniqueConstraint(fields=['relay'], condition=Q(state__in=['queued', 'running']), name='one_open_job_per_thread'),
+            models.UniqueConstraint(fields=['project'], condition=Q(state__in=['queued', 'running'], relay=None), name='one_open_summary_per_project')]
 
     @property
     def is_open(self):
@@ -681,12 +720,13 @@ class Job(models.Model):
     @property
     def title(self):
         """The first line of the question, or what the card is about."""
-        return self.prompt.strip().splitlines()[0] if self.prompt.strip() else f'Summary of {self.project.title}'
+        return self.relay.title if self.relay_id else first_line(self.prompt) or f'Summary of {self.project.title}'
 
     @property
     def url(self):
         """The page to open from a list. A step is read together with the rest of its relay."""
-        return reverse('runners:relay', args=[self.relay_id]) if self.relay_id else reverse('runners:job', args=[self.pk])
+        # Once the owner has replied, what is new is at the end.
+        return reverse('runners:relay', args=[self.relay_id]) + ('#last' if self.relay.round else '') if self.relay_id else reverse('runners:job', args=[self.pk])
 
     @property
     def place(self):
@@ -695,7 +735,7 @@ class Job(models.Model):
     @property
     def pause(self):
         """Why its relay waits for the owner after this note."""
-        held = self.relay_id and self.state == self.State.DONE and self.relay.hold not in ('', Relay.Hold.QUEUE)
+        held = self.relay_id and self.state == self.State.DONE and self.relay.hold
         return self.relay.get_hold_display() if held and self.relay.last.pk == self.pk else ''
 
     @property
@@ -760,6 +800,26 @@ class Entry(models.Model):
 
     class Meta:
         ordering = ['-created', '-pk']
+
+
+class Picture(models.Model):
+    """A picture sent in a thread. What is kept was made here from the file, without its place or other data."""
+
+    relay = models.ForeignKey(Relay, related_name='pictures', on_delete=models.CASCADE)
+    entry = models.ForeignKey(Entry, null=True, blank=True, related_name='pictures', on_delete=models.CASCADE)  # Empty: with the first message.
+    data = models.BinaryField()
+    width = models.PositiveSmallIntegerField()
+    height = models.PositiveSmallIntegerField()
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['pk']
+
+    @property
+    def small(self):
+        """Its size inside a thread. The page keeps that room before the picture arrives."""
+        scale = min(1, 360 / self.width, 280 / self.height)
+        return {'width': max(1, round(self.width * scale)), 'height': max(1, round(self.height * scale))}
 
 
 class FileNote(models.Model):

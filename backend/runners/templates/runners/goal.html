@@ -11,10 +11,10 @@
     {% empty %}<p class="dc-empty-state">Write what has to be true to call it done.</p>{% endfor %}
     {% if not full %}<form class="dc-panel-inner rn-form" method="post" action="{% url 'runners:criteria' goal.pk %}">{% csrf_token %}<div class="rn-full"><label for="criterion">Add criteria (one per line)</label><textarea id="criterion" name="text" rows="2" maxlength="6000" data-draft="criteria-{{ goal.pk }}"></textarea></div><button class="dc-button">Add</button></form>{% endif %}</section>
   <section class="dc-panel" id="ask"><header class="dc-panel-head"><h2>Work on it</h2><span class="dc-tag">Read only</span></header><div class="dc-panel-inner">
-    {% if can_ask and not busy %}<form class="rn-form" method="post" action="{% url 'runners:talk' project.pk %}">{% csrf_token %}<input type="hidden" name="goal" value="{{ goal.pk }}">
+    {% if can_ask %}<form class="rn-form" method="post" enctype="multipart/form-data" action="{% url 'runners:talk' project.pk %}">{% csrf_token %}<input type="hidden" name="goal" value="{{ goal.pk }}">
       <div class="rn-full"><label for="goal-prompt">What do you need for this goal?</label><textarea id="goal-prompt" name="prompt" rows="3" maxlength="8000" data-draft="goal-{{ goal.pk }}" placeholder="Example: what is missing and what would you do first?"></textarea></div>
-      <button class="dc-button dc-button-primary">Send</button><p class="rn-help rn-full">The project manager and the departments receive this goal and its criteria.</p></form>
-    {% elif busy %}<p>This project already has work in progress. <a href="{% url 'runners:project' project.pk %}">See it</a>.</p>{% else %}<p>First <a href="{% url 'runners:project' project.pk %}">set up the project manager</a>.</p>{% endif %}</div></section>
+      {% include 'runners/_pictures.html' %}<button class="dc-button dc-button-primary">Send</button><p class="rn-help rn-full">The project manager and the departments receive this goal and its criteria.</p></form>
+    {% else %}<p>First <a href="{% url 'runners:project' project.pk %}">set up the project manager</a>.</p>{% endif %}</div></section>
   <section class="dc-panel" id="work" data-live><header class="dc-panel-head"><h2>Work items</h2></header>{% for job in jobs %}{% include 'dashboard/_job_row.html' %}{% empty %}<p class="dc-empty-state">Nothing has been asked for this goal yet.</p>{% endfor %}</section>
 </div><aside class="dc-stack">
   {% if goal.why %}<section class="dc-panel"><header class="dc-panel-head"><h2>Why</h2></header><div class="dc-panel-inner rn-answer">{{ goal.why|linebreaks }}</div></section>{% endif %}
