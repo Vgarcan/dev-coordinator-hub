@@ -2420,6 +2420,7 @@ class SendTests(Base):
         self.assertFalse(Send.objects.exists())
 
 
+@isolated_views
 class ProgramTests(Base):
     """Which Claude and ChatGPT programs the agents use. Office says it and can only ask for the copy from before."""
 

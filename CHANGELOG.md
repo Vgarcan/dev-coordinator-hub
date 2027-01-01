@@ -4,6 +4,20 @@ Every version that has been in use, newest first. Office and its runner share on
 be the [MVP](docs/ROADMAP.md), the second number grows with new features and the third with corrections.
 Each version has a Git tag, such as `v0.9.0`, so it can be looked at or put back.
 
+## 0.18.0 · 2027-01-01
+
+- Bring your projects of GitHub. **New project** has a third way: choose one of your repositories and the server copies it, with
+  its history, into the projects folder.
+- Send to GitHub what is only on your server. The History of a project says how many changes are missing there. Press **See what
+  would go out** to read them, and confirm with the phone code. It only adds: it never forces, deletes or sends anything else.
+- Before you decide, the server looks for passwords and keys in everything that would go out, also in what was removed later. A
+  real key stops it. What only looks like one is shown with its file and line, never with its value.
+- Office uses a key of its own, which you make on GitHub for the repositories you choose. It stays on the server. The session of
+  your terminal is never used. Settings, under Servers, says how to make it, and tells you before it ends.
+
+Update the site first and then the runner. Until you run `dch-runner github` in the terminal of the server, nothing talks to
+GitHub. Database change: `0026`, the repositories each server shows and what is waiting to be sent.
+
 ## 0.17.1 · 2027-01-01
 
 - Agents on ChatGPT work with its newer models. Those run every command through a second official program,

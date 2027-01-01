@@ -2,7 +2,7 @@
 
 An auditable, human-supervised development coordinator: ask for work from the phone in a private site, and run bounded Claude Code / Codex CLI jobs on your own Linux server.
 
-**Current status:** the private site (Dev Office, `backend/`) and the program that runs agents on each server (`runner/`) work today. Agents read projects and answer. The ones you allow also change a copy, in a closed sandbox, and you accept or discard the result from the thread. You can undo any change. Nothing merges by itself, goes to GitHub or deploys. See [where the project is](docs/PROJECT_PLAN.md#where-the-project-is).
+**Current status:** the private site (Dev Office, `backend/`) and the program that runs agents on each server (`runner/`) work today. Agents read projects and answer. The ones you allow also change a copy, in a closed sandbox, and you accept or discard the result from the thread. You can undo any change, bring projects of GitHub and send there what you accept. Nothing merges, goes to GitHub or deploys by itself. See [where the project is](docs/PROJECT_PLAN.md#where-the-project-is).
 
 > **Public-repository boundary:** this repository and its GitHub Pages demo are public. They must never be used for real agent instructions, confidential repo information, credentials, live audit logs, execution authorisations or operational payloads.
 

@@ -53,6 +53,11 @@ Manual sign-in happens in a trusted SSH session as the same non-root OS account 
 - The tests of the project run what the agent wrote, so they also run in a closed sandbox, on a clean copy. Their output is data: it is shown to the owner and sent back to the agent, cut to a fixed length.
 - Accepting a change (D-012) is one tap of the signed-in owner, without the phone code, because it can be undone. Office sends the exact commit that was on the screen, and the host refuses any other, never writes over unsaved work and sends nothing to GitHub.
 - Accepted code runs later on the owner's computer with the owner's permissions. The sandbox ends there: the page marks files that programs use by themselves, and reading the change is the owner's protection.
+- Sending to GitHub (D-055) is asked for by the signed-in owner with the phone code, never by an agent. The key is a fine-grained one that the owner makes for a few repositories. The runner takes no other kind and keeps it in its private folder, which the sandbox of the agents does not have. It never reaches Office, the line of a command or an error.
+- Git talks to GitHub from an empty repository that borrows the objects of the project. It has no settings of the project or of the owner: no other address, credential helper, hook or proxy of theirs takes part, so the wide session of the owner's terminal cannot be used by accident. Redirects are not followed.
+- Only one branch is sent, without force, tags or deletions. The host works out again what would go out right before sending, and compares it with what the owner saw: the repository, whether it is public, both ends of the branch and what was found in it.
+- Passwords and keys are looked for in every object that would leave, also in text that was removed later and in the words of each change. The value never goes to Office: it gets the file, the line and the kind, and the lines it shows have it covered. It is a net and not a proof, so the owner still reads the change.
+- A repository that is brought is somebody else's text. It is copied without hooks, templates or submodules, into a folder that only shows up when it is whole.
 - No automatic destructive commands, pushing to protected branches, merge to main, production deploy or privileged package install.
 
 ## GitHub and prompt injection

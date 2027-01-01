@@ -778,6 +778,10 @@ def check_alerts(browser, address, session):
     tools.on('ServiceWorker.workerRegistrationUpdated', lambda event: found.extend(event['registrations']))
     tools.send('ServiceWorker.enable')
     page.wait_for_function('() => navigator.serviceWorker.controller')
+    for _ in range(50):  # The tools name it a moment later than the page.
+        if found:
+            break
+        page.wait_for_timeout(100)
     page.evaluate('window.notes = []')
     notice = {'title': 'shop', 'body': 'It needs your answer to go on.', 'url': '/runners/projects/2/', 'tag': 'project-1', 'tone': 'two',
               'icon': '/static/runners/icon-512.png'}

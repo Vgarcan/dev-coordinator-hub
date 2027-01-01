@@ -65,6 +65,7 @@ class WorkspaceTests(RunnerBase):
         History.objects.create(project=managed, mark='m', seen=timezone.now(), data={
             'branch': 'x', 'base': 'main', 'base_commit': '', 'remote': '', 'changed': 0, 'more': False, 'branches': [], 'commits': []})
         Runner.objects.update(places={'folder': 'mine', 'existing': ['site']})
+        type(managed).objects.filter(pk=managed.pk).update(changeable=True)
         for path in (*SCREENS, '/runners/projects/new/', f'/runners/projects/{self.project.pk}/', f'/runners/projects/{managed.pk}/', f'/runners/projects/{managed.pk}/?tab=team', f'/runners/projects/{managed.pk}/?tab=knowledge', f'/runners/projects/{managed.pk}/history/', f'/runners/relays/{relay.pk}/',
                      f'/runners/jobs/{job.pk}/', f'/runners/agents/{self.agent.pk}/'):
             html = self.client.get(path).content.decode()

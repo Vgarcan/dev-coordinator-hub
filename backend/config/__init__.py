@@ -1,2 +1,2 @@
 # The same number as the runner and the first entry of CHANGELOG.md. A test compares them.
-__version__ = '0.17.1'
+__version__ = '0.18.0'

@@ -224,6 +224,8 @@ ones it finds and their versions.
 
 | `[projects] folder` | none | Name of the allowed folder where Office may start projects |
 | `[projects] existing` | `[]` | Folders whose repositories Office may link. Two levels are searched |
+| `[github] key_file` | `"github-key"` | File with the limited key of [GitHub](#github), permissions 600 |
+| `[github] url`, `[github] api` | those of github.com | For a GitHub of your company, such as `https://git.example.com` and `https://git.example.com/api/v3` |
 
 Paths accept `~`, environment variables and paths relative to the file. A misspelled name is an
 error. Changes apply by themselves within a minute. If the file becomes invalid, the last valid
@@ -238,17 +240,52 @@ dch-runner projects ~/projects                  # new projects
 dch-runner projects ~/projects --existing ~     # and links to the ones you already have
 ```
 
-**New project**, in Projects, then offers two ways. Both need the code from your phone, and the project
+**New project**, in Projects, then offers three ways. All need the code from your phone, and the project
 starts enabled.
 
 - **From scratch:** the server makes a folder with Git, a README that holds your words and a first commit.
 - **Already on the server:** you choose one from the list the server offers. It makes a link in the projects
   folder and leaves the project where it is. Agents read a copy of its last commit, so files that Git ignores
   never reach them.
+- **From GitHub:** you choose one of the repositories of your [key](#github). The server copies it, with its history.
 
 Office sends a name, never a path. The server refuses names that already exist, and links to private folders
 such as the ones that hold your sessions. A repository copied into the projects folder by hand also appears,
 disabled, within a minute.
+
+### GitHub
+
+Office can bring your repositories and send there the changes you accept. It needs a key of its own, which you make once on
+GitHub. Settings, under Servers, has the link to that page with almost everything filled in. It needs runner 0.18.0.
+
+1. Open the link. Under **Repository access** choose **Only select repositories** and mark the ones you want here. The only
+   permission is **Contents**, with read and write.
+2. Press **Generate token** and copy the key.
+3. In the terminal of the server, run `dch-runner github` and paste it. It says which repositories it shows.
+
+- **The key stays on the server**, in a file that only your user can read. It is never typed in Office, and agents cannot see it.
+- Only the limited kind is taken, the one that starts with `github_pat_`. GitHub itself keeps it to the repositories you marked.
+  The session of your terminal (`gh`, or a saved password) is never used.
+- To add or remove repositories, change the key on the page of GitHub. Office shows it within ten minutes.
+- It lasts a year at most. Settings tells you two weeks before it ends. To stop using it, run `dch-runner github --forget` and
+  delete it on GitHub.
+
+**To send**, open the History of a project that lives in the [projects folder](#projects-folder) and press
+**See what would go out**. No model takes part.
+
+1. The server asks GitHub what it has, looks for passwords and keys in everything that would go out, and shows you the changes,
+   the files and their lines. Nothing leaves yet. Office forgets those lines when you decide, or after one day.
+2. You confirm with the phone code. The server sends exactly that, or nothing if something moved since you looked.
+
+- **It only adds.** It never forces, deletes or sends tags or other branches. If GitHub has changes that are not on the server,
+  it stops and says so: bring them in the folder of the project, with Git.
+- **Passwords and keys** are looked for in every version of every file that would go out, because what was written and then
+  removed stays in the history. Something with the exact form of a real key stops it. Something that only looks like one is
+  shown with its file and line, never with its value, and you say whether it is real. This finds the usual ones, not all of them.
+- **A project that is not on GitHub yet**: make an empty repository there, add it to the key and choose it the first time.
+- It warns you when the repository is public, and when GitHub may run automations (`.github/workflows/`) after it arrives. The
+  key may not change those files: a change in them has to be sent from the terminal.
+- It does not send submodules, Git LFS or projects without their whole history.
 
 ### Accounts and agents
 
@@ -401,7 +438,7 @@ includes, what the main branch has and what is not on GitHub yet. **See branches
 - The runner reads this with Git once a minute and sends it when something changed. It uses no model.
 - It only sends projects enabled in Settings, up to 40 branches and 80 changes: names, descriptions
   and dates. E-mail addresses, file names and the address of the repository stay on the host.
-- It does not connect to GitHub, so what is there is as the server last fetched it.
+- Looking does not connect to GitHub, so what is there is as the server last saw it.
 - Looking at this screen changes nothing. It needs runner 0.6.0 or later.
 
 ### Go back
@@ -480,7 +517,7 @@ the next step. The project manager never works, and neither does an agent that h
    one change that can be [undone](#go-back). **Discard** leaves the project as it was. To ask for something different, write
    in the thread: the agent goes on from its own branch.
 
-- Nothing reaches the project without you, and nothing is ever sent to GitHub.
+- Nothing reaches the project without you, and accepting sends nothing to [GitHub](#github).
 - If an agent fails or reaches a limit, what it did is kept, and **Try again** goes on from there.
 - If the project changed meanwhile, both are joined when they do not touch the same lines. If they do, nothing is done and
   the next message starts from the project as it is now. It is also refused when a file it needs has unsaved work.
@@ -520,7 +557,7 @@ It needs runner 0.4.0 or later. Update the site first and then the runner.
 
 ### Sensitive changes
 
-Adding servers or accounts, signing in and enabling projects ask for the phone code again, which
+Adding servers or accounts, signing in, enabling projects and sending one to GitHub ask for the phone code again, which
 lasts 10 minutes. Removing access does not. Changes are recorded in Settings, under Changes.
 
 ### What the agent sees

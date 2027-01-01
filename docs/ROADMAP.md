@@ -13,9 +13,9 @@
 | G3. Go back safely (D-030) | An accepted change can be undone from the phone. Nothing is deleted from the history, uncommitted work is saved first, and undoing can itself be undone | Built in 0.14.0 (D-051) and tried on a copy of the practice shop. The owner still has to undo one from the phone |
 | G4. Agents make changes (D-012, D-016) | An agent works on its own branch. The owner sees the difference and the test results before accepting. Nothing reaches the main branch without that | Built in 0.17.0 (D-054) and [tried with a real account](#practice-project) on a copy of the practice shop, from a browser the size of a phone: asked, corrected, accepted and undone. The owner still has to do it on theirs |
 | G5. Goals inside each project (D-032) | A project holds goals, acceptance criteria and decisions. A request can belong to a goal, agents receive only that goal, and the owner marks each criterion as met | In use since 2026-12-31. The owner still has to mark a criterion from the phone |
-| G6. Add projects from Office (D-031) | A new project and one that already exists on the server can be added from any browser, only inside the projects folder | In use since 0.9.0. The owner still has to add one. GitHub is left for later |
+| G6. Add projects from Office (D-031) | A new project and one that already exists on the server can be added from any browser, only inside the projects folder | In use since 0.9.0. The owner still has to add one. GitHub came afterwards, as G10 |
 | G7. Recovery | The database is copied every day and one copy has been restored as a test | Restored as a test on 2026-12-31, into a separate database: every table had the same rows. Again on 2027-01-01, with the update to 0.17.0 rehearsed on it: every page opened, and going back to the earlier tables worked. The daily copy is in use since 0.9.0 |
-| G8. Several accounts (D-034) | One Claude and one ChatGPT account work in the same project, each with its own maximum. The owner sees who uses each one and moves agents between them from the phone | In use since 2026-12-31 for Claude. ChatGPT is signed in and reports its counters, but no agent has worked with it yet |
+| G8. Several accounts (D-034) | One Claude and one ChatGPT account work in the same project, each with its own maximum. The owner sees who uses each one and moves agents between them from the phone | In use since 2026-12-31 for Claude. ChatGPT is signed in and reports its counters, and its agents have worked on a copy of the [practice shop](#practice-project). In the owner's projects every agent still uses Claude |
 | G9. Know what the work costs (D-042 to D-044) | The owner sees where the work went and what a useful answer cost. Each project has a weekly budget and nothing starts when it runs out | Spending is in use since 0.10.0. Providers and subscriptions are in use since 0.11.0. The weekly budget is in use since 0.12.0. Spending is by account since 0.13.0 |
 
 Order: G1, G5, G8, G7, G9, G3, G4, G6. G7 has to be ready before G4.
@@ -114,10 +114,17 @@ What they changed: the manager now answers what is already known instead of pass
 | Question | Suggestion |
 | --- | --- |
 | May agents use a company account? (D-008) | Yes. The owner confirmed it on 2027-01-01 |
-| Does accepting a change also send it to GitHub? | No. A separate button |
+| Does accepting a change also send it to GitHub? | No. A separate button, with the phone code (D-055) |
 | Who accepts a change? | Always the owner. Decided on 2027-01-01 |
-| Is Codex part of the MVP? | No. Prove it afterwards with a real account |
+| Is Codex part of the MVP? | It was left for later, and was proven on 2027-01-01 with a real account |
 
 ## After the MVP
 
-Page previews, agents' photos created with ChatGPT (D-040), files of a project (D-037), secrets that agents can use (D-038), projects from GitHub, more departments, skills and plugins, automatic deployment.
+| Goal | Accepted when | State |
+| --- | --- | --- |
+| G10. GitHub from Office (D-055) | The owner brings one of their repositories from the phone. They see what would go out, and send it with the phone code. No agent can send, and nothing on GitHub is ever deleted or replaced. Something that looks like a password stops it. Office only reaches the repositories the owner chose | Built in 0.18.0 and tried against a stand-in for GitHub. The owner still has to make the key and use it |
+| G11. Files of a project (D-037) | To be agreed | Proposed next |
+| G12. Secrets that agents can use (D-038) | To be agreed | Proposed |
+| G13. Agents' photos created with ChatGPT (D-040) | To be agreed. It uses much of the plan | Proposed, the last one |
+
+Without an order yet: page previews, bringing new changes of GitHub to a project that is already here, more departments, skills and plugins, automatic deployment.

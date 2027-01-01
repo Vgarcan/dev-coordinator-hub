@@ -331,6 +331,7 @@ i[class^=rn-hue] { display:inline-block; width:10px; height:10px; margin-right:7
 .rn-programs { border:1px solid var(--dc-line); border-radius:12px; }
 .rn-programs h3 { margin:0; padding:11px 14px; border-bottom:1px solid var(--dc-line); font-size:14px; }
 .rn-programs .rn-row { padding:11px 14px; }
+.rn-programs .rn-points { padding:14px 14px 14px 34px; }
 .rn-problem { color:var(--dc-warn); }
 .rn-board { display:grid; gap:12px; margin-bottom:16px; }
 .rn-board > .dc-act { border:1px solid var(--dc-line); }

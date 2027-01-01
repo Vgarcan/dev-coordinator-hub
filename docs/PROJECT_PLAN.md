@@ -17,7 +17,7 @@ This table is the reference for what works today. Older documents describe the f
 | Phase | State on 2027-01-01 |
 | --- | --- |
 | Foundation | Documents and demo exist. The PDD baseline still needs the owner's approval (#1) |
-| 0 — Feasibility | Claude Code runs headless on the owner's server. Codex support is written and tested with a stand-in, not yet with a real account. The owner confirmed that the company account may be used (D-008) |
+| 0 — Feasibility | Claude Code runs headless on the owner's server. So does Codex, proven with a real account on a copy of the practice shop. The owner confirmed that the company account may be used (D-008) |
 | 1 — Read-only proof | **Done**, through Office instead of GitHub: requests go from the phone to the server and answers come back. Agents read a copy of the last commit inside a sandbox |
 | 2 — Controlled MVP | **Built, and proven with a real account on a copy of the practice shop** ([results](ROADMAP.md#practice-project)). The owner has not used it yet. An agent with permission changes a copy in a closed sandbox, its tests run there, and the owner accepts, corrects or discards the change from the thread (D-054). Accepted changes can be undone (D-051) |
 | 3 — Pilot | Started: requests record their tokens, Claude accounts have usage limits (D-025), several agents can take turns on a request (D-026), and a project manager with departments has answered its first real requests ([results](ROADMAP.md#first-real-tests), D-027, D-028). No comparison with manual work yet |
@@ -41,9 +41,8 @@ The existing static UI is a **demo**, not the read-only proof or a connected web
 The goals and their acceptance criteria are in the [roadmap to the MVP](ROADMAP.md).
 
 1. The owner asks for a change of the practice project, accepts it and undoes it from their phone (D-051, D-054).
-2. Let agents show pictures of what they changed in the thread.
-3. Review the security of what goes in and out, and what each agent receives.
-4. Prove Codex with a real account (D-034).
+2. The owner makes the limited key of GitHub, brings a repository and sends a change (D-055).
+3. Agree what the files of a project need in Office (D-037).
 
 ## Definition of done
 
