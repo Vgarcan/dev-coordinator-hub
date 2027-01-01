@@ -25,7 +25,7 @@
     {% if beyond %}<p class="rn-all">{{ beyond|floatformat:"0g" }} more: {% if counts.review %}<a href="{% url 'dashboard:tasks' %}?status=review">{{ counts.review|floatformat:"0g" }} to review</a>{% endif %}{% if counts.review and counts.waiting %} · {% endif %}{% if counts.waiting %}<a href="{% url 'runners:questions' %}">{{ counts.waiting|floatformat:"0g" }} question{{ counts.waiting|pluralize }}</a>{% endif %}</p>{% endif %}
   </section>
   {% if usage %}<section class="dc-panel" id="usage" data-live><header class="dc-panel-head"><h2>Plan usage{% why 'maximum' %}</h2><a href="{% url 'runners:settings' %}?tab=accounts">Change limits →</a></header>
-    {% for account in usage %}<div class="rn-block"><span class="rn-copy"><strong>{{ account.name }}</strong><small>{{ account.get_provider_display }}{% if account.usage_at %} · checked {{ account.usage_at|ago }}{% endif %}</small></span><div>{% include 'runners/_usage.html' %}</div></div>{% endfor %}
+    {% for account in usage %}<div class="rn-block"><div class="rn-between">{% brand account %}<span class="rn-copy"><strong>{{ account.name }}</strong><small>{{ account.maker }}{% if account.usage_at %} · checked {{ account.usage_at|ago }}{% endif %}</small></span></div><div>{% include 'runners/_usage.html' %}</div></div>{% endfor %}
   </section>{% endif %}</div>
   <section class="dc-panel" id="recent" data-live {% if counts.opened %}data-open{% endif %}><header class="dc-panel-head"><h2>Recent activity</h2><a href="{% url 'dashboard:activity' %}{% if selected_project %}?project={{ selected_project.pk }}{% endif %}">View all →</a></header>
     {% for event in events %}{% include 'dashboard/_event.html' %}{% empty %}<p class="dc-empty-state">Nothing has happened yet.</p>{% endfor %}
