@@ -23,4 +23,4 @@ This is the **public development repository** for Dev Coordination Hub, not an o
 - Every deployment is a version: raise the number in `backend/config`, `runner` and `CHANGELOG.md` together, and tag the commit `vX.Y.Z`.
 - Owner approval is required for material UX, architecture, security and scope changes.
 
-`backend/` is the private site and `runner/` launches agents on each host, read-only so far. The static demo is not connected to either. Settings that differ between installations belong in `docs/CONFIGURATION.md`, never in code.
+`backend/` is the private site and `runner/` launches agents on each host, which read or change a copy of a project. The static demo is not connected to either. Settings that differ between installations belong in `docs/CONFIGURATION.md`, never in code.

@@ -1,6 +1,6 @@
 # Security boundaries and operating rules
 
-**Public repository.** This file describes mandatory design constraints. The runner is implemented for read-only work. [Configuration](CONFIGURATION.md#what-the-agent-sees) states what an agent can and cannot see today.
+**Public repository.** This file describes mandatory design constraints. The runner is implemented, for agents that read and for agents that change a copy. [Configuration](CONFIGURATION.md#what-the-agent-sees) states what an agent can and cannot see today.
 
 ## Table of contents
 
@@ -43,6 +43,11 @@ Manual sign-in happens in a trusted SSH session as the same non-root OS account 
 - Use separate worktrees/sandboxes, bounded CPU/memory/time, limited disk access and restricted network egress appropriate to the task.
 - Updates of the official provider programs are installed only from the host's terminal, never by the site or by an agent. The site may only ask for the copy that the host already has, after reauthentication (D-048).
 - Going back in a project (D-051) is the only change Office may ask for. It names a change that Git already has and the exact result the owner saw. The host decides which projects allow it, adds one commit and deletes nothing. Hooks do not run. The lines the owner reads leave the host and Office forgets them after the decision, or in one day.
+- An agent that works (D-054) changes only its copy. Its commands run in a second sandbox without network, without the account's session and without the variables of the program; the program itself needs both. The copy has no Git of its own, so a command cannot leave it instructions. Giving this permission asks for the phone code, and the host still decides which projects can be changed.
+- What an agent leaves is read as plain files by the runner, never by running anything: links are left out, sizes are limited and hooks and filters do not run. It becomes a commit in a branch `agents/NUMBER`, made without the folder in use.
+- The tests of the project run what the agent wrote, so they also run in a closed sandbox, on a clean copy. Their output is data: it is shown to the owner and sent back to the agent, cut to a fixed length.
+- Accepting a change (D-012) is one tap of the signed-in owner, without the phone code, because it can be undone. Office sends the exact commit that was on the screen, and the host refuses any other, never writes over unsaved work and sends nothing to GitHub.
+- Accepted code runs later on the owner's computer with the owner's permissions. The sandbox ends there: the page marks files that programs use by themselves, and reading the change is the owner's protection.
 - No automatic destructive commands, pushing to protected branches, merge to main, production deploy or privileged package install.
 
 ## GitHub and prompt injection
@@ -73,4 +78,4 @@ The usage reserve target (e.g. 80%) is an **operational preference**. If no offi
 2. Verify least-privilege private GitHub channel, rotation and incident recovery.
 3. Demonstrate non-root execution, sandbox limitations and absence of token leakage.
 4. Demonstrate duplicate/altered task rejection and clean restart behaviour.
-5. Obtain explicit owner approval before moving from read-only proof to code-writing execution.
+5. Obtain explicit owner approval before moving from read-only proof to code-writing execution. Given on 2027-01-01, for changes that wait for the owner (D-054).

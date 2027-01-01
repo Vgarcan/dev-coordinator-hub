@@ -4,6 +4,21 @@ Every version that has been in use, newest first. Office and its runner share on
 be the [MVP](docs/ROADMAP.md), the second number grows with new features and the third with corrections.
 Each version has a Git tag, such as `v0.9.0`, so it can be looked at or put back.
 
+## 0.17.0 · not in use yet
+
+- Agents can make changes. Give one the permission in its page, with the phone code. It works on a copy of the project, runs
+  commands there without internet, and its change waits in a branch of its own.
+- The thread shows the files that would change, line by line, and how the tests ended. **Accept** it with one tap,
+  **Discard** it, or write what should be different. Nothing reaches the project without you, and nothing goes to GitHub.
+- Write the test command of a project in its Team tab. The server runs it on a clean copy, and the agent corrects its own
+  work up to twice when the tests fail because of it, always within the maximum of tokens.
+- What an agent did before failing or reaching a limit is kept, and it goes on from there.
+- The Dashboard, the red numbers and the notices tell you that a change is ready.
+
+Update the site first and then the runner, and its service with `runner/install.sh`, which now limits how many processes the
+agents can start. With an earlier runner, agents only read. Database change: `0024`, the changes of the agents, the permission
+of each one and the test command of each project.
+
 ## 0.16.0 · not in use yet
 
 - Every request is a thread, a conversation that you can go on with at any time. Write at the end of it and the team goes

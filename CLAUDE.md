@@ -1,6 +1,6 @@
 # Claude Code project context — Dev Coordination Hub
 
-This repo is **public**. It holds the private Django site (Office, `backend/`), the runner that launches agents on each host (`runner/`), a static demo and project documentation. Agents can only read projects so far. The owner can undo a change of a project (D-051). Nothing else writes to one, merges or deploys.
+This repo is **public**. It holds the private Django site (Office, `backend/`), the runner that launches agents on each host (`runner/`), a static demo and project documentation. Agents read projects. The ones with permission change a copy, and only the owner joins the result to the project (D-054) or undoes it (D-051). Nothing else writes to one, goes to GitHub or deploys.
 
 The live site may run from a checkout of this repo. Develop in a separate git worktree.
 

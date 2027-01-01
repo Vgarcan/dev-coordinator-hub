@@ -146,7 +146,7 @@ def fill(empty, month=False):
     from django.contrib.sessions.backends.db import SessionStore
     from django.utils import timezone
     from runners import budgets, prices
-    from runners.models import Account, Agent, Change, Criterion, Entry, FileNote, Goal, History, Job, JobEvent, Photo, Project, Relay, Runner, Undo
+    from runners.models import Account, Agent, Change, Criterion, Entry, FileNote, Goal, History, Job, JobEvent, Photo, Project, Relay, Runner, Undo, Work
     from runners.faces import square
     from runners.pictures import clean
     from runners.relays import snapshot
@@ -260,6 +260,19 @@ def fill(empty, month=False):
                                       suggestion='Keep them on the device. It is simpler and stores no personal data.'), timedelta(minutes=14), 6_800)
         Entry.objects.create(project=blog, relay=ask, kind='question', author='Development', text='Should readers need an account to save recipes?',
                              options=['Yes, with an account', 'No, keep them on the device'], suggestion='Keep them on the device. It is simpler and stores no personal data.')
+        Agent.objects.filter(pk=head.pk).update(level='works')
+        made = request('Show how long each recipe takes.', [first, lead, {**lead, 'fix': True}], hold='change')
+        turn(made, 1, 'manage', answered('assign', department='Development'), timedelta(minutes=13), 1_800)
+        turn(made, 2, 'lead', answered('answer', answer='Each recipe has its time now, and the list shows it.'), timedelta(minutes=12), 9_400)
+        last = turn(made, 3, 'lead', answered('answer', answer='The list failed for recipes without a time. They show nothing now, and there is a test for it.'), timedelta(minutes=10), 6_300)
+        Work.objects.create(relay=made, job=last, branch=f'agents/{made.number}', base='a' * 40, commit='b' * 40, title='Show how long each recipe takes', moved=now,
+                            test={'command': 'python manage.py test', 'ok': True, 'before': False, 'seconds': 14, 'tail': 'Found 23 tests.\n.......................\nRan 23 tests in 11.402s\n\nOK'}, files=[
+                                {'path': 'blog/models.py', 'state': 'changed', 'added': 1, 'removed': 0, 'binary': False,
+                                 'patch': '@@ -8,6 +8,7 @@ class Recipe(models.Model):\n     title = models.CharField(max_length=120)\n     steps = models.TextField()\n+    minutes = models.PositiveIntegerField(null=True, blank=True)\n     created = models.DateTimeField(auto_now_add=True)\n'},
+                                {'path': 'blog/templates/blog/list.html', 'state': 'changed', 'added': 2, 'removed': 1, 'binary': False,
+                                 'patch': '@@ -4,5 +4,6 @@\n {% for recipe in recipes %}\n-  <h2>{{ recipe.title }}</h2>\n+  <h2>{{ recipe.title }}{% if recipe.minutes %}\n+    <small>{{ recipe.minutes }} min</small>{% endif %}</h2>\n {% endfor %}\n'},
+                                {'path': 'blog/tests.py', 'state': 'changed', 'added': 5, 'removed': 0, 'binary': False,
+                                 'patch': "@@ -40,3 +40,8 @@ class ListTests(TestCase):\n         self.assertContains(page, 'Lentil soup')\n+\n+    def test_a_recipe_without_time(self):\n+        Recipe.objects.create(title='Bread')\n+        page = self.client.get('/')\n+        self.assertNotContains(page, 'None min')\n"}])
         plan = request('Send a weekly email with the new recipes.', [first, lead, *hired, lead], hold='plan')
         turn(plan, 1, 'manage', answered('assign', department='Development'), timedelta(minutes=9), 1_900)
         turn(plan, 2, 'lead', answered('hire', hires=[{'who': step['agent'], 'task': step['task']} for step in hired]), timedelta(minutes=7), 5_900)
@@ -280,7 +293,7 @@ def fill(empty, month=False):
                         change(0xa7, [0xa3, 0xa5], 7, 'Join the search index'), change(0xa6, [0xa3], 26, 'Collect the recipes of the week'),
                         change(0xa5, [0xa2], 28, 'Add an index to the search', ['Claude Sonnet']), change(0xa4, [0xa2], 30, 'Ask for all recipes at once'),
                         change(0xa3, [0xa2], 50, 'Correct a date on the home page'), change(0xa2, [0xa1], 75, 'Show the author of each recipe'), change(0xa1, [], 99, 'Start the blog')]})
-        Project.objects.filter(pk=blog.pk).update(changeable=True, branch='weekly-email', dirty=True)
+        Project.objects.filter(pk=blog.pk).update(changeable=True, branch='weekly-email', dirty=True, test_command='python manage.py test')
         Undo.objects.create(project=blog, kind='one', commit=f'{0xa8:x}' * 20, subject='Write the email template', user='sample', state='seen', moved=now, seen={
             'mark': '0' * 64, 'branch': 'weekly-email', 'unsaved': 2, 'more': 0, 'files': [
                 {'path': 'emails/templates/weekly.html', 'state': 'gone', 'added': 0, 'removed': 4, 'binary': False, 'clash': False,

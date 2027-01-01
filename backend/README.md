@@ -2,7 +2,7 @@
 
 [Private access, Turnstile and authenticator registration](ACCESS.md)
 
-**Status:** this is the private site, Dev Office. It is in use for read-only work. This page explains local development. To install it on a server, follow [configuration](../docs/CONFIGURATION.md) and [access](ACCESS.md).
+**Status:** this is the private site, Dev Office. It is in use. This page explains local development. To install it on a server, follow [configuration](../docs/CONFIGURATION.md) and [access](ACCESS.md).
 
 ## Table of contents
 
@@ -215,7 +215,7 @@ See [frontend architecture](../docs/FRONTEND.md) for layout blocks, static asset
 ## Security and next steps
 
 - No credentials, real agent jobs, private audit records or authorization payloads belong in this **public** repository.
-- Agents only read a copy of each project, inside a sandbox. The public Pages interface remains fictional.
+- Agents work on a copy of each project, inside a sandbox. Only the owner joins what they change. The public Pages interface remains fictional.
 - Django's `runserver` is a **development server**, not a secure production deployment server. Bind it to loopback during this phase.
 - See [where the project is](../docs/PROJECT_PLAN.md#where-the-project-is) for what comes next.
 

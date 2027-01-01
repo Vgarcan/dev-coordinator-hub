@@ -1,6 +1,6 @@
 # Delivery roadmap — Dev Coordination Hub
 
-**Status:** updated 2026-12-30. No dates or estimates have been committed.
+**Status:** updated 2027-01-01. No dates or estimates have been committed.
 
 ## Table of contents
 
@@ -14,12 +14,12 @@
 
 This table is the reference for what works today. Older documents describe the first design, where a private GitHub repository carried the tasks. The private Office site replaced it (D-001).
 
-| Phase | State on 2026-12-31 |
+| Phase | State on 2027-01-01 |
 | --- | --- |
 | Foundation | Documents and demo exist. The PDD baseline still needs the owner's approval (#1) |
-| 0 — Feasibility | Claude Code runs headless on the owner's server. Codex support is written and tested with a stand-in, not yet with a real account. Use of a company account is undecided (D-008) |
+| 0 — Feasibility | Claude Code runs headless on the owner's server. Codex support is written and tested with a stand-in, not yet with a real account. The owner confirmed that the company account may be used (D-008) |
 | 1 — Read-only proof | **Done**, through Office instead of GitHub: requests go from the phone to the server and answers come back. Agents read a copy of the last commit inside a sandbox |
-| 2 — Controlled MVP | **Not started.** No agent can change a project. Approval of changes is still to be designed |
+| 2 — Controlled MVP | **Built, not yet proven with a real account.** An agent with permission changes a copy in a closed sandbox, its tests run there, and the owner accepts, corrects or discards the change from the thread (D-054). Accepted changes can be undone (D-051) |
 | 3 — Pilot | Started: requests record their tokens, Claude accounts have usage limits (D-025), several agents can take turns on a request (D-026), and a project manager with departments has answered its first real requests ([results](ROADMAP.md#first-real-tests), D-027, D-028). No comparison with manual work yet |
 | 4 — Product evolution | Office is in use for projects, agents, limits and answers. Goals, criteria, questions and decisions replace the empty planning screens (D-032) |
 
@@ -40,12 +40,10 @@ The existing static UI is a **demo**, not the read-only proof or a connected web
 
 The goals and their acceptance criteria are in the [roadmap to the MVP](ROADMAP.md).
 
-1. Measure the project manager on the practice project, with light models.
-2. Prove Codex with a real account (D-034).
-3. Copy the database every day and restore one copy.
-4. Undo one change of the practice project from a phone (D-051).
-5. Let agents work in a branch of their own, and the owner accept or undo it (Phase 2, D-012, D-016 and D-054).
-6. Add projects from Office (D-031).
+1. Let an agent change the practice project with a real account, and accept and undo one change from a phone (D-051, D-054).
+2. Let agents show pictures of what they changed in the thread.
+3. Review the security of what goes in and out, and what each agent receives.
+4. Prove Codex with a real account (D-034).
 
 ## Definition of done
 

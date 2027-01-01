@@ -270,8 +270,7 @@ One project can mix accounts, for example a project manager on Claude and Develo
 The specialists a department hires use the account of its head.
 
 An agent is a name, an account, a model, an effort level and some instructions. It belongs to one
-project or helps on all of them. For now it can only read: it answers requests and proposes project
-summaries. Each request keeps the values it was sent with. The runner never switches to another
+project or helps on all of them. It reads, unless you [let it work](#agents-that-work). Each request keeps the values it was sent with. The runner never switches to another
 account when one reaches its limit. Check with your organisation before using a work account (D-008).
 
 Each project page has its team. **Add from a template** creates agents whose model and effort match
@@ -462,6 +461,34 @@ them: it passes the request to a department.
 
 To go on with a thread that has ended, or to send pictures, the server needs runner 0.16.0 or later.
 
+### Agents that work
+
+An agent reads a copy of the project and answers. One of a project can also **work**: open it from the Team tab, and press
+**Let it work** under "What it may do". It asks for the phone code. Taking the permission away never does, and counts from
+the next step. The project manager never works, and neither does an agent that helps on every project.
+
+1. It changes its own copy of the last commit, runs commands there and corrects what fails.
+2. The server keeps the result in a branch of its own, `agents/` and the number of the thread, and runs the **test command**
+   of the project on a clean copy. Write it in the Team tab, under Limits, in one line: `python manage.py test`.
+3. If the tests fail and they passed before, the same agent corrects its work, up to twice after each message of yours and
+   always within the maximum of tokens.
+4. The thread shows the files with their lines, and how the tests ended. **Accept** adds the change to the branch in use, as
+   one change that can be [undone](#go-back). **Discard** leaves the project as it was. To ask for something different, write
+   in the thread: the agent goes on from its own branch.
+
+- Nothing reaches the project without you, and nothing is ever sent to GitHub.
+- If an agent fails or reaches a limit, what it did is kept, and **Try again** goes on from there.
+- If the project changed meanwhile, both are joined when they do not touch the same lines. If they do, nothing is done and
+  the next message starts from the project as it is now. It is also refused when a file it needs has unsaved work.
+- The page marks the files that programs on your computer may use by themselves, such as `.claude/`, `.vscode/` or
+  `.github/workflows/`. Read those before you accept.
+- Left out: links, files that Git ignores, files over 5 MB, and changes of more than 300 files or 20 MB.
+- There is no internet, so an agent cannot install packages. What is already installed in the folder of the project
+  (`.venv`, `venv` or `node_modules`) is there, read only. Tests have 10 minutes, and no database server.
+- Discarded branches stay in Git. Remove one with `git branch -D agents/NUMBER`.
+
+It needs runner 0.17.0 and Git 2.40 or later, and a project in the [projects folder](#projects-folder).
+
 ### Agents in turns
 
 "Use several agents in turns", in the request form, sends one request to two, three or four agents.
@@ -485,14 +512,17 @@ lasts 10 minutes. Removing access does not. Changes are recorded in Settings, un
 
 ### What the agent sees
 
-It works in a sandbox with a read-only copy of the last commit. Files ignored by Git such as `.env`,
+It works in a sandbox with a copy of the last commit, which is read only unless the agent is allowed to work. Files ignored by Git such as `.env`,
 uncommitted changes, the home folder, SSH keys, other projects, other accounts and Docker stay
-outside. With Claude, its tools only read files. Codex reads through commands, which run without
-network, without writing and without seeing the account's session.
+outside. With Claude, an agent that reads has no commands, only tools to read files. Codex reads through commands,
+which run without network, without writing and without seeing the account's session.
+
+An agent that works runs commands with both. They run in a second sandbox inside the first one: no network, no session
+of the account, no variables of the program, and nothing to write but the copy and a temporary folder. The tests run in
+another one that never had them. The runner proves it in every check and says so in Settings if it fails.
 
 It can read whatever is in Git, including a key committed by mistake. With Claude, also the session
-of its own account. The sandbox shares the server's network. That output must be filtered before an
-agent is given tools that run commands.
+of its own account. Only the provider's program uses the server's network, to reach its model.
 
 ### Move or retire a runner
 

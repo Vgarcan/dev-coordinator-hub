@@ -36,7 +36,7 @@ The project selector scopes Timeline to one project. Each bar spans the inclusiv
 | Work items, Board | Every request, with filters, search, the answer in place and buttons to stop, repeat or decide |
 | Projects | Enabled projects. Each one has its project manager, what waits for the owner, its work, its departments, its notebook and its summary. Agents the owner calls directly are at the end |
 | History | The branches of a project in three groups and its latest changes as a timeline. The lines are drawn in `runners/git_history.py` |
-| A request | The thread: each message, what every agent did, the plan to approve or the question to answer, and the box to write. Beside it, who works, what is next and what it has used. Lists show it as a single entry |
+| A request | The thread: each message, what every agent did, the plan to approve, the question to answer or the change to accept, and the box to write. Beside it, who works, what is next and what it has used. Lists show it as a single entry |
 | Threads | The same conversations, the one that moved last first, with the open one beside the list on a computer |
 | Spending | Where the work went, the models side by side, and what each subscription gives |
 | Agents, Settings | See [configuration](CONFIGURATION.md) |
@@ -53,7 +53,7 @@ Django answers every address and form with a full page, so the site works withou
 - Regions with `data-live` refresh every 4 seconds while work is in progress (`data-open`) and every 20 otherwise. A region in use, a hidden tab and an open dialog are left alone. The red numbers, the title and the number on the icon of the installed site change with them, on every page.
 - Text in a form stays in the tab until Office accepts it. When the connection drops or the session ends, the page says so.
 
-A thread is drawn by `runners/_thread.html` in both places, from the rows that `runners/threads.py` puts in order. `pictures.js` makes pictures smaller in the browser, shows them before sending and accepts pasted ones. A region that holds chosen pictures is not refreshed until they are sent.
+A thread is drawn by `runners/_thread.html` in both places, from the rows that `runners/threads.py` puts in order. `pictures.js` makes pictures smaller in the browser, shows them before sending and accepts pasted ones. A region that holds chosen pictures is not refreshed until they are sent. What an agent changed is drawn by `_work.html`, and its files by `_files.html`, which going back uses too.
 
 Answers are Markdown from a model, so they are not trusted. `rich`, in `runners/templatetags/office.py`, turns them into HTML and keeps only a short list of tags. HTML written in an answer appears as text, images are left out and only http and https links work.
 

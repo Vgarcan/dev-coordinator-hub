@@ -451,3 +451,12 @@ input[type=file]::file-selector-button { margin:0 12px 0 0; padding:5px 12px; bo
 .rn-facts dt { color:var(--dc-muted); font-weight:500; }
 .rn-facts dd { margin:0; font-weight:600; text-align:right; overflow-wrap:anywhere; }
 .rn-facts small { display:block; color:var(--dc-muted); font-weight:500; }
+/* What an agent changed in a thread. */
+.rn-work { display:grid; gap:12px; }
+.rn-work > * { min-width:0; }
+.rn-work p { margin:0; }
+.rn-work > header { display:grid; gap:4px; }
+.rn-work > header small { color:var(--dc-muted); font-size:13px; }
+.rn-work > header code { overflow-wrap:anywhere; }
+.rn-files, #tests pre { border:1px solid var(--dc-line); border-radius:10px; overflow:hidden; }
+#tests pre { margin-top:8px; padding:10px 14px; overflow:auto; max-height:320px; }

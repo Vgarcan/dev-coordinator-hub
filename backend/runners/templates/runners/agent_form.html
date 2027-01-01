@@ -3,7 +3,7 @@
 {% block title %}{% if agent %}{{ agent.name }}{% else %}New agent{% endif %} · {{ site_name }}{% endblock %}
 {% block crumb %} / <a href="{% url 'runners:agents' %}">Agents</a>{% if agent.project %} / <a href="{% url 'runners:project' agent.project_id %}?tab=team">{{ agent.project.title }}</a>{% endif %}{% endblock %}
 {% block content %}
-<header class="dc-page-head"><div><h1>{% if agent %}{{ agent.name }}{% else %}New agent{% endif %}</h1><p>{% if agent %}{{ agent.get_level_display }} {% if agent.level == "works" %}on a copy of {{ agent.project.title }}{% else %}the project, without changing it{% endif %}.{% else %}It starts by reading. You can let it work later.{% endif %}</p></div></header>
+<header class="dc-page-head"><div><h1>{% if agent %}{{ agent.name }}{% else %}New agent{% endif %}</h1>{% if not agent %}<p>It starts by reading. You can let it work later.</p>{% endif %}</div></header>
 <div class="{% if agent %}rn-profiled{% else %}rn-narrow{% endif %}">
 {% if agent %}<section class="dc-panel rn-profile" aria-label="Profile">
   {% face agent.name agent.project_id 'rn-face rn-face-big' %}

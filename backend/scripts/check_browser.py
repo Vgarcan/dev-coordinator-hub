@@ -1,7 +1,7 @@
 """Check the private site and the public demo in a real browser, on loopback.
 
 Requires the Django environment, Playwright for Python and Google Chrome.
-CHROME_PATH selects another Chromium. DCH_ONLY=pages, widths, office, team, desk, threads, alerts, spending, layout, undo, trail or plain runs one part, so they can run side by side.
+CHROME_PATH selects another Chromium. DCH_ONLY=pages, widths, office, team, desk, threads, alerts, spending, layout, undo, work, level, trail or plain runs one part, so they can run side by side.
 """
 from contextlib import contextmanager
 from functools import partial
@@ -365,20 +365,20 @@ def check_office(browser, address, session):
     expect(main.locator('#project-scope option:checked')).to_have_text('All projects')
     bottom.locator('a').first.click()
     expect(main.locator('h1')).to_have_text('Dashboard')
-    expect(main.locator('#totals')).to_contain_text('10 to look at')  # A newer Claude is listed, but it can wait.
+    expect(main.locator('#totals')).to_contain_text('11 to look at')  # A newer Claude is listed, but it can wait.
 
     # Filters, search and the answer in place.
     bottom.get_by_text('Work').click()
-    expect(posts).to_have_count(11)
+    expect(posts).to_have_count(12)
     main.locator('.dc-chips').get_by_text('To review').click()
-    expect(posts).to_have_count(4)
+    expect(posts).to_have_count(5)
     posts.filter(has_text='Summary of cooking-blog').locator('summary').click()
     expect(posts.get_by_role('button', name='Save summary')).to_be_visible()
     # Saving happens in the list itself, says so, and leaves the list ready for the next one.
     posts.get_by_role('button', name='Save summary').click()
     expect(main.get_by_role('status')).to_contain_text('Summary saved.')
-    expect(posts).to_have_count(3)
-    expect(posts).to_contain_text(['Waiting for you'] * 3)
+    expect(posts).to_have_count(4)
+    expect(posts).to_contain_text(['Waiting for you'] * 4)
     assert page.url.endswith('status=review'), page.url
 
     # Stopping asks first, and Cancel leaves everything as it was.
@@ -997,6 +997,64 @@ def check_undo(browser, address, session):
     print('Going back passed')
 
 
+def check_work(browser, address, session):
+    """What an agent changed, on a phone: read it with its tests and accept it."""
+    errors = []
+    page = visitor(browser, address, session, errors, viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
+    main, dialog = page.locator('#main-content'), page.locator('#dc-detail-dialog')
+    page.goto(address + '/')
+    main.get_by_role('link').filter(has_text='Development changed').first.click()
+    change = main.locator('#change')
+    expect(change).to_contain_text('3 files, 8 lines in, 1 out')
+    expect(change).to_be_in_viewport()
+    expect(change.locator('#tests pre')).to_be_hidden()
+    change.locator('#tests summary').click()
+    expect(change.locator('#tests pre')).to_contain_text('Ran 23 tests')
+    change.locator('#file-2 summary').click()
+    expect(change.locator('#file-2 .rn-add').first).to_contain_text('recipe.minutes')
+    for width in (320, 390, 1280):
+        page.set_viewport_size({'width': width, 'height': 844})
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), ('change', width)
+        page.screenshot(path=EVIDENCE / f'change-{width}.png', full_page=True)
+    page.set_viewport_size({'width': 390, 'height': 844})
+    change.get_by_role('button', name='Accept').click()
+    expect(change).to_contain_text('Waiting for the server')
+    expect(change.get_by_role('button')).to_have_count(0)
+    assert not errors, errors
+    print('Accepting a change passed')
+
+
+def check_level(browser, address, session):
+    """The same change beside the list, where it is discarded. Then who may work, with the phone code."""
+    errors = []
+    page = visitor(browser, address, session, errors, viewport={'width': 1280, 'height': 844})
+    main, dialog = page.locator('#main-content'), page.locator('#dc-detail-dialog')
+    change = main.locator('#change')
+    page.goto(address + '/conversations/')
+    main.locator('.rn-item').filter(has_text='Show how long').click()
+    change.get_by_role('button', name='Discard').click()
+    expect(dialog).to_contain_text('stays as it is')
+    dialog.get_by_role('button', name='Discard').click()
+    expect(main.locator('#thread')).to_contain_text('You discarded “Show how long each recipe takes”')
+    expect(main.locator('#thread')).to_contain_text('is correcting it, because the tests fail')
+    expect(change).to_have_count(0)
+    # Taking the permission away never asks. Giving it needs the code.
+    page.goto(address + '/runners/projects/2/?tab=team')
+    expect(main.get_by_role('textbox', name='Test command')).to_have_value('python manage.py test')
+    main.locator('#departments').get_by_role('link', name='Development').click()
+    level = main.locator('#level')
+    level.get_by_role('button', name='Only let it read').click()
+    expect(level).to_contain_text('If you let it work')
+    expect(level.get_by_role('button', name='Let it work')).to_be_disabled()
+    expect(main).to_contain_text('To let it work,')
+    for width in (390, 1280):
+        page.set_viewport_size({'width': width, 'height': 844})
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), ('level', width)
+        page.screenshot(path=EVIDENCE / f'level-{width}.png', full_page=True)
+    assert not errors, errors
+    print('Discarding a change and permissions passed')
+
+
 def check_trail(browser, address, session):
     """Follow the red numbers as the owner would: the button, the tab and the thing itself. They go out when it is solved."""
     errors = []
@@ -1012,10 +1070,10 @@ def check_trail(browser, address, session):
     page.goto(address)
     page.evaluate('window.sameDocument = true')
     expect(bottom.locator('a').first.locator('[data-badge]')).to_have_count(0)  # The dashboard would only repeat the others.
-    for spot, value in (('work', 4), ('projects', 8), ('settings', 2)):
+    for spot, value in (('work', 5), ('projects', 9), ('settings', 2)):
         says(bottom, spot, value)
-    says(menu.locator('summary'), 'menu', 6)
-    assert page.title().startswith('(10) ') and page.evaluate('window.iconNumber') == 10, page.title()
+    says(menu.locator('summary'), 'menu', 7)
+    assert page.title().startswith('(11) ') and page.evaluate('window.iconNumber') == 11, page.title()
     # They are seen in both themes and at every width, and never cover the number beside them.
     for theme in ('light', 'dark'):
         page.evaluate(f"document.documentElement.dataset.dcTheme = '{theme}'")
@@ -1035,46 +1093,46 @@ def check_trail(browser, address, session):
     # Button, project, tab and thing.
     bottom.get_by_text('Projects').click()
     card = main.locator('a.dc-lit').filter(has_text='cooking-blog')
-    says(card, 'project:2', 6)
+    says(card, 'project:2', 7)
     card.click()
-    says(main, 'project:2:overview', 5)
+    says(main, 'project:2:overview', 6)
     says(main, 'project:2:history', 1)
     tab(page, 'History')
     main.locator('#going.dc-lit, #going .dc-lit').first.click()
     main.get_by_role('button', name='Leave it as it is').click()
     page.wait_for_url('**/history/')
     says(main, 'project:2:history', 0)
-    says(bottom, 'projects', 7)
+    says(bottom, 'projects', 8)
 
     # An answer is new until it is opened.
     menu.locator('summary').click()
-    says(page.locator('.dc-mobile-nav'), 'threads', 5)  # Two answers and three that wait for a decision.
+    says(page.locator('.dc-mobile-nav'), 'threads', 6)  # Two answers and four that wait for a decision.
     page.locator('.dc-mobile-nav').get_by_text('Threads').click()
-    expect(main.locator('.rn-item.dc-lit')).to_have_count(5)
+    expect(main.locator('.rn-item.dc-lit')).to_have_count(6)
     main.locator('.rn-item.dc-lit').filter(has_text='Which pages').click()
     expect(main.locator('#reading')).to_be_visible()
-    says(menu.locator('summary'), 'menu', 5)
+    says(menu.locator('summary'), 'menu', 6)
     # In the list of work it is enough to unfold it.
     bottom.get_by_text('Work').click()
     main.locator('.dc-post').filter(has_text='Where is it decided').locator('summary').click()
-    says(menu.locator('summary'), 'menu', 4)
+    says(menu.locator('summary'), 'menu', 5)
 
     # A question, and then the same number in another window that nobody touches.
     other = visitor(browser, address, session, errors, viewport={'width': 1280, 'height': 844})
     other.goto(address + '/runners/agents/')
-    says(other.locator('.dc-desktop-nav'), 'projects', 5)
+    says(other.locator('.dc-desktop-nav'), 'projects', 6)
     menu.locator('summary').click()
     page.locator('.dc-mobile-nav').get_by_text('Questions').click()
     says(main, 'questions:waiting', 2)
     main.get_by_role('button', name='Only in English').click()
     says(main, 'questions:waiting', 1)
-    says(menu.locator('summary'), 'menu', 3)
+    says(menu.locator('summary'), 'menu', 4)
     other.evaluate("document.dispatchEvent(new Event('visibilitychange'))")  # Coming back to it.
-    says(other.locator('.dc-desktop-nav'), 'projects', 4)
+    says(other.locator('.dc-desktop-nav'), 'projects', 5)
     # It also notices that another project was chosen.
     main.locator('#project-scope').select_option(label='shop')
     says(bottom, 'work', 0)
-    says(main, 'elsewhere', 4)
+    says(main, 'elsewhere', 5)
     other.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     expect(other.locator('#project-scope option:checked')).to_have_text('shop')
     assert page.evaluate('window.sameDocument === true'), 'Unexpected page reload'
@@ -1106,7 +1164,7 @@ if __name__ == '__main__':
                 tab = browser.new_page(has_touch=True, is_mobile=True, device_scale_factor=2)
                 check(tab, url)
                 tab.close()
-        for name, journey in (('widths', check_widths), ('office', check_office), ('team', check_team), ('desk', check_desk), ('threads', check_threads), ('alerts', check_alerts), ('spending', check_spending), ('layout', check_layout), ('undo', check_undo), ('trail', check_trail), ('plain', check_plain)):
+        for name, journey in (('widths', check_widths), ('office', check_office), ('team', check_team), ('desk', check_desk), ('threads', check_threads), ('alerts', check_alerts), ('spending', check_spending), ('layout', check_layout), ('undo', check_undo), ('work', check_work), ('level', check_level), ('trail', check_trail), ('plain', check_plain)):
             if only in ('', name):
                 with office(month=name in ('spending', 'layout')) as (address, session):
                     journey(browser, address, session)
