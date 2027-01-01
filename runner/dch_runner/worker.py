@@ -232,7 +232,7 @@ class Worker:
                 break
             except OfficeError as error:
                 say(str(error))
-                if error.status or self.stopping:
+                if self.stopping or error.status and error.status < 500:  # A busy Office may take it in a moment.
                     break
                 time.sleep(2 ** attempt)
         self.next_inventory = 0  # The history shows it, even if the answer was lost.

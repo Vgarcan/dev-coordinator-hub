@@ -1087,6 +1087,15 @@ class UndoTests(Case):
         self.assertEqual([(path, body['id'], body['do']) for path, body in posts], [('undo/', 4, False), ('undo/', 5, True), ('undo/', 6, True)])
         self.assertEqual((posts[1][1]['done']['commit'], posts[2][1]['error']), (self.head(), 'This server does not let Office change that project.'))
 
+    def test_the_answer_is_sent_again_when_office_is_busy(self):
+        work = worker.Worker(self.config)
+        order = {'undo': {'id': 4, 'project': 'mine/shop', 'kind': 'one', 'commit': self.louder}}
+        for replies, calls in (([OfficeError('busy', 500), OfficeError('no network'), {}], 3), ([OfficeError('not accepted', 400), {}], 1)):
+            with patch.object(worker, 'say'), patch.object(worker.time, 'sleep'), patch.object(work, 'office') as office:
+                office.post.side_effect = replies
+                work.attend(order)
+            self.assertEqual(office.post.call_count, calls)
+
 
 class OfficeTests(Case):
     def test_redirects_never_receive_the_token(self):
