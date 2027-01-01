@@ -25,8 +25,11 @@ jobs:
       - name: Check the runner
         run: |
           sudo apt-get update && sudo apt-get install -y bubblewrap
-          # Ubuntu 24.04 stops unprivileged namespaces, and closed zones need them.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          # Ubuntu stops unprivileged namespaces unless AppArmor allows them to a program,
+          # and closed zones need them. This allows them only to bubblewrap.
+          printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile bwrap /usr/bin/bwrap flags=(unconfined) {\n  userns,\n  include if exists <local/bwrap>\n}\n' | sudo tee /etc/apparmor.d/bwrap
+          sudo apparmor_parser -r /etc/apparmor.d/bwrap
+          bwrap --unshare-all --die-with-parent --ro-bind / / true && echo 'Closed zones open here.'
           cd runner && python -m unittest discover -t . -s tests
 
   django:
