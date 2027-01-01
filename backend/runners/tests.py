@@ -1694,6 +1694,9 @@ class KeyTests(Changing):
     def test_removing_waits_for_the_server(self):
         self.save('MODE', 'dev')
         self.assertNotContains(self.post('key-remove', self.project.pk, name='MODE'), '<strong class="rn-name">MODE')
+        self.save('SOON_KEY', sealed=self.CLOSED)  # The server may have it by now.
+        self.assertContains(self.post('key-remove', self.project.pk, name='SOON_KEY'), 'casa has to forget it')
+        self.assertTrue(self.kept({})['forget'])
         self.held(SHOP_KEY=[], OLD_KEY=[])
         for name in ('SHOP_KEY', 'OLD_KEY'):  # The second one is only on the server.
             self.assertContains(self.post('key-remove', self.project.pk, name=name), 'casa has to forget it')

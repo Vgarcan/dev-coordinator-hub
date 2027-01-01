@@ -143,6 +143,27 @@ class KeyTests(Shop):
         self.attend(key={'id': 5, 'mark': 'b', 'project': 'mine/shop', 'name': 'SHOP_KEY', 'forget': True})
         self.assertIn('already used', self.attend(key=old)['error'])
 
+    def test_the_last_word_counts(self):
+        """Somebody on the way could hold an order back and deliver it after a newer one."""
+        now = time.time()
+        old = self.order(hosts=['wide.example.com'], at=now - 60)
+        self.keep(hosts=['api.example.com'], at=now - 30)
+        self.assertIn('newer', self.attend(key=old)['error'])
+        self.assertEqual(keys.held(self.config, 'mine/shop'), {'SHOP_KEY': ['api.example.com']})
+        for name in ('SHOP_KEY', 'NEVER_CAME'):
+            late = self.order(name, at=now - 20)
+            self.attend(key={'id': 5, 'mark': 'b', 'project': 'mine/shop', 'name': name, 'forget': True})
+            self.assertIn('newer', self.attend(key=late)['error'])
+        self.assertNotIn('error', self.keep(at=time.time() + 1))
+
+    def test_half_a_letter_does_not_stop_the_runner(self):
+        good = self.order()
+        for bad in ({'project': 'mine/\ud800'}, {'sealed': ['\ud800']}, {'name': 'KEY\ud800'}, {'proof': '\ud800'}, {'name': 'A_KEY', 'project': '\ud800', 'forget': True}):
+            self.attend(key=good | bad)
+        for bad in ({'command': 'echo \ud800'}, {'branch': '\ud800'}, {'commit': '\ud800'}, {'project': '\ud800'}, {'given': {'MODE': '\ud800'}}):
+            self.assertIn('error', self.attend(check=self.asked('true') | bad), bad)
+        self.assertNotIn('error', self.attend(key=good))
+
     def test_the_password(self):
         half, salt, signed = keys.seal(self.config).split('.')
         self.assertEqual((half, signed), (keys.public(self.config), keys.sign(keys.derive(self.word.upper().replace('-', ' '), b64decode(salt)), 'half', half)))
@@ -181,9 +202,9 @@ class KeyTests(Shop):
             self.assertIn('error', self.keep(value=value), value)
         for hosts in (['*'], ['*.example.com'], ['127.0.0.1'], ['localhost'], ['http://example.com'], ['example.com/x'], ['a.example.com'] * 6, ['example.com\n'], [3]):
             self.assertIn('error', self.keep(hosts=hosts), hosts)
-        for name in ('PATH', 'LD_PRELOAD', 'BASH_ENV', 'PS4', 'HTTPS_PROXY', 'NODE_OPTIONS', 'PYTHONPATH', 'GLIBC_TUNABLES', 'CODEX_HOME', 'lower', 'A B', '1KEY', 'A' * 70, 'KEY\n'):
+        for name in ('PATH', 'LD_PRELOAD', 'BASH_ENV', 'PS4', 'HTTPS_PROXY', 'NODE_OPTIONS', 'PYTHONPATH', 'GLIBC_TUNABLES', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'GIT_SSH_COMMAND', 'MAKEFLAGS', 'NPM_CONFIG_SCRIPT_SHELL', 'lower', 'A B', '1KEY', 'A' * 70, 'KEY\n'):
             self.assertFalse(keys.valid(name), name)
-        for name in ('DATABASE_URL', 'STRIPE_SECRET_KEY', 'ENVIRONMENT', 'OPENAI_API_KEY', 'PATHS', 'NODE_ENV'):
+        for name in ('DATABASE_URL', 'STRIPE_SECRET_KEY', 'ENVIRONMENT', 'OPENAI_API_KEY', 'PATHS', 'NODE_ENV', 'GIT_TOKEN', 'CLAUDE_API_KEY'):
             self.assertTrue(keys.valid(name), name)
 
     def test_the_owner_of_the_server_can_say_no(self):
@@ -207,7 +228,7 @@ class KeyTests(Shop):
 
 class GateTests(unittest.TestCase):
     def test_only_names_that_lead_outside(self):
-        for address in ('127.0.0.1', '10.0.0.4', '192.168.1.1', '169.254.169.254', '::1', 'fe80::1', '::ffff:127.0.0.1', '::127.0.0.1', '64:ff9b::7f00:1', '2002:7f00:1::', 'fec0::1', '100.64.0.1', '0.0.0.0', '224.0.0.1'):
+        for address in ('127.0.0.1', '10.0.0.4', '192.168.1.1', '169.254.169.254', '::1', 'fe80::1', '::ffff:127.0.0.1', '::127.0.0.1', '::ffff:0:127.0.0.1', '64:ff9b::7f00:1', '2002:7f00:1::', 'fec0::1', '100.64.0.1', '0.0.0.0', '224.0.0.1'):
             with patch.object(gate.socket, 'getaddrinfo', return_value=[(0, 0, 0, '', ('93.184.215.14', 443)), (0, 0, 0, '', (address, 443))]), self.assertRaises(OSError):
                 gate.outside('api.example.com', 443)
         with patch.object(gate.socket, 'getaddrinfo', return_value=[(0, 0, 0, '', ('93.184.215.14', 443))]):

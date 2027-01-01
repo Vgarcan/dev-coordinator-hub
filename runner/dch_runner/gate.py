@@ -11,7 +11,7 @@ import time
 
 HEAD, WAIT, IDLE, AT_ONCE = 8192, 15, 120, 20
 # Ways to write an address of the old kind inside one of the new kind, and the private ones of before.
-INSIDE = [ipaddress.ip_network(net) for net in ('::/96', '64:ff9b::/96', '64:ff9b:1::/48', '2001::/32', '2002::/16', 'fec0::/10')]
+INSIDE = [ipaddress.ip_network(net) for net in ('::/96', '::ffff:0:0:0/96', '64:ff9b::/96', '64:ff9b:1::/48', '2001::/32', '2002::/16', 'fec0::/10')]
 ASKED = re.compile(rb'CONNECT ([A-Za-z0-9.-]{1,253}):([0-9]{1,5}) HTTP/1\.[01]')
 
 

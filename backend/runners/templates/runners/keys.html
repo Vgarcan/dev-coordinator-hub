@@ -40,7 +40,7 @@
     {% elif unlocked and ready %}<form class="rn-form" method="post" action="{% url 'runners:key-check' project.pk %}" data-sign="check" data-seal="{{ project.runner.seal }}" data-project="{{ project.key }}">{% csrf_token %}<input type="hidden" name="order" value="{{ order }}">
       <div class="rn-full"><label for="check-what">What to check</label><select id="check-what" name="change"><option value="">The project as it is now</option>{% for work in changes %}<option value="{{ work.commit }}" data-branch="{{ work.branch }}" {% if work.pk == chosen %}selected{% endif %}>Change: {{ work.title|truncatechars:60 }}</option>{% endfor %}</select></div>
       {% include 'runners/_word.html' with id='check-word' %}
-      <button class="dc-button dc-button-primary" data-title="Use the real keys now?" data-confirm="It runs “{{ project.check_command }}”, and the code of the project receives them. If you chose a change, read it whole first: an agent wrote it.">Check it</button></form>{% endif %}
+      <button class="dc-button dc-button-primary" data-title="Use the real keys now?" data-confirm="The code of the project receives them.">Check it</button></form>{% endif %}
     {% for work in changes %}<p class="rn-help"><a href="{% url 'runners:relay' work.relay_id %}#decide">Read “{{ work.title|truncatechars:60 }}” first →</a></p>{% endfor %}</div>{% endif %}
   {% for trial in trials %}{% if not trial.is_open %}<div class="rn-row"><span class="rn-copy rn-lines"><strong>{% if trial.state == 'failed' %}Not checked{% elif trial.ok %}It works{% else %}<span class="rn-problem">It does not work</span>{% endif %}</strong>
     <small>{{ trial.title|default:"The project" }} · <code>{{ trial.commit|slice:":7" }}</code> · {{ trial.created|ago }}</small>

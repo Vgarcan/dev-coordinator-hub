@@ -16,8 +16,8 @@ from . import works
 from .models import Trial, Variable, Work
 
 NAME = re.compile(r'[A-Z][A-Z0-9_]{1,63}')
-TAKEN = re.compile(r'PATH|HOME|SHELL|PWD|USER|TERM|LANG|ENV|IFS|PS4|CI|(?:LD|DYLD|BASH|SHELLOPTS|LC)(?:_.*)?|.*_PROXY|(?:PYTHON|CODEX_|CLAUDE_|GIT_|GLIBC_|PERL5|RUBY)[A-Z0-9_]*'
-                   r'|NODE_(?:OPTIONS|PATH|USE_ENV_PROXY|EXTRA_CA_CERTS)|BASHOPTS|GCONV_PATH|LOCPATH|NLSPATH|TMPDIR|_?JAVA_(?:TOOL_)?OPTIONS')
+TAKEN = re.compile(r'PATH|HOME|SHELL|PWD|USER|TERM|LANG|ENV|IFS|PS4|CI|(?:LD|DYLD|BASH|SHELLOPTS|LC)(?:_.*)?|.*_PROXY|(?:PYTHON|CODEX_|CLAUDE_CO|GIT_(?!TOKEN)|GLIBC_|PERL5|RUBY|NPM_CONFIG_)[A-Z0-9_]*'
+                   r'|NODE_(?:OPTIONS|PATH|USE_ENV_PROXY|EXTRA_CA_CERTS)|(?:GNU)?MAKEFLAGS|MAKEFILES|BASHOPTS|GCONV_PATH|LOCPATH|NLSPATH|TMPDIR|_?JAVA_(?:TOOL_)?OPTIONS')
 PROOF = re.compile(r'[1-9][0-9]{9}\.[0-9a-f]{32}\.[A-Za-z0-9+/]{43}=')
 HOST = re.compile(r'[a-z0-9.-]{4,253}(?::[1-9][0-9]{0,4})?')
 # The shape that services give to their real keys. One of these must never become a test value.

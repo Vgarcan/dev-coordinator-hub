@@ -11,7 +11,7 @@ Each version has a Git tag, such as `v0.9.0`, so it can be looked at or put back
 - A real key is closed in your browser and only your server can open it. Office, its copies and GitHub never have it. With it you
   write the addresses it may go to.
 - `dch-runner keys` makes the keys password, once, in the terminal of the server. Your browser signs with it each real key and each
-  check, and Office never receives it. The server does nothing with a real key that is not signed.
+  check, and Office never receives it. The server keeps and uses no real key without that signature.
 - **Check with the real keys** runs a command of yours on the project or on a change that waits for you, when you ask for it. It
   can only connect to those addresses, tells you where else it tried to go and covers the keys in what it shows. Only you see it.
 - Agents know which variables have a real key, so they write code that works without it in the tests.

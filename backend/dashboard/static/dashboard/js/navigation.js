@@ -153,7 +153,9 @@
     yes.className = 'dc-button dc-button-primary'; no.className = 'dc-button';
     yes.textContent = button.textContent.trim(); no.textContent = 'Cancel';
     no.addEventListener('click', () => { dialog.close(); button.focus(); });
-    yes.addEventListener('click', () => { dialog.close(); send(form, button); });
+    let agreed = false;
+    yes.addEventListener('click', () => { agreed = true; dialog.close(); send(form, button); });
+    dialog.addEventListener('close', () => { if (!agreed) form.dispatchEvent(new CustomEvent('dc-cancelled', {bubbles: true})); }, {once: true});
     row.append(yes, no);
     box.append(text, row);
     dialog.querySelector('#dc-dialog-title').textContent = button.dataset.title;

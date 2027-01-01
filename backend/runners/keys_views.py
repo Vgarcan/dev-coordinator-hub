@@ -72,7 +72,7 @@ def save(request, project):
 @deciding
 def remove(request, project):
     name = request.POST.get('name', '')
-    if name in project.held:
+    if name in project.held or project.variables.filter(name=name, sealed__isnull=False).exists():  # It may be there by now.
         Variable.objects.update_or_create(project=project, name=name, defaults={'leaving': True, 'sealed': None, 'problem': '', 'mark': keys.mark(), 'moved': timezone.now()})
     elif not project.variables.filter(name=name).delete()[0]:
         return 'That was already removed.'

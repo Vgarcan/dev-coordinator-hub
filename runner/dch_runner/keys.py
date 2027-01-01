@@ -24,8 +24,8 @@ from . import jail
 
 NAME = re.compile(r'[A-Z][A-Z0-9_]{1,63}')
 # What decides how a program runs is not a setting of the project.
-TAKEN = re.compile(r'PATH|HOME|SHELL|PWD|USER|TERM|LANG|ENV|IFS|PS4|CI|(?:LD|DYLD|BASH|SHELLOPTS|LC)(?:_.*)?|.*_PROXY|(?:PYTHON|CODEX_|CLAUDE_|GIT_|GLIBC_|PERL5|RUBY)[A-Z0-9_]*'
-                   r'|NODE_(?:OPTIONS|PATH|USE_ENV_PROXY|EXTRA_CA_CERTS)|BASHOPTS|GCONV_PATH|LOCPATH|NLSPATH|TMPDIR|_?JAVA_(?:TOOL_)?OPTIONS')
+TAKEN = re.compile(r'PATH|HOME|SHELL|PWD|USER|TERM|LANG|ENV|IFS|PS4|CI|(?:LD|DYLD|BASH|SHELLOPTS|LC)(?:_.*)?|.*_PROXY|(?:PYTHON|CODEX_|CLAUDE_CO|GIT_(?!TOKEN)|GLIBC_|PERL5|RUBY|NPM_CONFIG_)[A-Z0-9_]*'
+                   r'|NODE_(?:OPTIONS|PATH|USE_ENV_PROXY|EXTRA_CA_CERTS)|(?:GNU)?MAKEFLAGS|MAKEFILES|BASHOPTS|GCONV_PATH|LOCPATH|NLSPATH|TMPDIR|_?JAVA_(?:TOOL_)?OPTIONS')
 HOST = re.compile(r'(?=.{4,253}(?::|$))(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9](?::[1-9][0-9]{0,4})?')
 SHORTEST, LONGEST, HOSTS, MANY = 8, 4000, 5, 30  # Letters of a key, addresses of one and keys of a project.
 BITS, MARK, PIECES = 4096, 16, 16
@@ -143,11 +143,24 @@ def _signed(config, proof, patience, *fields):
     return found[2], int(found[1])
 
 
+def _recent(rows):
+    """What is older says nothing any more, because no order of that time is good."""
+    return {name: then for name, then in rows.items() if then > time.time() - 2 * LATER}
+
+
 def _use(found, mark, at):
-    """Each order is good once. The old ones are forgotten when their time has passed anyway."""
+    """Each order is good once."""
     if mark in found['used']:
         raise KeyProblem('That order was already used. Ask for it again.')
-    found['used'] = {**{old: then for old, then in found['used'].items() if then > time.time() - 2 * LATER}, mark: at}
+    found['used'] = {**_recent(found['used']), mark: at}
+
+
+def _last(found, project, name, at):
+    """The last word about each key is the one that counts, also when an older order was held back and arrives later."""
+    place = f'{project}\n{name}'
+    if at < found['last'].get(place, 0):
+        raise KeyProblem('Something newer was done with that key. Type it again.')
+    found['last'] = {**_recent(found['last']), place: at}
 
 
 def approve(config, project, branch, commit, command, given, proof):
@@ -169,9 +182,9 @@ def sweep(config):
 def _all(config):
     try:
         found = json.loads((config.path.parent / 'keys' / 'held.json').read_bytes())
-        return {'keys': dict(found['keys']), 'used': dict(found['used'])}
+        return {'keys': dict(found['keys']), 'used': dict(found['used']), 'last': dict(found['last'])}
     except FileNotFoundError:
-        return {'keys': {}, 'used': {}}
+        return {'keys': {}, 'used': {}, 'last': {}}
     except (OSError, ValueError, KeyError, TypeError):
         raise KeyProblem('The keys kept on this server cannot be read.') from None
 
@@ -245,6 +258,7 @@ def take(config, project, name, sealed, proof):
         if name not in rows and len(rows) >= MANY:
             raise KeyProblem(f'A project can have {MANY} keys at most.')
         _use(found, mark, at)
+        _last(found, project, name, at)
         rows[name] = {'value': value.replace('\r\n', '\n'), 'hosts': sorted(set(hosts)), 'mark': mark}
         _save(config, found)
 
@@ -253,9 +267,12 @@ def drop(config, project, name=None):
     """Forget one key, or all of them for a project that starts now with the name of an older one. It needs no signature: it gives nothing away."""
     with writing:
         found = _all(config)
-        if project in found['keys'] and (name is None or name in found['keys'][project]):
-            found['keys'][project] = {key: row for key, row in found['keys'][project].items() if name is not None and key != name}
-            _save(config, found)
+        rows = found['keys'].get(project, {})
+        for key in rows if name is None else [name]:
+            if valid(key) and len(project) <= 300:
+                found['last'] = {**_recent(found['last']), f'{project}\n{key}': int(time.time())}
+        found['keys'][project] = {key: row for key, row in rows.items() if name is not None and key != name}
+        _save(config, found)
 
 
 def attend(config, order):
@@ -271,6 +288,8 @@ def attend(config, order):
         return {'error': str(error)}
     except OSError as error:
         return {'error': f'This server could not save it: {error.strerror}.'}
+    except ValueError:  # Such as half of a letter, which cannot be written anywhere.
+        return {'error': 'Office sent something this server does not accept.'}
 
 
 def _forms(value):

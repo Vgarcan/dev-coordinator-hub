@@ -564,8 +564,8 @@ dch-runner keys
 ```
 
 It shows the password once. Save it in the password manager of your phone. Office asks for it when you keep a real key or use them,
-and it never leaves your browser. The server does nothing with a real key that was not signed with it, so writing in the database
-of Office is not enough. Run the command again for a new one: the old one stops working, and the keys stay.
+and it never leaves your browser. The server keeps and uses no real key without that signature, so writing in the database of Office
+is not enough. Run the command again for a new one: the old one stops working, and the keys stay.
 
 With each real key you write up to five addresses, such as `api.example.com` or `api.example.com:8443`. They are closed with the
 key, so changing them means typing it again.
@@ -575,7 +575,8 @@ moment when the real keys are used.
 
 1. Write the command once, such as `python manage.py check_payments`. It should end with an error when something is wrong.
 2. Read the change. Its code is going to receive the keys, and an agent wrote it.
-3. Type the keys password and press **Check it**. It signs the command, the exact commit and the test values. It runs on a clean copy, in a closed zone, for five minutes at most and without any model.
+3. Type the keys password and press **Check it**. Before it goes, you see all that you
+   sign: the command, the exact commit and the test values. It runs on a clean copy, in a closed zone, for five minutes at most and without any model.
 
 - It can only connect to the addresses of the keys, with HTTPS. Each of them could receive any of the keys of the project. The page says where else it tried to go. Programs reach them
   through the variable `HTTPS_PROXY`, which `curl`, Python and Node 24 or later follow. Databases and other kinds of connection

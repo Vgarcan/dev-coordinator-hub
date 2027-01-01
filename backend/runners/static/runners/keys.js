@@ -52,11 +52,15 @@
       form.elements.sealed.value = sealed.join(',');
       real.value = '';
     },
-    async check(form, word) {
-      const seen = JSON.parse(form.elements.order.value), chosen = form.elements.change.selectedOptions[0];
+    async check(form, word, button) {
+      const seen = JSON.parse(form.elements.order.value), chosen = form.elements.change.selectedOptions[0], commit = chosen.value || seen.commit;
       const own = await enter(form.dataset.seal, word);
       if (!own) return 'That is not the keys password of this server. Nothing was sent.';
-      form.elements.proof.value = await sign(own.signer, 'check', seen.project, chosen.dataset.branch || '', chosen.value || seen.commit, seen.command, ...seen.given.flat());
+      form.elements.proof.value = await sign(own.signer, 'check', seen.project, chosen.dataset.branch || '', commit, seen.command, ...seen.given.flat());
+      // The question that follows shows all of it: somebody could have changed what this page was given.
+      button.dataset.confirm = [`Runs: ${seen.command}`, `On: ${chosen.textContent.trim()} (${commit.slice(0, 12)})`,
+        seen.given.length ? `With these test values:\n${seen.given.map(([name, value]) => `${name} = ${value}`).join('\n')}` : 'With no test values.',
+        'The code of the project receives the real keys. If you chose a change, read it whole first: an agent wrote it.'].join('\n\n');
     },
   };
 
@@ -75,7 +79,7 @@
     form.dataset.busy = '1';
     let problem;
     try {
-      problem = await work[form.dataset.sign](form, field.value);
+      problem = await work[form.dataset.sign](form, field.value, button);
     } catch {
       problem = 'This browser could not sign it, so nothing was sent. Try another one.';
     }
@@ -85,8 +89,8 @@
     setTimeout(() => form.requestSubmit(button));  // It can be so fast that the first submission is not over yet.
   });
 
-  // What was signed is exactly what was on the screen. After any change it has to be signed again.
-  document.addEventListener('input', event => {
+  // What was signed is exactly what was on the screen. After any change, or a no, it has to be signed again.
+  for (const change of ['input', 'dc-cancelled']) document.addEventListener(change, event => {
     const form = event.target.closest?.('form[data-sign]');
     if (form?.elements.proof) form.elements.proof.value = '';
   });

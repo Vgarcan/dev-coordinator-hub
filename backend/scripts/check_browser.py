@@ -1221,10 +1221,11 @@ def check_keys(browser, address, session):
     expect(main.locator('#check [data-wrong]')).to_contain_text('Type the keys password')
     main.locator('#check').get_by_label('Keys password').fill(SERVER.word)
     main.get_by_role('button', name='Check it').click()
-    expect(page.locator('#dc-detail-dialog')).to_contain_text('It runs “python manage.py check_payments”')
-    page.locator('#dc-detail-dialog').get_by_role('button', name='Cancel').click()
-    main.get_by_label('What to check').select_option(label='The project as it is now')  # What was signed was another thing.
-    main.get_by_label('What to check').select_option(label='Change: Show how long each recipe takes')
+    asked = page.locator('#dc-detail-dialog')
+    for words in ('Runs: python manage.py check_payments', 'On: Change: Show how long each recipe takes (bbbbbbbbbbbb)', 'PAYMENTS_KEY = pay-test-1234', 'SHOP_MODE = test', 'an agent wrote it'):
+        expect(asked).to_contain_text(words)  # All that was signed.
+    page.screenshot(path=EVIDENCE / 'keys-question.png')
+    asked.get_by_role('button', name='Cancel').click()
     main.get_by_role('button', name='Check it').click()
     expect(main.locator('#check [data-wrong]')).to_contain_text('Type the keys password')
     main.locator('#check').get_by_label('Keys password').fill(SERVER.word)

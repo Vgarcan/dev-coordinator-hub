@@ -97,7 +97,7 @@ body.dc-shell::before { content:none; }
 .dc-record-copy small { color: var(--dc-muted); font-size: 11px; }
 .dc-chevron { color: var(--dc-muted); font-size: 18px; margin-left: auto; }
 .dc-record-detail { padding: 15px 16px; display: grid; gap: 14px; overflow-wrap: anywhere; }
-.dc-record-detail p { color: var(--dc-muted); }
+.dc-record-detail p { color: var(--dc-muted); white-space: pre-wrap; }
 .dc-record-detail dl { margin: 0; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
 .dc-record-detail dt { color: var(--dc-muted); font-size: 11px; font-weight: 600; }
 .dc-record-detail dd { margin: 3px 0 0; font-size: 13px; }
