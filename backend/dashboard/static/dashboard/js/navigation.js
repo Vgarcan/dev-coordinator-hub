@@ -102,6 +102,8 @@
     if (form.dataset.sent) return;
     form.dataset.sent = '1';
     controller?.abort();
+    // It always reaches the server. Going somewhere else meanwhile only means that its answer is not shown.
+    const current = controller = new AbortController();
     clearTimeout(timer);
     main.setAttribute('aria-busy', 'true'); status.hidden = false;
     const data = new FormData(form, button);
@@ -117,11 +119,12 @@
       }
       const url = new URL(result.response.url);
       const same = url.pathname + url.search === before;
-      if (!same) history.pushState({}, '', url.href);
+      if (!same && !current.signal.aborted) history.pushState({}, '', url.href);
       // Accepted: a comment or an answer is no longer a draft. A summary does not use what was typed.
       if (button?.value !== 'card' && !result.incoming.querySelector('[role=alert]')) {
         all('[data-draft]', form).forEach(field => store.set('draft:' + field.dataset.draft, ''));
       }
+      if (current.signal.aborted) return;
       show(result);
       // An action on a list leaves you where you were, with its result in sight.
       window.scrollTo(0, same ? height : 0);
@@ -131,7 +134,7 @@
       fail('There is no connection. It may or may not have arrived: look in Work items before repeating it.', location.href);
     } finally {
       delete form.dataset.sent;
-      main.removeAttribute('aria-busy'); status.hidden = true;
+      if (controller === current) { main.removeAttribute('aria-busy'); status.hidden = true; }
       again();
     }
   }

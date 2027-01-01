@@ -1041,8 +1041,17 @@ def check_level(browser, address, session):
     # Taking the permission away never asks. Giving it needs the code.
     page.goto(address + '/runners/projects/2/?tab=team')
     expect(main.get_by_role('textbox', name='Test command')).to_have_value('python manage.py test')
+    # Saving and going somewhere else at once: what was saved arrives late and does not take the page back.
+    page.evaluate("""() => { const real = window.fetch; window.fetch = async (...given) => { const answer = await real(...given);
+        if (given[1]?.method === 'POST') { await new Promise(done => setTimeout(done, 900)); window.late = true; } return answer; }; }""")
+    main.get_by_role('textbox', name='Test command').fill('make test')
+    main.locator('#limits').get_by_role('button', name='Save').click()
     main.locator('#departments').get_by_role('link', name='Development').click()
     level = main.locator('#level')
+    page.wait_for_function('window.late')
+    page.wait_for_timeout(300)
+    expect(level).to_be_visible()
+    assert '/agents/' in page.url, page.url
     level.get_by_role('button', name='Only let it read').click()
     expect(level).to_contain_text('If you let it work')
     expect(level.get_by_role('button', name='Let it work')).to_be_disabled()
