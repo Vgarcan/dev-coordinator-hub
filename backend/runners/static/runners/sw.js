@@ -10,6 +10,7 @@ self.addEventListener('push', event => {
   try { data = event.data.json(); } catch { /* A notice without words still says that something happened. */ }
   event.waitUntil((async () => {
     // With the site in sight, the page plays the sound of the project. Otherwise the device plays its own.
+    if (self.navigator.setAppBadge && data.count) self.navigator.setAppBadge(data.count).catch(() => {});
     const seen = (await pages()).filter(page => page.visibilityState === 'visible');
     seen.forEach(page => page.postMessage({office: 'alert', tone: data.tone}));
     await self.registration.showNotification(data.title || 'Dev Office', {

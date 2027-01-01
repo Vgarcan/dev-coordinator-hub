@@ -149,7 +149,8 @@ def tell(project, words, url, who=''):
     """Send it without making anybody wait."""
     devices = list(Device.objects.filter(user__is_active=True)) if project.alerts else []
     if devices:
-        _later(devices, {'title': project.title, 'body': words, 'url': url, 'tag': f'project-{project.pk}', 'tone': project.tone, 'icon': _icon(project, who)})
+        from .needs import Needs
+        _later(devices, {'count': Needs().total, 'title': project.title, 'body': words, 'url': url, 'tag': f'project-{project.pk}', 'tone': project.tone, 'icon': _icon(project, who)})
 
 
 def after(job):

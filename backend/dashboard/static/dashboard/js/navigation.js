@@ -25,7 +25,7 @@
 
   function show({page, incoming}) {
     main.replaceChildren(...[...incoming.childNodes].map(node => document.importNode(node, true)));
-    document.title = page.title;
+    count(page);
     // The menus carry the chosen project and the current section.
     for (const selector of ['.dc-brand', '.dc-desktop-nav', '.dc-mobile-nav', '.dc-bottom-nav']) {
       const fresh = page.querySelector(selector);
@@ -34,6 +34,30 @@
     document.querySelector('#dc-detail-dialog')?.close();
     prepare();
   }
+
+  /* The numbers on buttons and tabs, the one in the title and the one on the icon of the installed site. */
+  function count(page) {
+    document.title = page.title;
+    for (const old of all('[data-badge]')) {
+      const fresh = page.querySelector(`[data-badge="${old.dataset.badge}"]`);
+      if (fresh && old.outerHTML !== fresh.outerHTML) old.replaceWith(document.importNode(fresh, true));
+    }
+    for (const name of ['needs', 'scope']) document.body.dataset[name] = page.body.dataset[name];
+    icon();
+  }
+  function icon() {
+    const number = Number(document.body.dataset.needs);
+    (number ? navigator.setAppBadge?.(number) : navigator.clearAppBadge?.())?.catch(() => { /* Not installed */ });
+  }
+
+  /* An answer read inside a list, or beside it, is no longer new. */
+  async function opened(item) {
+    const address = item.dataset.read, token = document.querySelector('[name=csrfmiddlewaretoken]')?.value;
+    if (!address || !token) return;
+    delete item.dataset.read;
+    try { await fetch(address, {method: 'POST', credentials: 'same-origin', headers: {'X-CSRFToken': token}}); again(100); } catch { /* It stays as new. */ }
+  }
+  document.addEventListener('toggle', event => { if (event.target.open && event.target.dataset?.read) opened(event.target); }, true);
 
   function fail(text, address) {
     main.querySelector('.dc-error')?.remove();
@@ -208,13 +232,15 @@
   }
   async function refresh() {
     const regions = all('[data-live]', main);
-    if (regions.length && !document.hidden && !main.hasAttribute('aria-busy') && !document.querySelector('dialog[open], :popover-open')) {
+    if (!document.hidden && !main.hasAttribute('aria-busy') && !document.querySelector('dialog[open], :popover-open')) {
       const address = location.href;
       try {
         const {response, page, incoming} = await read(address);
         if (location.href !== address || main.hasAttribute('aria-busy') || document.querySelector('dialog[open]')) { again(); return; }
         if (!incoming) {
           if (response.redirected || response.status === 403) { fail('Your session has expired. What you were writing is still saved in this tab.', address); return; }
+        } else if (page.body.dataset.scope !== document.body.dataset.scope) {
+          show({page, incoming});  // Another project was chosen in another window.
         } else {
           let changed = false;
           for (const old of regions) {
@@ -225,7 +251,8 @@
             old.replaceWith(document.importNode(fresh, true));
             changed = true;
           }
-          if (changed) { document.title = page.title; settle(); }
+          count(page);
+          if (changed) settle();
         }
       } catch { /* The network dropped. The next turn tries again. */ }
     }
@@ -233,7 +260,7 @@
   }
   function again(wait) {
     clearTimeout(timer);
-    if (main.querySelector('[data-live]')) timer = setTimeout(refresh, wait || (main.querySelector('[data-live][data-open]') ? 4000 : 20000));
+    timer = setTimeout(refresh, wait || (main.querySelector('[data-live][data-open]') ? 4000 : 20000));
   }
   // Coming back to the phone shows what happened meanwhile.
   document.addEventListener('visibilitychange', () => { if (!document.hidden) again(100); });
@@ -244,6 +271,9 @@
     all('[data-draft]', main).forEach(field => { if (!field.value) field.value = store.get('draft:' + field.dataset.draft); });
     document.dispatchEvent(new Event('dc:render'));
   }
-  function prepare() { settle(); again(); }
+  function prepare() {
+    settle(); again(); icon();
+    all('[data-read]:not(details)', main).filter(item => item.offsetParent).forEach(opened);
+  }
   prepare();
 })();

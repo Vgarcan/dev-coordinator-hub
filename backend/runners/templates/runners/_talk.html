@@ -1,4 +1,4 @@
-{% load office %}<section class="dc-panel" id="talk" {% if open_job %}data-live data-open{% endif %}><header class="dc-panel-head"><h2 class="rn-who">{% face manager.name project.pk %}<span>{{ manager.name }}{% why 'manager' %}</span></h2><span class="dc-tag">Read only</span></header>
+{% load office %}<section class="dc-panel{% if waiting %} dc-lit{% endif %}" id="talk" {% if open_job %}data-live data-open{% endif %}><header class="dc-panel-head"><h2 class="rn-who">{% face manager.name project.pk %}<span>{{ manager.name }}{% why 'manager' %}</span>{% if waiting %}<b class="dc-badge">{{ waiting|length }}<span class="dc-aside"> waiting for you</span></b>{% endif %}</h2><span class="dc-tag">Read only</span></header>
   <div class="dc-panel-inner dc-stack">
   {% for relay in waiting %}{% with question=relay.question %}{% if question %}<p class="rn-help"><a href="{% url 'runners:relay' relay.pk %}">{{ relay.last.title|truncatechars:90 }}</a></p>{% include 'runners/_question.html' %}
     {% elif relay.plan %}<p class="rn-help"><a href="{% url 'runners:relay' relay.pk %}">{{ relay.last.title|truncatechars:90 }}</a></p>{% include 'runners/_plan.html' %}

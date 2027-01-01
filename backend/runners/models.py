@@ -636,6 +636,7 @@ class Job(models.Model):
     created = models.DateTimeField(auto_now_add=True)
     started = models.DateTimeField(null=True, blank=True)
     finished = models.DateTimeField(null=True, blank=True)
+    read = models.DateTimeField(null=True, blank=True)  # When the owner opened what came out of it.
 
     class Meta:
         ordering = ['-created']

@@ -10,6 +10,7 @@ app_name = 'dashboard'
 
 urlpatterns = [
     path('', views.home, name='home'),
+    path('choose/', views.choose, name='choose'),
     path('tasks/', views.task_list, name='tasks'),
     path('conversations/', views.conversations, name='conversations'),
     path('activity/', views.activity, name='activity'),

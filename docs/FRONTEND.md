@@ -32,7 +32,7 @@ The project selector scopes Timeline to one project. Each bar spans the inclusiv
 
 | Screen | What it shows |
 | --- | --- |
-| Cockpit | Requests in progress, what only the owner can solve, how much of each plan is used and the latest activity. A new installation shows the next setup step instead |
+| Dashboard | Requests in progress, what only the owner can solve, how much of each plan is used and the latest activity. A new installation shows the next setup step instead |
 | Work items, Board | Every request, with filters, search, the answer in place and buttons to stop, repeat or decide |
 | Projects | Enabled projects. Each one has its project manager, what waits for the owner, its work, its departments, its notebook and its summary. Agents the owner calls directly are at the end |
 | History | The branches of a project in three groups and its latest changes as a timeline. The lines are drawn in `runners/git_history.py` |
@@ -45,13 +45,13 @@ The project selector scopes Timeline to one project. Each bar spans the inclusiv
 | Questions, Decisions | What waits for the owner, what was answered and what every agent has to respect. Both can be filtered by project |
 | Timeline | The history of a project. With several projects it asks which one |
 
-Data for these screens comes from `runners/office.py`. The words behind the "?" buttons, what to do about each failure and the request ideas are in `runners/glossary.py`.
+Data for these screens comes from `runners/office.py`. What waits for the owner comes from `runners/needs.py`, read once for each page: `{% badge 'place' %}` writes the number of a button or tab, and `needs|lit:thing` says whether a row gets the red edge. A new kind of thing that waits is added there, and nowhere else. The chosen project is in the session (`office.chosen`). `?project=` in an address filters only that page. The words behind the "?" buttons, what to do about each failure and the request ideas are in `runners/glossary.py`.
 
 Django answers every address and form with a full page, so the site works without JavaScript. `navigation.js` makes the same links, filters and buttons respond without reloading:
 
 - It only inserts pages of this workspace. Sign-in, Django Admin and private images open normally.
 - Buttons with `data-confirm` explain the consequence and offer Cancel. A form cannot be sent twice.
-- Regions with `data-live` refresh every 4 seconds while work is in progress (`data-open`) and every 20 otherwise. A region in use, a hidden tab and an open dialog are left alone.
+- Regions with `data-live` refresh every 4 seconds while work is in progress (`data-open`) and every 20 otherwise. A region in use, a hidden tab and an open dialog are left alone. The red numbers, the title and the number on the icon of the installed site change with them, on every page.
 - Text in a form stays in the tab until Office accepts it. When the connection drops or the session ends, the page says so.
 
 Answers are Markdown from a model, so they are not trusted. `rich`, in `runners/templatetags/office.py`, turns them into HTML and keeps only a short list of tags. HTML written in an answer appears as text, images are left out and only http and https links work.

@@ -2,10 +2,12 @@
 from django.contrib.admin.views.decorators import staff_member_required
 from django.db.models import Count, Q
 from django.shortcuts import render
+from django.views.decorators.http import require_POST
 
 from runners import lists
 from runners.models import Account, Agent, Job
-from runners.office import REVIEW, Activity, attention, beyond, next_step, requests, selected, tiles
+from runners.office import ANSWERS, CHOSEN, REVIEW, Activity, active, chosen, mark_read, next_step, requests, selected, tiles
+from runners.views import back
 
 COLUMN = 10  # Cards of each column of the board. The list has the rest.
 
@@ -20,11 +22,23 @@ FILTERS = {
 @staff_member_required
 def home(request):
     """Bring all modules and what needs the owner within a single tap."""
-    project = selected(request)
+    project = chosen(request)
     return render(request, 'dashboard/home.html', {
-        'counts': tiles(project), 'attention': attention(project), 'beyond': beyond(project), 'events': Activity(project)[:5], 'next_step': next_step(),
+        'counts': tiles(project), 'events': Activity(project)[:5], 'next_step': next_step(),
         'usage': Account.objects.filter(usage__isnull=False, ready=True, runner__token_sha256__isnull=False),
     })
+
+
+@staff_member_required
+@require_POST
+def choose(request):
+    """Work on one project, or on all of them. It is remembered in this browser until it changes."""
+    project = active(request.POST.get('project'))
+    if project:
+        request.session[CHOSEN] = project.pk
+    else:
+        request.session.pop(CHOSEN, None)
+    return back(request, 'dashboard:home')
 
 
 @staff_member_required
@@ -62,10 +76,12 @@ def task_list(request):
 def conversations(request):
     """What was asked and what was answered: the list, and one of them open beside it. A phone shows one or the other."""
     query, wanted = lists.words(request), lists.key(request, 'open')
-    jobs = requests(selected(request)).filter(Q(kind=Job.Kind.ASK) | Q(result__action='answer'), state=Job.State.DONE)
+    jobs = requests(selected(request)).filter(ANSWERS)
     if query:
         jobs = jobs.filter(Q(prompt__icontains=query) | Q(project__key__icontains=query) | Q(agent__icontains=query) | Q(result__answer__icontains=query))
     opened = jobs.filter(pk=wanted).first() if wanted else None
+    if opened:
+        mark_read(pk=opened.pk)
     # Only the open one needs its answer. The list goes without them.
     page = lists.page(request, jobs.defer('result', 'instructions'), 20, opened and jobs.filter(created__gt=opened.created).count())
     reading = opened or next(iter(page), None)

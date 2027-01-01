@@ -67,7 +67,9 @@
   function openSearch() {
     if (dialog.open || document.querySelector('.dc-tour[open]')) return;
     const links = [...document.querySelectorAll('.dc-mobile-nav [data-dc-nav]')];
-    const work = links.find(link => link.textContent.trim() === 'Work items');
+    // A link may also carry how many things wait behind it.
+    const named = link => (link.querySelector('strong') || link).textContent.trim();
+    const work = links.find(link => named(link) === 'Work items');
     if (!work) return;
     opener = trigger;
     const form = document.createElement('form');
@@ -78,7 +80,7 @@
       results.replaceChildren();
       const q = input.value.trim();
       for (const link of links) {
-        if (!link.textContent.toLowerCase().includes(q.toLowerCase())) continue;
+        if (!named(link).toLowerCase().includes(q.toLowerCase())) continue;
         const copy = link.cloneNode(true);
         copy.removeAttribute('data-dc-nav');
         copy.removeAttribute('aria-current');

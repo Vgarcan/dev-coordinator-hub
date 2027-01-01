@@ -1,0 +1,1 @@
+{% load office %}<a class="dc-event dc-act{% if not item.quiet %} dc-lit{% endif %}" href="{{ item.url }}">{% if item.who %}{% face item.who item.project %}{% endif %}<span class="dc-record-copy"><strong>{{ item.title }}</strong><small>{{ item.text|truncatechars:200 }}</small></span><span class="dc-tag dc-state-{{ item.state }}">{{ item.action }}</span></a>

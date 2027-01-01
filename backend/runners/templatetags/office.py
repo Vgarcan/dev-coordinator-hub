@@ -51,6 +51,21 @@ def face(context, name, project, style='rn-face', words=''):
 
 
 @register.simple_tag(takes_context=True)
+def badge(context, spot, words='waiting for you'):
+    """How many things wait behind a button or a tab. It is always in the page, so that it can appear by itself. See needs.py."""
+    needs = context.get('needs')
+    number = needs.at(spot) if needs else 0
+    return format_html('<b class="dc-badge" data-badge="{}"{}>{}<span class="dc-aside"> {}</span></b>', spot, '' if number else mark_safe(' hidden'),
+                       number if number < 100 else '99+', words)
+
+
+@register.filter
+def lit(needs, thing):
+    """Whether this row is one of the things that wait."""
+    return bool(needs) and needs.lit(thing)
+
+
+@register.simple_tag(takes_context=True)
 def brand(context, account, provider='', alone=False):
     """The logo the owner gave an account, or a plain mark of its provider. Say `alone` where no text names the provider."""
     request = context.get('request')

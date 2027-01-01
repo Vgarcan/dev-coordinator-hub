@@ -11,7 +11,7 @@ from django.views.decorators.http import require_POST
 
 from . import faces
 from .models import Account, Agent, Job, Photo, Project
-from .office import active_projects, week_total, with_usage
+from .office import active_projects, scoped, selected, team, week_total, with_usage
 from .roles import ROLES, model_for, same_kind
 from .settings_views import MODEL, back, model_choices, note
 from .tabs import project_page
@@ -78,10 +78,11 @@ class AgentForm(forms.ModelForm):
 
 @staff_member_required
 def index(request):
-    agents = with_usage(Agent.objects.select_related('account__runner', 'project').order_by(
-        F('project__key').asc(nulls_last=True), 'name'), Job.objects.all())
+    project = selected(request)
+    jobs = scoped(project)
+    agents = with_usage(team(project).select_related('account__runner', 'project').order_by(F('project__key').asc(nulls_last=True), 'name'), jobs)
     return render(request, 'runners/agents.html', {
-        'agents': agents, 'week': week_total(Job.objects.all()), 'accounts': Account.objects.exists()})
+        'agents': agents, 'week': week_total(jobs), 'accounts': Account.objects.exists()})
 
 
 @staff_member_required
@@ -138,7 +139,7 @@ def move(request, pk):
 def edit(request, pk=None):
     agent = get_object_or_404(Agent, pk=pk) if pk else None
     form = AgentForm(request.POST or None, instance=agent, label_suffix='',
-                     initial={} if agent else {'project': request.GET.get('project', '')[:10], 'post': request.GET.get('post', '')[:10],
+                     initial={} if agent else {'project': getattr(selected(request), 'pk', ''), 'post': request.GET.get('post', '')[:10],
                                                 'account': request.GET.get('account', '')[:10]})
     if request.method == 'POST' and form.is_valid():
         saved = form.save()

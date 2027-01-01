@@ -5,6 +5,7 @@
 {% block content %}
 {% include 'runners/_project_head.html' %}
 {% if tab == 'overview' %}<div class="rn-split"><div class="dc-stack">
+  <div id="waits" data-live>{% if waits %}<section class="dc-panel"><header class="dc-panel-head"><h2>Needs attention</h2></header>{% for item in waits %}{% include 'runners/_need.html' %}{% endfor %}</section>{% endif %}</div>
   {% if study %}<section class="dc-panel" id="study"><header class="dc-panel-head"><h2>Let them study it first{% why 'summary' %}</h2></header>
     <form class="dc-panel-inner rn-form" method="post" action="{% url 'runners:request' project.pk %}">{% csrf_token %}
       <p class="rn-full">{{ manager.name }} reads the project once and proposes a summary. Later requests start from it instead of reading everything again.</p>

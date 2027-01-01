@@ -150,7 +150,7 @@ proposed review-only integration and its required security decisions.
 
 | URL | Source | Status |
 | --- | --- | --- |
-| `/` | `dashboard.urls` → `dashboard.views.home` | Project cockpit with scope and nine modules |
+| `/` | `dashboard.urls` → `dashboard.views.home` | Dashboard with the chosen project, its modules and what needs the owner |
 | `/conversations/`, `/activity/`, `/governance/` | `dashboard.views` | Answers, latest events and working rules |
 | `/admin/` | `django.contrib.admin` | Standard Django admin with default authentication |
 | `/tasks/` | `dashboard.views.task_list` | Every request sent to an agent, as a list or a board |

@@ -1,6 +1,6 @@
-<header class="dc-topbar">
+{% load office %}<header class="dc-topbar">
   <div class="dc-topbar-inner">
-    <a class="dc-brand" href="{% url 'dashboard:home' %}{% if selected_project %}?project={{ selected_project.pk }}{% endif %}" aria-label="{{ site_name }}, home">
+    <a class="dc-brand" href="{% url 'dashboard:home' %}" aria-label="{{ site_name }}, home">
       <span class="dc-mark" aria-hidden="true"><i></i><i></i><i></i></span>
       <strong>{{ site_name }}</strong>
     </a>
@@ -11,7 +11,7 @@
       <button type="button" class="dc-icon-button" data-dc-search aria-label="Search" title="Search (Ctrl + K)"><i data-glyph="search"></i></button>
       <button type="button" class="dc-icon-button" data-dc-theme-toggle aria-label="Switch theme"><i data-glyph="moon"></i></button>
       <details class="dc-mobile-menu">
-        <summary class="dc-icon-button" aria-label="All sections"><i data-glyph="menu"></i></summary>
+        <summary class="dc-icon-button" aria-label="All sections"><i data-glyph="menu"></i>{% badge 'menu' %}</summary>
         <nav class="dc-mobile-nav" aria-label="All sections">
           {% include 'partials/_nav_links.html' with primary=False %}
         </nav>

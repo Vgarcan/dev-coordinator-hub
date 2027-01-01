@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load office %}
 {% block title %}Work items · {{ site_name }}{% endblock %}
 {% block content %}
 {% url 'dashboard:tasks' as work %}
@@ -21,7 +22,6 @@
       <details class="dc-refine">
         <summary><i data-glyph="filter"></i>Filters</summary>
         <div class="dc-pop">
-          <label>Project<select name="project"><option value="">All</option>{% for project in projects %}<option value="{{ project.pk }}" {% if selected_project.pk == project.pk %}selected{% endif %}>{{ project.title }}</option>{% endfor %}</select></label>
           <label>Agent<select name="agent"><option value="">All</option>{% for name in agents %}<option {% if name == agent %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
           <button class="dc-button dc-button-primary" type="submit">Apply</button>
           <a href="{{ work }}{% if mode == 'board' %}?mode=board{% endif %}">Clear filters</a>
@@ -29,8 +29,7 @@
       </details>
     </form>
     <nav class="dc-chips" id="filters" data-live aria-label="Quick filters">
-      {% if mode == 'list' %}{% for key, label, count in filters %}<a href="{% querystring status=key page=None %}" {% if key == status %}aria-current="page"{% endif %}>{{ label }} {{ count }}</a>{% endfor %}{% endif %}
-      {% if selected_project %}<a href="{% querystring project=None page=None %}" aria-label="Remove filter {{ selected_project.title }}">{{ selected_project.title }} ×</a>{% endif %}
+      {% if mode == 'list' %}{% for key, label, count in filters %}<a href="{% querystring status=key page=None %}" {% if key == status %}aria-current="page"{% endif %}>{{ label }} {% if key == 'review' and count %}<b class="dc-badge">{{ count }}</b>{% else %}{{ count }}{% if key == 'failed' %}{% badge 'work:failed' 'not read' %}{% endif %}{% endif %}</a>{% endfor %}{% endif %}
       {% if agent %}<a href="{% querystring agent=None page=None %}" aria-label="Remove filter {{ agent }}">{{ agent }} ×</a>{% endif %}
       {% if search %}<a href="{% querystring q=None page=None %}" aria-label="Clear search">“{{ search }}” ×</a>{% endif %}
     </nav>
@@ -51,7 +50,7 @@
   </div>
   {% if mode == 'list' %}
   <aside class="dc-rail">
-    <section class="dc-panel" id="recent" data-live><header class="dc-panel-head"><h2>Recent activity</h2><a href="{% url 'dashboard:activity' %}{% if selected_project %}?project={{ selected_project.pk }}{% endif %}">View all →</a></header>
+    <section class="dc-panel" id="recent" data-live><header class="dc-panel-head"><h2>Recent activity</h2><a href="{% url 'dashboard:activity' %}">View all →</a></header>
       {% for event in events %}{% include 'dashboard/_event.html' %}{% empty %}<p class="dc-empty-state">Nothing yet.</p>{% endfor %}
     </section>
   </aside>

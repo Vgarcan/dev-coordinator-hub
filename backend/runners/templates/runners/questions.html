@@ -2,7 +2,7 @@
 {% load office %}
 {% block title %}Questions · {{ site_name }}{% endblock %}
 {% block content %}
-<header class="dc-page-head"><div><h1>Questions</h1><p>What needs your answer and what you already answered.{% why 'question' %}</p></div>{% include 'dashboard/_project_scope.html' %}</header>
+<header class="dc-page-head"><div><h1>Questions</h1><p>What needs your answer and what you already answered.{% why 'question' %}</p></div></header>
 {% include 'runners/_tabs.html' %}
 {% include 'partials/_search.html' with label='Search questions' %}
 {% if tab == 'waiting' %}<div class="rn-two" id="waiting" data-live>

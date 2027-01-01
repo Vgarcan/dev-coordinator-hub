@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% block title %}Activity · {{ site_name }}{% endblock %}
 {% block content %}
-<header class="dc-page-head"><div><h1>Activity</h1><p>Work and settings changes, newest first.</p></div>{% include 'dashboard/_project_scope.html' %}</header>
+<header class="dc-page-head"><div><h1>Activity</h1><p>Work and settings changes, newest first.</p></div></header>
 <section class="dc-panel" id="activity" data-live>{% for event in page %}{% include 'dashboard/_event.html' %}{% empty %}<p class="dc-empty-state">Nothing has happened yet.</p>{% endfor %}</section>
 {% include 'partials/_pages.html' %}
 {% endblock %}

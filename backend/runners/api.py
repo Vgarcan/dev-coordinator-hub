@@ -13,6 +13,7 @@ from functools import partial, wraps
 from django.core.cache import cache
 from django.db import transaction
 from django.http import JsonResponse
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
@@ -383,7 +384,9 @@ def undo(runner, body):
             going_back.move(item, Undo.State.DOING, Undo.State.DONE, **values) or going_back.move(item, Undo.State.FAILED, Undo.State.DONE, **values)
     elif item:
         values = {'state': Undo.State.FAILED, 'problem': problem} if problem else {'state': Undo.State.SEEN, 'seen': read_seen(body.get('seen'))}
-        going_back.move(item, Undo.State.LOOKING, values.pop('state'), **values)
+        # It usually takes seconds and the owner is still there. When the server was off, they have left.
+        if going_back.move(item, Undo.State.LOOKING, values.pop('state'), **values) and not problem and timezone.now() - item.created > timedelta(minutes=1):
+            alerts.tell(item.project, 'It waits for you to decide whether to go back.', reverse('runners:undo', args=[item.pk]))
     return JsonResponse({'ok': True})
 
 

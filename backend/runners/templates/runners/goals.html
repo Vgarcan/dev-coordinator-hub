@@ -2,7 +2,7 @@
 {% load office %}
 {% block title %}Goals · {{ site_name }}{% endblock %}
 {% block content %}
-<header class="dc-page-head"><div><h1>Goals</h1><p>What you want from each project and how far it is.</p></div>{% include 'dashboard/_project_scope.html' %}</header>
+<header class="dc-page-head"><div><h1>Goals</h1><p>What you want from each project and how far it is.</p></div></header>
 <div class="rn-two" id="board" data-live {% if open_job %}data-open{% endif %}>
 {% for row in rows %}<section class="dc-panel"><header class="dc-panel-head"><h2>{{ row.project.title }}{% if forloop.first %}{% why 'goal' %}{% endif %}</h2><a href="{% url 'runners:project' row.project.pk %}">Open project →</a></header>
   <div class="dc-panel-inner rn-doing">{% if row.job %}<p><strong>{{ row.job.agent }}</strong> {% if row.job.state == 'running' %}is working on{% else %}is about to start{% endif %} <a href="{{ row.job.url }}">{{ row.job.title|truncatechars:90 }}</a>{% if row.job.relay.goal %} <span class="dc-tag">{{ row.job.relay.goal.title|truncatechars:40 }}</span>{% endif %}</p>{% if row.last %}<p class="rn-help">{{ row.last.text }}</p>{% endif %}{% else %}<p>Nobody is working right now.</p>{% endif %}

@@ -2,7 +2,7 @@
 {% load office %}
 {% block title %}Decisions · {{ site_name }}{% endblock %}
 {% block content %}
-<header class="dc-page-head"><div><h1>Decisions</h1><p>What was agreed. Agents receive it with every request.</p></div>{% include 'dashboard/_project_scope.html' %}</header>
+<header class="dc-page-head"><div><h1>Decisions</h1><p>What was agreed. Agents receive it with every request.</p></div></header>
 <div class="rn-split"><div>{% include 'partials/_search.html' with label='Search decisions' %}
   <section class="dc-panel" id="taken"><header class="dc-panel-head"><h2>Taken{% why 'notebook' %}</h2></header>
     {% for entry in page %}<div class="rn-row"><span class="rn-copy"><strong>{{ entry.text }}</strong><small>{{ entry.project.title }} · {{ entry.author }} · {{ entry.created|ago }}</small></span>

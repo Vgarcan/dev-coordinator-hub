@@ -71,7 +71,7 @@ def index(request):
         'alerts': f'{len(alerts["devices"])} browser{"" if len(alerts["devices"]) == 1 else "s"}' if alerts['devices'] else 'Off',
         'copies': f'Last one {ago(copied)}' if copied else 'None yet', 'changes': 'Who changed what'}
     return render(request, 'runners/settings.html', {
-        **alerts, 'version': __version__, 'tab': tab, 'tabs': tabs.row(request.path, TABS, tab, hints),
+        **alerts, 'version': __version__, 'tab': tab, 'tabs': tabs.row(request.path, TABS, tab, hints, 'settings'),
         'asks_code': tab in WITH_CODE and not unlocked(request),
         'runners': runners, 'active': [runner for runner in runners if runner.token_sha256],
         'accounts': accounts, 'providers': Provider.choices,

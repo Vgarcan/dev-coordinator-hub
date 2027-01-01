@@ -1,15 +1,12 @@
-{% if projects %}
-<form class="dc-scope-form" method="get" action="{{ request.path }}" data-dc-filter>
-  {% if tab %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
-  {% if search %}<input type="hidden" name="q" value="{{ search }}">{% endif %}
-  {% if period %}<input type="hidden" name="period" value="{{ period }}">{% endif %}
-  <div class="dc-filter-field dc-context-select">
-    <label for="project-scope">Project</label>
-    <select id="project-scope" name="project">
-      <option value="">All projects</option>
-      {% for project in projects %}<option value="{{ project.pk }}" {% if selected_project.pk == project.pk %}selected{% endif %}>{{ project.title }}</option>{% endfor %}
-    </select>
-  </div>
-  <button type="submit" class="dc-button">Apply</button>
+{% load office %}{% if projects %}
+<form class="dc-scope-form" method="post" action="{% url 'dashboard:choose' %}">{% csrf_token %}
+  <input type="hidden" name="next" value="{{ request.path }}{% querystring project=None page=None open=None question=None %}">
+  <label class="dc-aside" for="project-scope">Project</label>
+  <select id="project-scope" name="project">
+    <option value="">All projects</option>
+    {% for project in projects %}<option value="{{ project.pk }}" {% if selected_project.pk == project.pk %}selected{% endif %}>{{ project.title }}</option>{% endfor %}
+  </select>
+  <button class="dc-button">Apply</button>
 </form>
+{% if selected_project and not banner %}<form method="post" action="{% url 'dashboard:choose' %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}{% querystring project=None page=None open=None question=None %}"><button class="dc-plain">See all{% badge 'elsewhere' 'waiting in other projects' %}</button></form>{% endif %}
 {% endif %}

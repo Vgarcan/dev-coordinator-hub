@@ -6,7 +6,6 @@
     {% elif not project.enabled %}<p>This project is disabled. <a href="{% url 'runners:settings' %}?tab=projects">Enable it in Settings</a>.</p>
     {% elif not project.commit %}<p>The repository has no commits yet. Agents read the last one.</p>
     {% elif agents %}
-      {% if not manager %}{% for relay in waiting %}<p class="dc-notice">Agents left a note and are waiting for you. <a href="{% url 'runners:relay' relay.pk %}">Read and decide</a>.</p>{% endfor %}{% endif %}
       <form class="rn-form" method="post" action="{% url 'runners:request' project.pk %}">{% csrf_token %}
         <div class="rn-full"><label for="agent">Agent</label><select id="agent" name="agent">{% for agent in agents %}<option value="{{ agent.pk }}" data-role="{{ agent.role }}" {% if agent.name == chosen_agent %}selected{% endif %}>{{ agent.name }} · {{ agent.account.get_provider_display }}{% if agent.effective_model %} {{ agent.effective_model }}{% endif %}{% if agent.effort %}, {{ agent.get_effort_display|lower }} effort{% endif %}</option>{% endfor %}</select></div>
         <div class="rn-full"><label for="prompt">Request</label>

@@ -24,13 +24,13 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from django.apps import apps
-from django.contrib.auth.models import User
+from django.contrib.auth.models import AnonymousUser, User
 from django.core.cache import cache, caches
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import CommandError, call_command
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from django.test import Client, LiveServerTestCase, SimpleTestCase, TestCase, TransactionTestCase, override_settings
+from django.test import Client, LiveServerTestCase, RequestFactory, SimpleTestCase, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
@@ -40,6 +40,7 @@ from .api import PAIRING, PAIRING_MAX, digest
 from .cards import clean_answer, clean_card, clean_note
 from . import alerts, budgets, copies, faces, git_history, goals, office, prices, spending
 from .models import Account, Agent, Change, Device, Entry, Goal, History, Job, JobEvent, Photo, Project, Relay, Runner, Start, Undo
+from .needs import Needs
 from .templatetags.office import plain, rich
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'runner'))
@@ -692,10 +693,10 @@ class RelayTests(Base):
         self.assertContains(self.client.get(reverse('runners:relay', args=[relay.pk])), 'Continue with Eva')
         self.assertContains(self.client.get(self.page), 'Read and decide')
         home = self.client.get('/')
-        self.assertContains(home, 'waiting for you')
+        self.assertContains(home, 'are waiting for you')
         listed = self.client.get('/tasks/?status=review')
         self.assertContains(listed, 'Waiting for you')
-        self.assertContains(listed, 'To review 1')
+        self.assertContains(listed, 'To review <b class="dc-badge">1</b>')
         # Other work may go first. The relay then continues from its note.
         other = self.job()
         self.assertContains(self.act('relay-continue', relay), 'Continue when it ends')
@@ -715,7 +716,7 @@ class RelayTests(Base):
         self.assertContains(page, 'You ended it here')
         self.assertContains(self.act('relay-continue', relay), 'nothing to continue')
         self.assertEqual((relay.jobs.count(), Relay.objects.get().state), (1, 'stopped'))
-        self.assertNotContains(self.client.get('/'), 'waiting for you')
+        self.assertNotContains(self.client.get('/'), 'are waiting for you')
 
     def test_unknown_use_asks_the_owner(self):
         self.send()
@@ -1159,7 +1160,7 @@ class OfficeTests(Base):
         self.assertEqual((manager['office']['people'], manager['office']['hires']), ([], 0))
         head = self.work('hire', answer='It is about orders', hires=self.HIRES)
         self.assertEqual((head['kind'], head['office']['hires'], head['office']['department']), ('lead', 3, 'Development'))
-        # Nobody starts until the owner says so, and the cockpit asks for it.
+        # Nobody starts until the owner says so, and the dashboard asks for it.
         self.assertIsNone(self.call('claim').json()['job'])
         self.assertContains(self.client.get('/'), 'Development on app wants to hire Explorer and Reviewer')
         for address in (self.page, '/tasks/', reverse('runners:relay', args=[relay.pk])):
@@ -1597,6 +1598,19 @@ class UndoTests(Base):
     def order(self):
         return self.call('claim').json()['undo']
 
+    def test_the_owner_is_told_when_the_server_took_long(self):
+        for minutes, told in ((0, []), (5, ['It waits for you to decide whether to go back.'])):
+            Undo.objects.all().delete()
+            self.look()
+            item = Undo.objects.get()
+            self.order()
+            Undo.objects.filter(pk=item.pk).update(created=timezone.now() - timezone.timedelta(minutes=minutes))
+            Device.objects.get_or_create(endpoint='https://fcm.googleapis.com/x', defaults={'user': self.staff})
+            with patch.object(alerts, '_later') as later:
+                self.assertEqual(self.call('undo', {'id': item.pk, 'do': False, 'seen': self.seen()}).status_code, 200)
+            self.assertEqual([call.args[1]['body'] for call in later.call_args_list], told)
+            self.assertEqual(Needs().spots[f'project:{self.project.pk}:history'], 1)
+
     def test_from_the_history_to_done(self):
         page = self.client.get(reverse('runners:history', args=[self.project.pk]))
         for name, shown in (('a', True), ('b', True), ('c', True), ('d', False)):
@@ -1928,14 +1942,16 @@ class LongListTests(Base):
                 self.assertContains(last, f' of {total:,}')
                 self.assertFalse(last.context['page'].has_next())
 
-    def test_the_board_and_the_cockpit_say_what_they_leave_out(self):
+    def test_the_board_and_the_dashboard_say_what_they_leave_out(self):
         board = self.client.get('/tasks/?mode=board')
         self.assertEqual([(title, len(rows), total) for title, rows, total, _ in board.context['columns']],
                          [('Queued', 0, 0), ('Working', 0, 0), ('To review', 10, 1000), ('Finished', 10, 1000)])
         self.assertContains(board, '?status=review">See all 1,000 →')
         home = self.client.get('/')
-        self.assertContains(home, '2,000 to look at')
-        self.assertContains(home, '1,000 to review')
+        self.assertContains(home, '3,000 to look at')  # To review, to answer and to read.
+        self.assertContains(home, '99+<span')
+        for words in ('1,000 to review', '1,000 questions', '1,000 not read'):
+            self.assertContains(home, words)
 
     def test_a_question_opens_on_its_page(self):
         waiting = list(goals.questions(self.project))
@@ -1970,8 +1986,146 @@ class LongListTests(Base):
     def test_searching_keeps_the_place(self):
         page = self.client.get(reverse('runners:decisions'), {'q': 'decision 12'})
         self.assertEqual(page.context['page'].paginator.count, 11)
-        self.assertContains(page, 'value="decision 12"', count=2)  # In the box, and kept when another project is chosen.
+        self.assertContains(page, 'value="decision 12"', count=1)
+        self.assertContains(page, 'name="next" value="/runners/decisions/?q=decision+12"')  # Kept when another project is chosen.
         self.assertContains(self.client.get(reverse('runners:questions'), {'tab': 'answered', 'q': 'nothing like it'}), 'Nothing matches')
+
+
+@isolated_views
+class NeedsTests(Base):
+    """The red numbers: every one leads to something to solve, and goes out when it is solved."""
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.staff)
+        Runner.objects.update(last_seen=timezone.now(), version='0.9.0')
+        self.other = Project.objects.create(runner=self.runner, key='code/blog', commit='b' * 40, enabled=True)
+
+    def spots(self, project=None):
+        return {spot: number for spot, number in Needs(project).spots.items() if number}
+
+    def relay(self, hold, project=None):
+        step = {'agent': 'Ana', 'account': 'personal', 'model': '', 'effort': '', 'instructions': '', 'part': 'lead'}
+        relay = Relay.objects.create(project=project or self.project, prompt='Look', requested_by='owner', managed=True, max_tokens=50_000, hold=hold, steps=[step])
+        self.job(project=relay.project, relay=relay, step=0, kind='lead', state='done', agent='Ana', result={'action': 'ask', 'answer': '', 'hires': []})
+        return relay
+
+    def test_nothing_waits(self):
+        self.assertEqual((self.spots(), Needs().rows), ({}, []))
+        page = self.client.get('/')
+        self.assertContains(page, '<title>Dashboard')
+        self.assertContains(page, 'data-needs="0"')
+        self.assertEqual(page.content.decode().count('data-badge='), page.content.decode().count(' hidden>0<span class="dc-aside">'))
+
+    def test_each_thing_lights_the_way_to_it(self):
+        mine, tab = f'project:{self.project.pk}', f'project:{self.project.pk}:overview'
+        place = {'all': 1, 'projects': 1, mine: 1, tab: 1}
+
+        def summary():
+            return self.job(state='done', result=CARD)
+
+        def question():
+            return Entry.objects.create(project=self.project, kind='question', author='Ana', text='Which?')
+
+        def held():
+            relay = self.relay('question')
+            Entry.objects.create(project=self.project, relay=relay, kind='question', author='Ana', text='Which?')
+            return relay
+
+        def back():
+            return Undo.objects.create(project=self.project, kind='one', commit='b' * 40, subject='Middle', state='seen', user='owner', moved=timezone.now(),
+                                       seen={'mark': 'e' * 64, 'branch': 'main', 'unsaved': 0, 'more': 0, 'files': []})
+
+        for make, spots in (
+                (summary, {**place, 'work': 1, 'work:review': 1}), (lambda: self.relay('plan'), {**place, 'work': 1, 'work:review': 1}),
+                (question, {**place, 'questions': 1, 'questions:waiting': 1, 'menu': 1}),
+                (held, {**place, 'work': 1, 'work:review': 1, 'questions': 1, 'questions:waiting': 1, 'menu': 1}),
+                (back, {'all': 1, 'projects': 1, mine: 1, mine + ':history': 1}),
+                (lambda: self.job(kind='ask', prompt='x', state='done', result={'answer': 'y'}, finished=timezone.now()), {**place, 'threads': 1, 'menu': 1}),
+                (lambda: self.job(kind='ask', prompt='x', state='failed', error='agent', finished=timezone.now()), {**place, 'work': 1, 'work:failed': 1})):
+            item = make()
+            with self.subTest(made=str(item)):
+                self.assertEqual(self.spots(), spots)
+                self.assertEqual(len(Needs().rows), 1)
+                # The row opens a page of this site, and everything on the way to it is red.
+                self.assertEqual(self.client.get(Needs().rows[0]['url'].partition('#')[0]).status_code, 200)
+            Job.objects.all().delete(), Relay.objects.all().delete(), Entry.objects.all().delete(), Undo.objects.all().delete()
+        self.assertEqual(self.spots(), {})
+
+    def test_settings(self):
+        Runner.objects.update(last_seen=timezone.now() - timezone.timedelta(hours=1))
+        Agent.objects.create(name='Beto', account=self.chat)
+        self.assertEqual(self.spots(), {'all': 2, 'settings': 2, 'settings:servers': 1, 'settings:accounts': 1})
+        page = self.client.get(reverse('runners:settings'))
+        self.assertContains(page, 'rn-block dc-lit')
+        self.assertContains(page, 'data-badge="settings:servers">1<')
+        # Connected, but too old to work, and then paused: a pause the owner chose only counts when something waits for it.
+        Runner.objects.update(last_seen=timezone.now(), paused=True)
+        self.assertEqual(self.spots(), {'all': 1, 'settings': 1, 'settings:accounts': 1})
+        self.assertIn('casa is paused', [row['title'] for row in Needs().rows])
+        self.job(state='queued')
+        self.assertEqual(self.spots()['settings:servers'], 1)
+
+    def test_a_budget_counts_when_work_waits_for_it(self):
+        Project.objects.filter(pk=self.project.pk).update(weekly=1)
+        self.job(kind='ask', prompt='x', state='done', result={'answer': 'y'}, started=timezone.now(), finished=timezone.now(), read=timezone.now(),
+                 model='claude-haiku-4-5', tokens_in=900_000, tokens_out=10_000, cost=5)
+        self.assertIn('app has used its budget of this week', [row['title'] for row in Needs().rows])
+        self.assertEqual(self.spots(), {})
+        self.job(state='queued')
+        self.assertEqual(self.spots(), {'all': 1, 'projects': 1, f'project:{self.project.pk}': 1, f'project:{self.project.pk}:overview': 1})
+
+    def test_reading_puts_it_out(self):
+        def answer(**values):
+            return self.job(**{'kind': 'ask', 'prompt': 'x', 'state': 'done', 'result': {'answer': 'y'}, 'finished': timezone.now(), **values})
+        first, second, third = answer(), answer(), answer()
+        self.assertEqual(self.spots()['threads'], 3)
+        self.assertContains(self.client.get('/conversations/'), 'rn-item dc-lit', count=3)  # The list alone does not read them.
+        self.assertContains(self.client.get('/'), '3 not read yet')
+        self.client.get(first.url)
+        self.client.get('/conversations/', {'open': str(second.pk)})
+        self.assertEqual(self.client.get(reverse('runners:read', args=[third.pk])).status_code, 405)
+        self.assertEqual(self.client.post(reverse('runners:read', args=[third.pk])).status_code, 204)
+        self.assertEqual(self.spots(), {})
+        # What is still being written has not been read, and a failure seen is no longer a surprise.
+        running = self.job(kind='ask', prompt='x', state='running', agent='Ana')
+        self.client.get(running.url)
+        running.refresh_from_db()
+        self.assertIsNone(running.read)
+        Job.objects.filter(pk=running.pk).update(state='failed', error='agent', finished=timezone.now())
+        self.assertEqual(self.spots()['work:failed'], 1)
+        self.client.get(running.url)
+        self.assertEqual(self.spots(), {})
+
+    def test_the_numbers_follow_the_chosen_project(self):
+        self.job(state='done', result=CARD)
+        for _ in range(2):
+            self.job(project=self.other, kind='ask', prompt='x', state='done', result={'answer': 'y'}, finished=timezone.now())
+        needs = Needs(self.project)
+        self.assertEqual((needs.total, needs.elsewhere, needs.whole.total), (1, 2, 3))
+        self.client.post(reverse('dashboard:choose'), {'project': self.project.pk})
+        page = self.client.get('/')
+        self.assertContains(page, '2 more in other projects')
+        self.assertContains(page, '<title>(3) Dashboard')  # The window and the icon speak for the whole Office.
+        self.assertContains(page, 'data-badge="threads" hidden>0<')
+        page = self.client.get('/tasks/')
+        self.assertContains(page, 'data-badge="elsewhere">2<')
+        self.assertContains(page, 'data-badge="work:review"', count=0)
+        # A project says its own numbers even while another one is chosen.
+        self.assertContains(self.client.get(reverse('runners:project', args=[self.other.pk])), f'data-badge="project:{self.other.pk}:overview">2<')
+        self.assertContains(self.client.get(reverse('runners:index')), f'data-badge="project:{self.other.pk}">2<')
+
+    def test_a_project_that_is_not_in_use_has_no_number(self):
+        self.job(state='done', result=CARD)
+        Project.objects.filter(pk=self.project.pk).update(enabled=False)
+        self.assertEqual(self.spots(), {'all': 1, 'work': 1, 'work:review': 1})
+
+    def test_nobody_else_sees_them(self):
+        self.job(state='done', result=CARD)
+        request = RequestFactory().get('/')
+        for user in (AnonymousUser(), User.objects.create_user('guest')):
+            request.user = user
+            self.assertFalse(office.navigation(request)['needs'])
 
 
 class VersionTests(SimpleTestCase):
@@ -2084,6 +2238,7 @@ class AlertTests(Base):
         self.finish(job, result={'answer': 'A secret answer'})
         (devices, data), = self.sent
         self.assertEqual((devices, data['title'], data['body'], data['url'], data['tone']), (1, 'app', 'The answer is ready.', job.url, 'soft'))
+        self.assertEqual(data['count'], 1)  # The number on the icon of the installed site.
         self.assertNotIn('secret', json.dumps(data))
 
     def test_only_when_it_is_the_owners_turn(self):
@@ -2312,9 +2467,9 @@ class CopyTests(TransactionTestCase):
         old = self.folder / 'office-20260101-000000.sqlite3'
         old.write_text('old')
         os.utime(old, (0, 0))
-        self.assertIn('The daily copy has stopped', [row['title'] for row in office.attention()])
+        self.assertIn('The daily copy has stopped', [row['title'] for row in Needs().rows])
         old.unlink()
-        self.assertEqual(office.attention(), [])
+        self.assertEqual(Needs().rows, [])
 
 
 class SharedCacheTests(TestCase):

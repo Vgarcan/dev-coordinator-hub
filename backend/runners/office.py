@@ -1,4 +1,4 @@
-"""What the workspace shows about the real work: projects, jobs, answers, activity and what needs the owner."""
+"""What the workspace shows about the real work: projects, jobs, answers and activity. What needs the owner is in needs.py."""
 from datetime import timedelta
 
 from django.conf import settings
@@ -8,12 +8,12 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.functional import SimpleLazyObject
 
-from . import budgets, copies, goals, spending
-from .glossary import FIXES, rows
+from . import goals, spending
+from .glossary import rows
 from .models import Account, Agent, Change, Goal, Job, Project, Relay, Runner
 from .prices import dollars
 
-# Key, words, icon and address of each module. The key also picks its count in the cockpit.
+# Key, words, icon and address of each module. The key also picks its count in the dashboard.
 MODULES = (
     ('deliver', 'Delivery', (('tasks', 'Work items', 'list', 'dashboard:tasks'), ('board', 'Board', 'kanban', 'dashboard:tasks'),
                             ('projects', 'Projects', 'folder-git', 'runners:index'))),
@@ -32,17 +32,32 @@ def active_projects():
     return Project.objects.filter(enabled=True, available=True, runner__token_sha256__isnull=False).select_related('runner')
 
 
-def selected(request):
-    """The project chosen in the cockpit. It travels in the address, so links and the back button keep it."""
-    value = request.GET.get('project', '')
+CHOSEN = 'chosen_project'  # In the session of the owner.
+
+
+def active(value):
+    value = str(value or '')
     return active_projects().filter(pk=value).first() if value.isascii() and value.isdigit() and len(value) < 10 else None
+
+
+def chosen(request):
+    """The project the owner is working on. Every screen that can be filtered starts with it, until they choose another or all."""
+    return active(request.session.get(CHOSEN)) if hasattr(request, 'session') else None
+
+
+def selected(request):
+    """The project of this page: the one its address asks for, or the chosen one. An empty one in the address means all of them."""
+    return active(request.GET['project']) if 'project' in request.GET else chosen(request)
 
 
 def navigation(request):
     """Context for every page. Nothing is read from the database until a template uses it."""
-    project = SimpleLazyObject(lambda: selected(request) or '')
+    from .needs import Needs
+    project, user = SimpleLazyObject(lambda: selected(request) or ''), getattr(request, 'user', None)
     return {'site_name': settings.SITE_NAME, 'module_groups': MODULES, 'terms': SimpleLazyObject(rows),
-            'projects': SimpleLazyObject(lambda: list(active_projects())), 'selected_project': project}
+            'projects': SimpleLazyObject(lambda: list(active_projects())), 'selected_project': project,
+            'chosen_project': SimpleLazyObject(lambda: chosen(request) or ''),
+            'needs': SimpleLazyObject(lambda: Needs(chosen(request)) if user and user.is_staff else '')}
 
 
 def scoped(project):
@@ -85,14 +100,17 @@ def waiting_relays(project=None):
     return found.filter(project=project) if project else found
 
 
-def decisions_pending(project=None):
-    """What waits for the owner's word, and how many of each fit in the cockpit."""
-    return ((scoped(project).filter(SUMMARIES), 5), (waiting_relays(project), 5), (goals.questions(project).filter(relay=None), 3))
+ANSWERS = Q(state=Job.State.DONE) & (Q(kind=Job.Kind.ASK) | Q(result__action='answer'))
 
 
-def beyond(project=None):
-    """How many of those the cockpit leaves out."""
-    return sum(max(0, found.count() - shown) for found, shown in decisions_pending(project))
+def unread(project=None):
+    """Answers the owner has not opened yet."""
+    return requests(project).filter(ANSWERS, read=None)
+
+
+def mark_read(**which):
+    """The owner has this in front of them. What is still being written does not count."""
+    Job.objects.filter(read=None, finished__isnull=False, **which).update(read=timezone.now())
 
 
 def next_review(job):
@@ -101,66 +119,6 @@ def next_review(job):
     if job.relay_id:
         found = found.exclude(relay=job.relay_id)
     return {'left': found.count(), 'job': found.filter(created__lt=job.created).first() or found.first()}
-
-
-def attention(project=None):
-    """Things only the owner can solve, most important first."""
-    found = []
-
-    def add(state, title, text, action, url, who='', where=None):
-        found.append({'state': state, 'title': title, 'text': text, 'action': action, 'url': url, 'who': who, 'project': where})
-
-    settings_page, updates = reverse('runners:settings'), []
-    for runner in Runner.objects.exclude(token_sha256=None):
-        if runner.last_seen and not runner.online:
-            add('failed', f'{runner.name} is not responding', 'It may be off or without internet. Requests will wait.', 'See server', settings_page + '?tab=servers')
-        elif runner.outdated:
-            add('blocked', f'{runner.name} needs an update', 'Until then it cannot receive requests.', 'How to do it', settings_page + '?tab=servers')
-        elif runner.paused:
-            add('blocked', f'{runner.name} is paused', 'It will start nothing new until you remove the pause.', 'See server', settings_page + '?tab=servers')
-        elif runner.online:
-            # Accounts have their own notice below.
-            for check in [item for item in runner.problems if not item['name'].startswith('Account ')][:1]:
-                add('blocked', f'Check {runner.name}', check['name'], 'See server', settings_page + '?tab=servers')
-            updates += [(runner, row) for row in runner.programs if row['newer']]
-    summaries, relays, questions = (found[:shown] for found, shown in decisions_pending(project))
-    for job in summaries:
-        add('review', f'Summary of {job.project.title} ready', 'Read it and decide whether to save it.', 'Review', reverse('runners:job', args=[job.pk]))
-    for relay in relays:
-        question = relay.question
-        title, text, action = (
-            (f'{question.author} asks you about {relay.project.title}', question.text, 'Answer') if question else
-            (f'{relay.last.agent} on {relay.project.title} wants to hire {" and ".join(step["agent"] for step in relay.plan)}', 'It needs your permission.', 'Decide')
-            if relay.plan else (f'Agents on {relay.project.title} are waiting for you', relay.get_hold_display(), 'Read and decide'))
-        add('waiting_approval', title, text, action, reverse('runners:relay', args=[relay.pk]) + '#decide',
-            question.author if question else relay.last.agent, relay.project_id)
-    for question in questions:
-        add('waiting_approval', f'{question.project.title} needs a decision from you', question.text, 'Answer', reverse('runners:questions') + f'?question={question.pk}#question-{question.pk}')
-    for account in Account.objects.filter(ready=False, runner__token_sha256__isnull=False).prefetch_related('agents'):
-        names = [agent.name for agent in account.agents.all()]
-        if names and not account.signing_in:
-            add('auth_required', f'Connect the {account.name} account', f'Used by {" and ".join(names[:2])}.',
-                'Connect', settings_page + '?tab=accounts')
-    for account in Account.objects.filter(Q(max_session__isnull=False) | Q(max_week__isnull=False), ready=True,
-                                          runner__token_sha256__isnull=False):
-        if account.waiting:
-            add('blocked', f'Requests for {account.name} are waiting', account.waiting, 'See limits', settings_page + '?tab=accounts')
-    for row in budgets.of(active_projects().filter(weekly__isnull=False, **({'pk': project.pk} if project else {}))).values():
-        if row['over']:
-            add('blocked', f'{row["project"].title} has used its budget of this week', f'{dollars(row["spent"])} of {dollars(row["top"])}. New work waits until {row["renews"]}.',
-                'See budget', reverse('runners:project', args=[row['project'].pk]) + '#budget')
-    if copies.late(copied := copies.latest()):
-        add('blocked', 'The daily copy has stopped', f'The last copy of Office is from {copied:%-d %b}.', 'See copies', settings_page + '?tab=copies')
-    latest = {}
-    for job in scoped(project).filter(created__gte=timezone.now() - timedelta(days=2)).order_by('created'):
-        latest[job.project_id] = job
-    for job in latest.values():
-        if job.state == Job.State.FAILED and not (job.relay_id and job.relay.ended):
-            add('failed', f'The request on {job.project.title} failed', FIXES[job.error][0], 'What to do', job.url)
-    for runner, row in updates:  # It can always wait, so it goes last.
-        add('ready', f'{row["title"]} {row["newer"]} is available', f'Agents on {runner.name} use {row["version"]}. Nothing changes until you update it.',
-            'How to update', settings_page + f'?tab=servers#programs-{runner.pk}')
-    return found
 
 
 class Activity:
@@ -181,18 +139,24 @@ class Activity:
         return sorted(found, key=lambda event: event['time'], reverse=True)[cut]
 
 
+def team(project=None):
+    """The agents that can work on a project: its own and the ones that help on every project of its server."""
+    return Agent.objects.filter(Q(project=project) | Q(project=None, account__runner=project.runner_id)) if project else Agent.objects.all()
+
+
 def tiles(project=None):
     """The short line under each module."""
-    jobs, agents = requests(project), Agent.objects.count()
+    jobs, agents = requests(project), team(project).count()
     opened, review = jobs.filter(state__in=Job.OPEN).count(), jobs.filter(REVIEW).count()
     active, waiting, spent = active_projects().count(), goals.questions(project).count(), spending.week(scoped(project))
+    answers, new = jobs.filter(ANSWERS).count(), unread(project).count()
     active_goals = Goal.objects.filter(state=Goal.State.ACTIVE, **({'project': project} if project else {'project__enabled': True})).count()
     return {
-        'opened': opened, 'review': review, 'waiting': waiting,
+        'opened': opened, 'review': review, 'waiting': waiting, 'unread': new,
         'tasks': f'{opened} in progress' if opened else f'{jobs.count():,} in total',
         'board': f'{review:,} to review' if review else 'Everything by status',
-        'projects': f'{active} enabled',
-        'conversations': f'{jobs.filter(Q(kind=Job.Kind.ASK) | Q(result__action='answer'), state=Job.State.DONE).count():,} to read',
+        'projects': project.title if project else f'{active} enabled',
+        'conversations': f'{new:,} not read yet' if new else f'{answers:,} answer{"" if answers == 1 else "s"}',
         'agents': f'{agents} in your team',
         'questions': f'{waiting:,} for you' if waiting else 'Nothing to answer',
         'goals': f'{active_goals} in progress' if active_goals else 'What you want to reach',

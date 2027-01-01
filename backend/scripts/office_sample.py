@@ -126,7 +126,7 @@ def fill(empty, month=False):
     session.save()
     if not empty:
         home = Runner.objects.create(
-            name='home', token_sha256='0' * 64, version='0.14.0', last_seen=now + timedelta(days=1), max_minutes=30,
+            name='home', token_sha256='0' * 64, version='0.15.0', last_seen=now + timedelta(days=1), max_minutes=30,
             timeout_minutes=15, checks=[{'name': 'git', 'problem': ''}],
             places={'folder': 'projects', 'existing': ['old-website', 'work/invoices', 'work/newsletter']},
             providers=[{'name': 'claude', 'version': '2.1.352', 'own': True, 'previous': '2.1.340', 'latest': '2.1.358', 'models': ['opus', 'sonnet', 'haiku'], 'sign_in': False},
@@ -274,6 +274,8 @@ def fill(empty, month=False):
                     plan={'session': [used, used + int(moved + chance.random())], 'week': [used, used + int(moved / 9 + chance.random())]})
         for item in Job.objects.filter(tokens_in__isnull=False):
             Job.objects.filter(pk=item.pk).update(cost=prices.cost(item.ran_on, item.tokens_in, item.tokens_cached, item.tokens_out))
+        # All read but two answers.
+        Job.objects.filter(finished__isnull=False).exclude(prompt__startswith='Which pages').exclude(prompt__startswith='Where is it').update(read=now)
         Job.objects.filter(used_model='gpt-6-luna').update(account='studio')  # Two accounts of the same provider.
         if month:  # One with room, one nearly used and one without a budget.
             for project, part in ((shop, .45), (blog, .88)):

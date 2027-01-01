@@ -6,6 +6,7 @@ from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.db import IntegrityError, transaction
 from django.db.models import F, Q
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -15,7 +16,8 @@ from django.views.decorators.http import require_POST
 from . import budgets, desk, git_history, goals, lists, notebook, relays, tabs, undo
 from .glossary import IDEAS
 from .models import HISTORY_SINCE, Account, Agent, History, Job, Project, Relay, Runner
-from .office import active_projects, next_review, requests, waiting_relays, week_total, with_usage
+from .needs import Needs
+from .office import active_projects, mark_read, next_review, requests, waiting_relays, week_total, with_usage
 from .roles import RECIPES, ROLES
 
 
@@ -31,7 +33,7 @@ def ready_agents(project):
 
 def back(request, name, *args):
     """Return to the screen where the button was, if it is one of ours."""
-    target = request.POST.get('next', '')
+    target = request.POST.get('next', '').rstrip('?')
     if target.startswith('/') and url_has_allowed_host_and_scheme(target, None):
         return redirect(target)
     return redirect(name, *args)
@@ -44,7 +46,7 @@ def index(request):
     opened = {job.project_id: job for job in Job.objects.filter(state__in=Job.OPEN)}
     for item in projects:
         item.open_job = opened.get(item.pk)
-        item.week = weeks[item.pk]
+        item.week, item.spot = weeks[item.pk], f'project:{item.pk}'
     return render(request, 'runners/index.html', {
         'projects': projects, 'waiting': Project.objects.filter(enabled=False, available=True).count(),
         'runners': Runner.objects.exclude(token_sha256=None),
@@ -74,8 +76,10 @@ def project(request, pk):
     direct = bool(previous and not managed)
     departments = with_usage([manager, *desk.heads(item)], item.jobs) if manager else []
     tab = 'team' if manager and direct else tabs.chosen(request, dict(list(tabs.PROJECT.items())[:-1]))
+    # The questions of the manager are answered right here, so they are not repeated as rows.
+    waits = [row for row in Needs(item).of_project if not (manager and isinstance(row['thing'], Relay))] if tab == 'overview' else []
     return render(request, 'runners/project.html', {
-        'tab': tab, 'tabs': tabs.of_project(item, tab), 'allowance': budgets.of([item])[item.pk], 'before': budgets.before(item),
+        'waits': waits, 'tab': tab, 'tabs': tabs.of_project(item, tab), 'allowance': budgets.of([item])[item.pk], 'before': budgets.before(item),
         'project': item, 'jobs': jobs, 'team': team, 'week': week_total(item.jobs), 'ideas': IDEAS,
         'agents': agents, 'recipes': recipes, 'again': again, 'usual': relays.usual(item), 'budgets': relays.BUDGETS,
         'budget': again.max_tokens if again else relays.BUDGETS[1],
@@ -169,6 +173,7 @@ def fix_url(job):
 def relay(request, key):
     """The whole request in one page: who does what, each note, the tokens and the answer."""
     item = get_object_or_404(Relay.objects.select_related('project__runner'), pk=key)
+    mark_read(relay=item)
     latest = {job.step: job for job in item.jobs.select_related('project').order_by('created')}
     steps = [{'number': number, 'plan': plan, 'job': latest.get(number)} for number, plan in enumerate(item.steps, 1)]
     used, silent = item.used
@@ -204,10 +209,19 @@ def end_relay(request, key):
 @staff_member_required
 def job(request, key):
     item = get_object_or_404(Job.objects.select_related('project__runner'), pk=key)
+    mark_read(pk=key)
     return render(request, 'runners/job.html', {
         'job': item, 'project': item.project, 'events': item.events.all(),
         'fix_url': fix_url(item), 'review': next_review(item) if item.kind == Job.Kind.CARD else None,
     })
+
+
+@staff_member_required
+@require_POST
+def read(request, key):
+    """An answer was opened inside a list, without going to its page."""
+    mark_read(pk=get_object_or_404(Job, pk=key).pk)
+    return HttpResponse(status=204)
 
 
 @staff_member_required

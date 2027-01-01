@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% block title %}GitHub inventory · {{ site_name }}{% endblock %}
+{% block crumb %}{% endblock %}
 {% block content %}
 <header class="dc-page-head"><div><h1>GitHub inventory</h1><p>A manual list. It gives agents no access: that is done in <a href="{% url 'runners:index' %}">Projects</a>.</p></div><a class="dc-button" href="{% url 'admin:repositories_repository_changelist' %}" data-dc-normal>Edit list</a></header>
 <form class="dc-filter-form" method="get" action="{% url 'repositories:list' %}" role="search" data-dc-filter>

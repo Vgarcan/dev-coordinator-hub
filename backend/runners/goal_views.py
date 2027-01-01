@@ -12,8 +12,8 @@ from .models import Criterion, Entry, Goal, History, Job, Project
 from .office import active_projects, requests, selected
 
 
-def chosen(request):
-    """The project picked in the cockpit, or every enabled one."""
+def shown(request):
+    """The project of this page, or every enabled one."""
     project = selected(request)
     return [project] if project else list(active_projects())
 
@@ -21,7 +21,7 @@ def chosen(request):
 @staff_member_required
 def board(request):
     rows = [{'project': project, 'goals': list(goals.of(project)), 'waiting': goals.questions(project).count(),
-             'job': Job.objects.select_related('relay__goal').filter(project=project, state__in=Job.OPEN).first()} for project in chosen(request)]
+             'job': Job.objects.select_related('relay__goal').filter(project=project, state__in=Job.OPEN).first()} for project in shown(request)]
     for row in rows:
         row['last'] = row['job'] and row['job'].events.last()
         row['closed'] = [goal for goal in row['goals'] if goal.state in (Goal.State.DONE, Goal.State.DROPPED)]
@@ -128,14 +128,14 @@ def questions(request):
     waiting = goals.questions(project)
     answered = Entry.objects.select_related('project').filter(kind=Entry.Kind.QUESTION).exclude(answer='').order_by('-answered')
     answered = answered.filter(project=project) if project else answered
-    titles = {'waiting': f'Waiting ({waiting.count():,})', 'answered': f'Answered ({answered.count():,})'}
+    titles = {'waiting': 'Waiting', 'answered': f'Answered ({answered.count():,})'}
     tab = tabs.chosen(request, titles)
     found = waiting if tab == 'waiting' else answered
     if query:
         found = found.filter(Q(text__icontains=query) | Q(answer__icontains=query) | Q(project__key__icontains=query))
     wanted = waiting.filter(pk=asked).first() if asked and tab == 'waiting' else None
     return render(request, 'runners/questions.html', {
-        'tab': tab, 'tabs': tabs.row(request.path, titles, tab, project=project and project.pk), 'search': query,
+        'tab': tab, 'tabs': tabs.row(request.path, titles, tab, spot='questions', project=project and project.pk), 'search': query,
         'page': lists.page(request, found, 10 if tab == 'waiting' else 20, wanted and found.filter(created__gt=wanted.created).count())})
 
 
@@ -163,7 +163,7 @@ def decide(request):
 @staff_member_required
 def timeline(request):
     """The history of the chosen project, or the list to choose one."""
-    projects = chosen(request)
+    projects = shown(request)
     if len(projects) == 1:
         return redirect('runners:history', pk=projects[0].pk)
     pictures = {item.project_id: item for item in History.objects.filter(project__in=projects)}

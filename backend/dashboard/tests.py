@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from runners.glossary import TERMS
-from runners.models import Account, Agent, Change, Entry, History, Job, JobEvent, Project, Relay, Runner
+from runners.models import Account, Agent, Change, Entry, Goal, History, Job, JobEvent, Project, Relay, Runner
 from runners.urls import urlpatterns
 from runners.tests import CARD, Base as RunnerBase
 from runners.templatetags.office import plain, rich
@@ -101,7 +101,7 @@ class WorkspaceTests(RunnerBase):
         Account.objects.all().delete()
         self.assertContains(self.client.get('/'), 'Connect your Claude or ChatGPT account.')
 
-    def test_cockpit_counts_work_and_says_what_needs_the_owner(self):
+    def test_the_dashboard_counts_work_and_says_what_needs_the_owner(self):
         Runner.objects.update(last_seen=timezone.now() - timedelta(hours=1))
         self.job(state='running', agent='Ana', kind='ask', prompt='Look at this')
         self.job(project=self.other(), state='done', result=CARD)
@@ -122,19 +122,58 @@ class WorkspaceTests(RunnerBase):
         self.assertNotContains(self.client.get('/'), 'The request on app failed')
 
     def test_project_scope(self):
+        """The project chosen anywhere filters every screen until another is chosen. An address can ask for its own."""
+        other, choose = self.other(), reverse('dashboard:choose')
         self.job(kind='ask', prompt='Question de app', state='done', result={'answer': 'x'})
-        self.job(project=self.other(), kind='ask', prompt='Question de dos', state='done', result={'answer': 'x'})
+        self.job(project=other, kind='ask', prompt='Question de dos', state='done', result={'answer': 'x'})
         Change.objects.create(user='owner', text='A setting')
-        for path in ('/', '/tasks/', '/tasks/?mode=board', '/conversations/', '/activity/'):
+        lists = ('/', '/tasks/', '/tasks/?mode=board', '/conversations/', '/activity/')
+        for path in lists:
             with self.subTest(path=path):
-                everything = self.client.get(path)
-                self.assertContains(everything, 'Question de app')
-                self.assertContains(everything, 'Question de dos')
-                scoped = self.client.get(path + ('&' if '?' in path else '?') + f'project={self.project.pk}')
-                self.assertContains(scoped, 'Question de app')
-                self.assertNotContains(scoped, 'Question de dos')
-        for value in ('x', '-1', '٣', '99999999999999999999', '777'):
+                self.assertContains(page := self.client.get(path), 'Question de app')
+                self.assertContains(page, 'Question de dos')
+        self.assertContains(page := self.client.get('/tasks/', {'project': other.pk}), 'Question de dos')
+        self.assertNotContains(page, 'Question de app')
+        self.assertEqual(self.client.post(choose, {'project': self.project.pk, 'next': '/tasks/?'}).url, '/tasks/')
+        for path in lists:
+            with self.subTest(path=path, chosen=True):
+                self.assertContains(page := self.client.get(path), 'Question de app')
+                self.assertNotContains(page, 'Question de dos')
+                self.assertContains(page, f'<option value="{self.project.pk}" selected>')
+        for value in ('', 'x', '-1', '٣', '99999999999999999999', '777'):
             self.assertContains(self.client.get('/tasks/', {'project': value}), 'Question de dos')
+        for value in ('', 'x', '777'):
+            self.client.post(choose, {'project': self.project.pk})
+            self.client.post(choose, {'project': value})
+            self.assertContains(self.client.get('/tasks/'), 'Question de dos')
+        # A project that is no longer in use stops filtering.
+        self.client.post(choose, {'project': other.pk})
+        Project.objects.filter(pk=other.pk).update(enabled=False)
+        self.assertContains(self.client.get('/tasks/'), 'Question de app')
+        self.assertEqual(self.client.get(choose).status_code, 405)
+        self.assertEqual(Client().post(choose, {'project': self.project.pk}).status_code, 302)
+
+    def test_every_button_enters_with_the_chosen_project(self):
+        other = self.other()
+        Agent.objects.create(name='Mine', project=self.project, account=self.account)
+        Agent.objects.create(name='Theirs', project=other, account=self.account)
+        for project in (self.project, other):
+            Goal.objects.create(project=project, title=f'Goal of {project.title}')
+            Entry.objects.create(project=project, kind='question', author='Ana', text=f'Question of {project.title}')
+            Entry.objects.create(project=project, kind='decision', author='Ana', text=f'Decision of {project.title}')
+        self.client.post(reverse('dashboard:choose'), {'project': other.pk})
+        home = self.client.get('/')
+        self.assertContains(home, '<h1>dos</h1>')
+        self.assertContains(home, '2 in your team')  # Its own and the one that helps everywhere.
+        self.assertContains(home, f'href="/runners/projects/{other.pk}/"')
+        for name, mine, theirs in (('agents', 'Mine', 'Theirs'), ('goals', 'Goal of app', 'Goal of dos'), ('questions', 'Question of app', 'Question of dos'),
+                                   ('decisions', 'Decision of app', 'Decision of dos')):
+            with self.subTest(name=name):
+                self.assertContains(page := self.client.get(reverse('runners:' + name)), theirs)
+                self.assertNotContains(page, mine)
+        self.assertEqual(self.client.get(reverse('runners:timeline')).url, f'/runners/projects/{other.pk}/history/')
+        self.assertEqual(self.client.get(reverse('runners:spending')).context['selected_project'], other)
+        self.assertContains(self.client.get(reverse('runners:agent-new')), f'<option value="{other.pk}" selected>')
 
     def test_filters_search_and_board(self):
         self.job(state='queued', kind='ask', prompt='Waiting', agent='Ana')
@@ -145,12 +184,12 @@ class WorkspaceTests(RunnerBase):
         expected = {'': 4, 'open': 1, 'review': 1, 'done': 1, 'failed': 1, 'made-up': 4}
         for status, count in expected.items():
             with self.subTest(status=status):
-                self.assertContains(self.client.get('/tasks/', {'status': status}), 'class="dc-post dc-panel"', count=count)
+                self.assertContains(self.client.get('/tasks/', {'status': status}), '<article class="dc-post', count=count)
         page = self.client.get('/tasks/', {'q': 'finished'})
         self.assertContains(page, 'Question &lt;b&gt;finished&lt;/b&gt;')
         self.assertContains(page, '<strong>Yes</strong>')
         self.assertEqual([job.prompt for job in page.context['page']], ['Question <b>finished</b>'])
-        self.assertContains(self.client.get('/tasks/', {'agent': 'Beto'}), 'class="dc-post dc-panel"', count=1)
+        self.assertContains(self.client.get('/tasks/', {'agent': 'Beto'}), '<article class="dc-post', count=1)
         board = self.client.get('/tasks/', {'mode': 'board'})
         self.assertContains(board, 'class="dc-board-column"', count=4)
         self.assertEqual([total for _, _, total, _ in board.context['columns']], [1, 0, 1, 2])
@@ -159,7 +198,7 @@ class WorkspaceTests(RunnerBase):
         for number in range(17):
             self.job(state='done', kind='ask', prompt=f'Question {number}', result={'answer': 'x'})
         self.assertContains(self.client.get('/tasks/', {'q': 'Question'}), 'q=Question&amp;page=2')
-        self.assertContains(self.client.get('/tasks/', {'q': 'Question', 'page': '2'}), 'class="dc-post dc-panel"', count=2)
+        self.assertContains(self.client.get('/tasks/', {'q': 'Question', 'page': '2'}), '<article class="dc-post', count=2)
         self.assertEqual(self.client.get('/tasks/', {'page': 'x'}).status_code, 200)
 
     def test_actions_return_to_the_screen_where_they_were(self):

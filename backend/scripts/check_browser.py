@@ -1,7 +1,7 @@
 """Check the private site and the public demo in a real browser, on loopback.
 
 Requires the Django environment, Playwright for Python and Google Chrome.
-CHROME_PATH selects another Chromium. DCH_ONLY=pages, widths, office, team, desk, alerts, spending, layout, undo or plain runs one part, so they can run side by side.
+CHROME_PATH selects another Chromium. DCH_ONLY=pages, widths, office, team, desk, alerts, spending, layout, undo, trail or plain runs one part, so they can run side by side.
 """
 from contextlib import contextmanager
 from functools import partial
@@ -344,17 +344,28 @@ def check_office(browser, address, session):
         bottom.locator('a').first.click()
         expect(tiles).to_have_count(10)
 
-    # The project chosen in the cockpit stays chosen in the links.
+    # The project chosen in the dashboard filters its buttons and what they open, until another one is chosen anywhere.
     page.locator('#project-scope').select_option(label='shop')
-    work = tiles.filter(has=page.get_by_text('Work items', exact=True))
-    expect(work).to_have_attribute('href', re.compile('project='))
-    work.click()
+    expect(main.locator('h1')).to_have_text('shop')
+    expect(main.locator('#totals')).to_contain_text('3 to look at')
+    tiles.filter(has=page.get_by_text('Work items', exact=True)).click()
     expect(posts).to_have_count(3)  # Two agents in turns are one entry.
+    bottom.get_by_text('Agents').click()
+    expect(main.locator('#team h2')).to_have_text(['shop', 'Every project'])
+    bottom.get_by_text('Projects').click()
+    expect(main.locator('h1')).to_have_text('shop')
+    bottom.get_by_text('Work').click()
+    main.locator('#project-scope').select_option(label='tools')
+    expect(main.locator('.dc-post', has_text='shop')).to_have_count(0)
     page.go_back()
-    expect(page.locator('#project-scope option:checked')).to_have_text('shop')
-    page.locator('#project-scope').select_option(index=0)
-    expect(work).to_have_attribute('href', '/tasks/')
-    expect(main.locator('#totals')).to_contain_text('8 to look at')  # One is a newer Claude, which only the terminal installs.
+    bottom.locator('a').first.click()
+    expect(main.locator('#project-scope option:checked')).to_have_text('tools')
+    bottom.get_by_text('Work').click()
+    main.get_by_role('button', name='See all').click()
+    expect(main.locator('#project-scope option:checked')).to_have_text('All projects')
+    bottom.locator('a').first.click()
+    expect(main.locator('h1')).to_have_text('Dashboard')
+    expect(main.locator('#totals')).to_contain_text('10 to look at')  # A newer Claude is listed, but it can wait.
 
     # Filters, search and the answer in place.
     bottom.get_by_text('Work').click()
@@ -384,7 +395,7 @@ def check_office(browser, address, session):
     # An explanation opens with a tap and closes with Escape.
     bottom.get_by_text('Projects').click()
     expect(main.locator('h1')).to_have_text('Projects')
-    main.get_by_text('tools', exact=True).click()
+    main.locator('a.dc-act').filter(has_text='tools').click()
     expect(main.locator('h1')).to_have_text('tools')
     tab(page, 'Knowledge')
     main.get_by_role('button', name='Explain: Project summary').click()
@@ -493,7 +504,7 @@ def check_team(browser, address, session):
     page.goto(request)
     page.evaluate('window.sameDocument = true')
     expect(main.locator('#job')).to_contain_text('has used 32% of the 5 hours and your maximum is 30%')
-    page.locator('.dc-bottom-nav').get_by_text('Cockpit').click()
+    page.locator('.dc-bottom-nav').get_by_text('Dashboard').click()
     expect(main.locator('#attention')).to_contain_text('Requests for personal are waiting')
     expect(main.locator('#usage')).to_contain_text('Your maximum: 30%')
     maximum('90')
@@ -623,10 +634,11 @@ def check_desk(browser, address, session):
     expect(criterion).to_have_attribute('aria-pressed', 'true')
     expect(main.locator('#criteria')).to_contain_text('2 of 3')
     photo('goal')
-    page.locator('.dc-bottom-nav').get_by_text('Cockpit').click()
+    page.locator('.dc-bottom-nav').get_by_text('Dashboard').click()
     page.locator('.dc-tile').filter(has=page.get_by_text('Questions', exact=True)).click()
     photo('questions')
     main.get_by_role('button', name='Only in English').click()
+    expect(main.get_by_role('button', name='Only in English')).to_have_count(0)  # Saved before looking for it.
     tab(page, 'Answered')
     expect(main.get_by_text('You: Only in English')).to_be_visible()
     page.goto(address + '/runners/projects/2/')
@@ -759,6 +771,7 @@ def check_spending(browser, address, session):
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (part, width)
             page.screenshot(path=EVIDENCE / f'spending-{part}-{width}.png', full_page=True)
     page.goto(address + '/runners/spending/')
+    main.locator('#project-scope').select_option(index=0)
     for name in ('personal', 'chat', 'studio'):  # Two of them are ChatGPT, and each one has its own figures.
         expect(main.locator('#accounts strong').get_by_text(name, exact=True)).to_have_count(1)
     # The subscriptions fit at every width: a table on a computer, cards on a phone. Nothing hides on the right.
@@ -914,12 +927,97 @@ def check_undo(browser, address, session):
     print('Going back passed')
 
 
+def check_trail(browser, address, session):
+    """Follow the red numbers as the owner would: the button, the tab and the thing itself. They go out when it is solved."""
+    errors = []
+    page = visitor(browser, address, session, errors, viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
+    page.add_init_script('navigator.setAppBadge = async number => { window.iconNumber = number }; navigator.clearAppBadge = async () => { window.iconNumber = 0 }')
+    main, bottom, menu = page.locator('#main-content'), page.locator('.dc-bottom-nav'), page.locator('.dc-mobile-menu')
+
+    def number(place, spot):
+        return place.locator(f'[data-badge="{spot}"]')
+
+    def says(place, spot, value):
+        expect(number(place, spot)).to_have_text(re.compile(rf'^{value}\D')) if value else expect(number(place, spot)).to_be_hidden()
+    page.goto(address)
+    page.evaluate('window.sameDocument = true')
+    expect(bottom.locator('a').first.locator('[data-badge]')).to_have_count(0)  # The dashboard would only repeat the others.
+    for spot, value in (('work', 4), ('projects', 8), ('settings', 2)):
+        says(bottom, spot, value)
+    says(menu.locator('summary'), 'menu', 4)
+    assert page.title().startswith('(10) ') and page.evaluate('window.iconNumber') == 10, page.title()
+    # They are seen in both themes and at every width, and never cover the number beside them.
+    for theme in ('light', 'dark'):
+        page.evaluate(f"document.documentElement.dataset.dcTheme = '{theme}'")
+        for width in (320, 390, 768, 1280):
+            page.set_viewport_size({'width': width, 'height': 844})
+            boxes = page.evaluate("""() => [...document.querySelectorAll('.dc-badge')].filter(item => item.checkVisibility()).map(item => {
+                const {left, right, top, bottom} = item.getBoundingClientRect(), style = getComputedStyle(item);
+                return {left, right, top, bottom, paint: style.backgroundColor + style.color} })""")
+            assert len(boxes) > 8 and {box['paint'] for box in boxes} == {'rgb(217, 45, 53)rgb(255, 255, 255)'}, (theme, width, boxes)
+            for one, box in enumerate(boxes):
+                assert box['left'] >= 0 and box['right'] <= width, (theme, width, box)
+                assert not any(box['left'] < other['right'] and other['left'] < box['right'] and box['top'] < other['bottom'] and other['top'] < box['bottom']
+                               for other in boxes[one + 1:] if (box['bottom'] > 790) == (other['bottom'] > 790)), (theme, width, box)
+            page.screenshot(path=EVIDENCE / f'trail-{theme}-{width}.png')
+    page.set_viewport_size({'width': 390, 'height': 844})
+
+    # Button, project, tab and thing.
+    bottom.get_by_text('Projects').click()
+    card = main.locator('a.dc-lit').filter(has_text='cooking-blog')
+    says(card, 'project:2', 6)
+    card.click()
+    says(main, 'project:2:overview', 5)
+    says(main, 'project:2:history', 1)
+    tab(page, 'History')
+    main.locator('#going.dc-lit, #going .dc-lit').first.click()
+    main.get_by_role('button', name='Leave it as it is').click()
+    page.wait_for_url('**/history/')
+    says(main, 'project:2:history', 0)
+    says(bottom, 'projects', 7)
+
+    # An answer is new until it is opened.
+    menu.locator('summary').click()
+    says(page.locator('.dc-mobile-nav'), 'threads', 2)
+    page.locator('.dc-mobile-nav').get_by_text('Threads').click()
+    expect(main.locator('.rn-item.dc-lit')).to_have_count(2)
+    main.locator('.rn-item.dc-lit').first.click()
+    expect(main.locator('#reading')).to_be_visible()
+    says(menu.locator('summary'), 'menu', 3)
+    # In the list of work it is enough to unfold it.
+    bottom.get_by_text('Work').click()
+    main.locator('.dc-post').filter(has_text='Where is it decided').locator('summary').click()
+    says(menu.locator('summary'), 'menu', 2)
+
+    # A question, and then the same number in another window that nobody touches.
+    other = visitor(browser, address, session, errors, viewport={'width': 1280, 'height': 844})
+    other.goto(address + '/runners/agents/')
+    says(other.locator('.dc-desktop-nav'), 'projects', 5)
+    menu.locator('summary').click()
+    page.locator('.dc-mobile-nav').get_by_text('Questions').click()
+    says(main, 'questions:waiting', 2)
+    main.get_by_role('button', name='Only in English').click()
+    says(main, 'questions:waiting', 1)
+    says(menu.locator('summary'), 'menu', 1)
+    other.evaluate("document.dispatchEvent(new Event('visibilitychange'))")  # Coming back to it.
+    says(other.locator('.dc-desktop-nav'), 'projects', 4)
+    # It also notices that another project was chosen.
+    main.locator('#project-scope').select_option(label='shop')
+    says(bottom, 'work', 0)
+    says(main, 'elsewhere', 4)
+    other.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    expect(other.locator('#project-scope option:checked')).to_have_text('shop')
+    assert page.evaluate('window.sameDocument === true'), 'Unexpected page reload'
+    assert not errors, errors
+    print('The red numbers lead to each thing')
+
+
 def check_plain(browser, address, session):
     """The same buttons work with JavaScript turned off."""
     page = visitor(browser, address, session, [], java_script_enabled=False, viewport={'width': 320, 'height': 720})
     page.goto(address)
     page.locator('.dc-tile').filter(has_text='Projects').click()
-    page.get_by_text('cooking-blog', exact=True).click()
+    page.locator('a.dc-act').filter(has_text='cooking-blog').click()
     page.get_by_label('What do you need?').fill('Without JavaScript')
     page.get_by_role('button', name='Send', exact=True).click()
     expect(page.locator('h1')).to_have_text('Request on cooking-blog')
@@ -938,7 +1036,7 @@ if __name__ == '__main__':
                 tab = browser.new_page(has_touch=True, is_mobile=True, device_scale_factor=2)
                 check(tab, url)
                 tab.close()
-        for name, journey in (('widths', check_widths), ('office', check_office), ('team', check_team), ('desk', check_desk), ('alerts', check_alerts), ('spending', check_spending), ('layout', check_layout), ('undo', check_undo), ('plain', check_plain)):
+        for name, journey in (('widths', check_widths), ('office', check_office), ('team', check_team), ('desk', check_desk), ('alerts', check_alerts), ('spending', check_spending), ('layout', check_layout), ('undo', check_undo), ('trail', check_trail), ('plain', check_plain)):
             if only in ('', name):
                 with office(month=name in ('spending', 'layout')) as (address, session):
                     journey(browser, address, session)

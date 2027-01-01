@@ -1,8 +1,9 @@
 {% extends 'base.html' %}
 {% load office l10n %}
 {% block title %}Spending · {{ site_name }}{% endblock %}
+{% block crumb %}{% if tab != 'subscriptions' %}{{ block.super }}{% endif %}{% endblock %}
 {% block content %}
-<header class="dc-page-head"><div><h1>Spending</h1><p>Where the work of your agents went, in Office dollars (D$). D$1M is work worth one real dollar. It is not a bill.{% why 'dollars' %}</p></div>{% if tab != 'subscriptions' %}{% include 'dashboard/_project_scope.html' %}{% endif %}</header>
+<header class="dc-page-head"><div><h1>Spending</h1><p>Where the work of your agents went, in Office dollars (D$). D$1M is work worth one real dollar. It is not a bill.{% why 'dollars' %}</p></div></header>
 {% include 'runners/_tabs.html' %}
 <nav class="rn-periods" aria-label="Period">{% for key, label in periods %}<a class="dc-button" href="{% querystring period=key %}" {% if key == period %}aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</nav>
 <div class="dc-stack">

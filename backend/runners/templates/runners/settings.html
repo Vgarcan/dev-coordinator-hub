@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 {% load office %}
 {% block title %}{% for item in tabs %}{% if item.on %}{{ item.title }}{% endif %}{% endfor %} · Settings · {{ site_name }}{% endblock %}
+{% block crumb %}{% endblock %}
 {% block content %}
 <header class="dc-page-head"><div><h1>Settings</h1><p>Servers, projects and accounts for your agents. Dev Office {{ version }}.</p></div></header>
 <div class="rn-side">
@@ -10,7 +11,7 @@
 {% if tab == 'servers' %}
 <section class="dc-panel" id="servers"><header class="dc-panel-head"><h2>Servers{% why 'server' %}</h2></header>
   {% for runner in runners %}
-  <div class="rn-block">
+  <div class="rn-block{% if needs|lit:runner %} dc-lit{% endif %}">
     <div class="rn-row" style="padding:0;border:0"><span class="rn-copy"><strong>{{ runner.name }}</strong>
       <small>{% if runner.version %}Version {{ runner.version }}{% endif %}</small></span>
       <span class="dc-tag dc-state-{% if not runner.token_sha256 or runner.paused %}blocked{% elif runner.online %}ready{% else %}blocked{% endif %}">{% if not runner.token_sha256 %}Revoked{% elif runner.paused %}Paused{% elif runner.online %}Connected{% elif runner.last_seen %}Offline · {{ runner.last_seen|ago }}{% else %}Waiting{% endif %}</span></div>
@@ -59,7 +60,7 @@
 <section class="dc-panel" id="accounts"><header class="dc-panel-head"><h2>Provider accounts{% why 'account' %}</h2></header>
   <div id="live" {% if live %}data-live data-open{% endif %}>
   {% for account in accounts %}
-  <div class="rn-block">
+  <div class="rn-block{% if needs|lit:account %} dc-lit{% endif %}">
     <div class="rn-row" style="padding:0;border:0">{% brand account %}<span class="rn-copy"><strong>{{ account.name }}</strong><small>{{ account.get_provider_display }} · {{ account.runner.name }}</small></span>
       <span class="dc-tag dc-state-{% if account.ready %}ready{% else %}blocked{% endif %}">{% if account.ready %}Connected{% elif account.signing_in %}Connecting{% else %}Not connected{% endif %}</span></div>
     {% if account.signing_in %}

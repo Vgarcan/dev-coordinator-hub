@@ -4,6 +4,20 @@ Every version that has been in use, newest first. Office and its runner share on
 be the [MVP](docs/ROADMAP.md), the second number grows with new features and the third with corrections.
 Each version has a Git tag, such as `v0.9.0`, so it can be looked at or put back.
 
+## 0.15.0 · 2027-01-01
+
+- Red numbers show where you are needed: on the button, then on the tab, and a red edge on the thing itself. They go out
+  when you solve it, also in other open windows. What can wait, such as a newer program, is listed but not counted.
+- Answers you have not opened are marked and counted. Opening one puts its number out.
+- The project you choose stays chosen: it filters the buttons of the Dashboard, their numbers and every list they open.
+  The choice is always in the same place, and **See all** says how many things wait in the other projects.
+- Going back in a project was missing from what needs you. Now it is there, and you get a notice when the server takes
+  more than a minute to look.
+- The first page is called Dashboard.
+- Corrected: when Office was busy, the server did not send again the result of going back.
+
+Database changes: `0021`, when the owner opened each answer. The ones from before count as read.
+
 ## 0.14.0 · 2027-01-01
 
 - Go back from any browser: in the history of a project, undo one change or return to a point. You see the files and their

@@ -1,4 +1,4 @@
-{% load office %}<article class="dc-post dc-panel" data-item="{{ job.pk }}">
+{% load office %}<article class="dc-post dc-panel{% if needs|lit:job %} dc-lit{% endif %}" data-item="{{ job.pk }}">
   <a class="dc-post-main" href="{{ job.url }}">
     <span class="dc-byline">
       {% face job.agent job.project_id 'dc-monogram' job.project.initials %}
@@ -9,7 +9,7 @@
   </a>
   <footer>
     {% if job.pause and job.relay.managed %}<div class="dc-post-ask">{% with relay=job.relay question=job.relay.question %}{% if question %}{% include 'runners/_question.html' %}{% elif relay.plan %}{% include 'runners/_plan.html' %}{% else %}<a class="dc-post-action" href="{{ job.url }}"><i data-glyph="book"></i>Read and decide</a><p class="dc-last">{{ job.pause }}</p>{% endif %}{% endwith %}</div>
-    {% elif job.result.answer %}<details class="dc-discussion" id="answer-{{ job.pk }}">
+    {% elif job.result.answer %}<details class="dc-discussion" id="answer-{{ job.pk }}"{% if not job.read %} data-read="{% url 'runners:read' job.pk %}"{% endif %}>
       <summary><span class="dc-last"><b>{{ job.agent|default:"Agent" }}</b> {{ job.result.answer|plain|truncatechars:170 }}</span><span class="dc-post-action"><i data-glyph="chat"></i>Answer <i data-glyph="down"></i></span></summary>
       <div class="dc-discussion-body"><div class="dc-message rn-answer">{{ job.result.answer|rich }}</div></div></details>
     {% elif job.to_review %}<details class="dc-discussion" id="answer-{{ job.pk }}">

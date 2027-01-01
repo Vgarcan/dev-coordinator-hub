@@ -40,6 +40,7 @@ urlpatterns = [
     path('relays/<uuid:key>/continue/', views.continue_relay, name='relay-continue'),
     path('relays/<uuid:key>/end/', views.end_relay, name='relay-end'),
     path('jobs/<uuid:key>/', views.job, name='job'),
+    path('jobs/<uuid:key>/read/', views.read, name='read'),
     path('jobs/<uuid:key>/cancel/', views.cancel, name='cancel'),
     path('jobs/<uuid:key>/review/', views.review, name='review'),
     path('jobs/<uuid:key>/useful/', spending_views.useful, name='useful'),

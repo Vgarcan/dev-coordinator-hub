@@ -31,7 +31,7 @@ TERMS = {
              'Light agents answer everyday questions with few tokens. Strong ones are for work where a mistake is expensive.',
              'Yes. Add, change or delete agents whenever you like. Other projects are not affected.'),
     'manager': ('Project manager', 'The person you talk to about this project. They answer what is already known, and pass everything else to a department.',
-                'It uses a light model and cannot open your code, so it costs little. Questions and permissions reach you here and in the cockpit.',
+                'It uses a light model and cannot open your code, so it costs little. Questions and permissions reach you here and in the dashboard.',
                 'Yes. Change or delete it like any other agent. Its work is kept.'),
     'department': ('Department', 'One person responsible for a kind of work, such as development. They do it, or hire specialists for one task each.',
                    'You do not create the specialists: they appear, leave what they found and go. A request can hire up to 3.',

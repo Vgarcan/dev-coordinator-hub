@@ -5,7 +5,7 @@
 {% block content %}
 {% include 'runners/_project_head.html' %}
 {% if not picture %}<div class="dc-panel"><p class="dc-empty-state">{% if not project.enabled %}Enable this project in <a href="{% url 'runners:settings' %}?tab=projects">Settings</a> to see its history.{% else %}Nothing received yet. It takes about a minute, and the program on {{ project.runner.name }} has to be {{ needed }} or later.{% endif %}</p></div>
-{% else %}{% if going %}<section class="dc-panel rn-above" id="going"><a class="dc-event dc-act" href="{% url 'runners:undo' going.pk %}"><span class="dc-record-copy"><strong>{{ going.title }}</strong><small>{{ going.get_state_display }}</small></span><span class="dc-tag dc-state-review">Open</span></a></section>{% endif %}
+{% else %}{% if going %}<section class="dc-panel rn-above" id="going"><a class="dc-event dc-act{% if going.state == 'seen' %} dc-lit{% endif %}" href="{% url 'runners:undo' going.pk %}"><span class="dc-record-copy"><strong>{{ going.title }}</strong><small>{{ going.get_state_display }}</small></span><span class="dc-tag dc-state-review">Open</span></a></section>{% endif %}
 <div class="rn-split" id="history" data-live>
 <aside class="dc-stack">
   <section class="dc-panel"><header class="dc-panel-head"><h2>Right now{% why 'branch' %}</h2>{% if not can %}<span class="dc-tag">Read only</span>{% endif %}</header>

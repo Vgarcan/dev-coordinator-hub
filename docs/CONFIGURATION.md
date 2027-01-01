@@ -66,7 +66,7 @@ python manage.py backup --daily
 ```
 
 It copies the database now and every day at 04:30, checks that each copy can be read and keeps the newest
-14 in `~/office-backups` (`DCH_BACKUP_DIR`). Settings shows when the last one was made, and the cockpit says
+14 in `~/office-backups` (`DCH_BACKUP_DIR`). Settings shows when the last one was made, and the Dashboard says
 so if it is more than two days old. The copies hold password hashes and encrypted secrets, so only their
 user can read them. They are on the same computer: copy the folder somewhere else too, and keep `backend/.env`
 apart, because the keys in it are needed to sign in after restoring.
@@ -79,6 +79,25 @@ cp office-YYYYMMDD-HHMMSS.sqlite3 db.sqlite3                              # SQLi
 ```
 
 Point `backend/.env` to it, run `python manage.py migrate` and start the site.
+
+### Red numbers and the chosen project
+
+A red number says how many things wait for you behind a button. Follow it: the button, the tab with a number and the row
+with a red edge. It goes out when you answer, decide, read or fix it.
+
+| Place | What it counts |
+| --- | --- |
+| Work items | Requests to review or decide, and the last failure of a project, until you open it |
+| Projects | Everything that waits in each project. Its tabs say where |
+| Questions, Threads | Questions without an answer, and answers you have not opened. On a phone both are behind the menu button, which adds them up |
+| Settings | Servers without connection or to be updated, accounts to connect and limits that hold work back |
+
+The same thing can be in two places, such as a request in Work items and in its project. Solving it puts out both. The
+Dashboard lists them all once.
+
+The project chosen in the Dashboard, or above any list, stays chosen in that browser. Buttons, numbers and lists show
+only that project until you choose another or **See all**, whose number is what waits in the rest. Servers and accounts
+belong to every project, so they are always counted.
 
 ### Notifications
 
@@ -146,7 +165,7 @@ dch-runner update claude --release 2.1.358
 dch-runner back claude                # the copy from before
 ```
 
-- **Only this terminal installs.** Office says when there is a newer one, in the cockpit and in Settings, under
+- **Only this terminal installs.** Office says when there is a newer one, in the Dashboard and in Settings, under
   Servers. It has no button and no address to install anything, and no model takes part.
 - The server asks each provider once a day which version is the newest. For Claude it is the stable channel. A model
   that has just come out may need a later one: bring it with `--release`.
@@ -275,7 +294,7 @@ database.
 
 ### Usage and limits
 
-Settings and the cockpit show how much of each plan is used, in its 5-hour and weekly counters. The
+Settings and the Dashboard show how much of each plan is used, in its 5-hour and weekly counters. The
 runner asks the official program every 10 minutes and around each request. This calls no model.
 
 In Settings, under Accounts, each counter has a maximum. A new account starts with 80% in
@@ -311,7 +330,7 @@ step reported, so opening it uses no tokens. **Compare** puts the models side by
 shows what the project spent in its last four weeks, to help you choose. Amounts can be written as `500k` or `1.5M`.
 
 - A week goes from Monday to Sunday, in the time zone of the site (`DCH_TIME_ZONE`).
-- When it is used up, new work of that project waits and the cockpit says so. Other projects carry on. It goes on by
+- When it is used up, new work of that project waits and the Dashboard says so. Other projects carry on. It goes on by
   itself on Monday, or as soon as you add to it.
 - What you add under **Extra this week** is gone on Monday. The weekly amount stays as it was.
 - Office checks it before each step starts, so a request shared by several agents stops between two of them. A step that
@@ -409,7 +428,7 @@ to return to that point. No model takes part. It needs runner 0.14.0 and Git 2.4
 ### Goals
 
 Each project holds what you want from it. A goal has a title, a reason and up to 12 criteria that say
-when it is done. **Goals**, in the cockpit, shows them all with what is happening right now.
+when it is done. **Goals**, in the Dashboard, shows them all with what is happening right now.
 
 - Mark a criterion when you have checked it. A goal can only be closed when all of them are met.
 - In "What do you need?" you can say which goal a request is for. The agents then receive that goal
