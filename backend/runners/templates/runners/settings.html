@@ -23,6 +23,13 @@
         {% if row.problem %}<small class="rn-problem">It could not go back: {{ row.problem }}</small>{% endif %}</span>
         {% if row.going %}<span class="dc-tag">Changing to {{ row.previous }}…</span>{% elif row.previous and runner.token_sha256 %}<form method="post" action="{% url 'runners:go-back' runner.pk %}">{% csrf_token %}<input type="hidden" name="program" value="{{ row.name }}"><input type="hidden" name="to" value="{{ row.previous }}">
           <button class="dc-button" {% if not unlocked %}disabled{% endif %} data-title="Use {{ row.title }} {{ row.previous }}?" data-confirm="It is already on the server and was checked when it arrived. Work in progress ends with the one it has. You can change it back in the same way.">{% if row.later %}Return to{% else %}Go back to{% endif %} {{ row.previous }}</button></form>{% endif %}</div>{% endfor %}</div>{% endif %}
+    {% if runner.token_sha256 and runner.places and runner.knows_github %}<div class="rn-programs" id="github-{{ runner.pk }}"><h3>GitHub{% why 'github' %}</h3>
+      {% if runner.github and not runner.github.problem %}<div class="rn-row"><span class="rn-copy"><strong>Connected</strong><small>{{ runner.repositories|length }} repositor{{ runner.repositories|length|pluralize:"y,ies" }}{% if runner.github.ends %} · the key ends on {{ runner.github.ends }}{% endif %}</small></span>
+        <a class="dc-button" href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener noreferrer">Choose repositories</a></div>
+      {% else %}<ol class="rn-points"><li><a href="{{ new_key }}" target="_blank" rel="noopener noreferrer">Open this page of GitHub</a>, where most of it is filled in.</li>
+        <li>Choose <strong>Only select repositories</strong> and mark the ones you want here. <strong>Contents</strong> has to say Read and write.</li>
+        <li>Press <strong>Generate token</strong> and copy the key. Do not paste it in this site.</li>
+        <li>In the terminal of {{ runner.name }}, run <code>dch-runner github</code> and paste it there.</li></ol>{% endif %}</div>{% endif %}
     {% if runner.token_sha256 %}
     <div class="rn-ends"><form class="rn-form" method="post" action="{% url 'runners:runner' runner.pk %}">{% csrf_token %}
       <div class="rn-full"><label for="runner-name-{{ runner.pk }}">Name</label><input id="runner-name-{{ runner.pk }}" name="name" maxlength="40" value="{{ runner.name }}" required></div>

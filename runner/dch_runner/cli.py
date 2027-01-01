@@ -1,10 +1,11 @@
 """dch-runner: let a private Office run agents on this machine."""
 import argparse
+from getpass import getpass
 from pathlib import Path
 import subprocess
 import sys
 
-from . import __version__, checks, jail, places, programs, projects, providers, setup
+from . import __version__, checks, github, jail, places, programs, projects, providers, setup
 from .config import PROVIDERS, ConfigError, default_path, load
 from .office import Office, OfficeError
 from .worker import run
@@ -28,6 +29,31 @@ def projects_folder(path, options):
     print(f'Office may start projects in {config.places.folder.path}.')
     if config.places.existing:
         print(f'It may also link {len(places.existing(config))} projects that already exist.')
+
+
+def github_key(path, options):
+    config = load(path)
+    place = config.github.key_file
+    if options.forget:
+        place.unlink(missing_ok=True)
+        print('This server has no key of GitHub any more. Delete it also on the page of GitHub, in Settings, Developer settings.')
+        return 0
+    if not config.places:
+        raise ConfigError('First choose the folder for projects: dch-runner projects ~/projects')
+    print('Office needs a key of its own, only for the repositories you choose. Open this page, where most of it is already filled in:\n')
+    print(config.github.url + github.NEW + '\n')
+    print('There, choose "Only select repositories" and mark yours. In Permissions, Contents has to say "Read and write".')
+    try:
+        key = github.check_key(getpass('Paste the key here (it is not shown): ').strip())
+        found, ends = github.repositories(config, key)
+    except github.GitHubError as error:
+        print(f'Error: {error}', file=sys.stderr)
+        return 1
+    setup.write_private(place, key + '\n')
+    print(f'\nSaved. It shows {len(found)} repositories' + (f' and ends on {ends}' if ends else '') + ':')
+    for name, row in sorted(found.items()):
+        print(f'  {name}' + ('' if row['private'] else ' (public)'))
+    print('Office will show them within a minute, in New project.')
 
 
 def pair(path, options):
@@ -146,6 +172,8 @@ def main(argv=None):
     item.add_argument('folder')
     item.add_argument('--existing', action='append', default=[], metavar='FOLDER',
                       help='also let Office link the projects this folder already has')
+    item = commands.add_parser('github', help='gives Office a limited key of GitHub, to bring projects and send changes')
+    item.add_argument('--forget', action='store_true', help='removes the key from this server')
     item = commands.add_parser('login', help='signs in to an account, in this terminal')
     item.add_argument('account')
     commands.add_parser('doctor', help='checks this server')
@@ -166,7 +194,7 @@ def main(argv=None):
     try:
         if options.command == 'run':
             return run(load(path), once=options.once)
-        return {'setup': install, 'pair': pair, 'scan': scan, 'allow': allow, 'projects': projects_folder, 'login': login,
+        return {'setup': install, 'pair': pair, 'scan': scan, 'allow': allow, 'projects': projects_folder, 'github': github_key, 'login': login,
                 'doctor': doctor, 'service': service, 'update': update, 'back': back}[options.command](path, options)
     except (ConfigError, OfficeError, jail.JailError) as error:
         print(f'Error: {error}', file=sys.stderr)

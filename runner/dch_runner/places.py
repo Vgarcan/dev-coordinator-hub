@@ -65,15 +65,16 @@ def existing(config):
     return found
 
 
-def _target(config, name):
+def target(config, name):
+    """Where a new project would go. This host makes the path, never Office."""
     if not config.places:
         raise PlaceError('This server has no projects folder.')
     if not isinstance(name, str) or not NAME.fullmatch(name) or name in projects.SKIP:
         raise PlaceError('That name is not valid.')
-    target = config.places.folder.path / name
-    if os.path.lexists(target):
+    place = config.places.folder.path / name
+    if os.path.lexists(place):
         raise PlaceError(f'There is already something called {name} in the projects folder.')
-    return target
+    return place
 
 
 def _git(path, *args):
@@ -91,29 +92,29 @@ def _git(path, *args):
 
 def create(config, name, about):
     """A folder with a README and its first commit, so that agents can work on it at once."""
-    target = _target(config, name)
+    place = target(config, name)
     try:
-        target.mkdir()
+        place.mkdir()
     except OSError as error:
         raise PlaceError(f'The folder could not be created: {error.strerror}.') from None
     try:
-        (target / 'README.md').write_text(f'# {name}\n\n{about.strip() or "Not described yet."}\n', encoding='utf-8')
-        (target / '.gitignore').write_text(IGNORED, encoding='utf-8')
-        _git(target, 'init', '-q', '--template=', '-b', 'main')
-        _git(target, 'add', 'README.md', '.gitignore')
-        _git(target, 'commit', '-q', '-m', 'Start the project')
+        (place / 'README.md').write_text(f'# {name}\n\n{about.strip() or "Not described yet."}\n', encoding='utf-8')
+        (place / '.gitignore').write_text(IGNORED, encoding='utf-8')
+        _git(place, 'init', '-q', '--template=', '-b', 'main')
+        _git(place, 'add', 'README.md', '.gitignore')
+        _git(place, 'commit', '-q', '-m', 'Start the project')
     except (PlaceError, OSError, UnicodeError) as error:
-        shutil.rmtree(target, ignore_errors=True)  # Only what this call has just made.
+        shutil.rmtree(place, ignore_errors=True)  # Only what this call has just made.
         raise error if isinstance(error, PlaceError) else PlaceError(plain(error)) from None
 
 
 def link(config, name, source):
     """Join a repository that already exists. It stays where it is."""
-    target, path = _target(config, name), existing(config).get(source)
+    place, path = target(config, name), existing(config).get(source)
     if not path:
         raise PlaceError('That project is no longer on the list of this server.')
     try:
-        target.symlink_to(path)
+        place.symlink_to(path)
     except OSError as error:
         raise PlaceError(f'The link could not be created: {error.strerror}.') from None
 

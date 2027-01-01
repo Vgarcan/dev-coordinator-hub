@@ -107,7 +107,8 @@ def history(request, pk):
     picture = getattr(item, 'history', None)
     can = item.changeable and item.enabled and item.available
     return render(request, 'runners/history.html', {
-        'can': can, 'mine': undo.places(picture.data)[1] if picture and can else (), 'going': item.undos.exclude(state__in=['done', 'failed']).first(),
+        'can': can, 'mine': undo.places(picture.data)[1] if picture and can else (), 'going': [row for kind in (item.undos, item.sends) for row in kind.exclude(state__in=['done', 'failed'])[:1]],
+        'unsent': next((row['unsent'] for row in picture.data['branches'] if row['here'] and row['name'] == picture.data['branch']), 0) if picture else 0,
         'tabs': tabs.of_project(item, 'history'),
         'project': item, 'picture': picture, 'data': picture and picture.data, 'needed': HISTORY_SINCE,
         **({'branches': git_history.branches(picture.data), 'timeline': git_history.timeline(picture.data)} if picture else {})})

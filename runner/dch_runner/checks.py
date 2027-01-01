@@ -1,7 +1,7 @@
 """Everything a working installation needs, in the order it is needed."""
 import shutil
 
-from . import jail, places, programs, projects, providers
+from . import github, jail, places, programs, projects, providers
 
 
 def run(config):
@@ -27,6 +27,12 @@ def run(config):
             continue
         ready = providers.signed_in(config, account)
         yield f'Account {account.name}', '' if ready else f'run dch-runner login {account.name}'
+    try:
+        found = github.state(config)
+        if found:
+            yield f'GitHub: {len(found["repos"])} repositories', found['problem'] or ('' if config.places else 'choose the folder for projects with dch-runner projects FOLDER')
+    except github.GitHubError:
+        yield 'GitHub: it does not answer now', ''
     for folder in config.folders:
         count = len(list(projects.repositories(folder.path, folder.depth)))
         if config.places and config.places.folder == folder:

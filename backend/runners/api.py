@@ -21,7 +21,7 @@ from django.views.decorators.csrf import csrf_exempt
 from . import alerts, budgets, desk, notebook, pictures, prices, relays, undo as going_back, works
 from .cards import brief, clean_answer, clean_card, clean_note
 from .faces import PhotoError
-from .models import CODE_LIFETIME, WINDOWS, Account, History, Job, JobEvent, Picture, Project, Provider, Relay, Runner, Start, Undo, Work
+from .models import CODE_LIFETIME, WINDOWS, Account, History, Job, JobEvent, Picture, Project, Provider, Relay, Runner, Send, Start, Undo, Work
 from .relays import notes_for, turn
 
 MAX_BODY = 512 * 1024
@@ -206,6 +206,26 @@ def read_places(body):
     return {'folder': text(data, 'folder', 40), 'existing': [text({'name': item}, 'name', 200) for item in rows(data, 'existing', 200)]}
 
 
+REPO = re.compile(r'[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}')
+
+
+def repo_of(row, name):
+    if not REPO.fullmatch(text(row, name, 140)):
+        raise BadRequest(f'Invalid {name}')
+    return row[name]
+
+
+def read_github(body):
+    """The repositories that the key of this server shows. The key stays there."""
+    data = body.get('github')
+    if data is None:
+        return None
+    if not isinstance(data, dict) or not re.fullmatch(r'(\d{4}-\d{2}-\d{2})?', text(data, 'ends', 10, required=False)):
+        raise BadRequest('Invalid github')
+    return {'repos': [{'name': repo_of(row, 'name'), 'private': row.get('private') is True} for row in rows(data, 'repos', 300)],
+            'ends': data.get('ends', ''), 'problem': text(data, 'problem', 300, required=False)}
+
+
 def finish_starts(runner, found):
     """A project the owner asked for has appeared. They typed their code to ask for it, so it starts enabled."""
     for item in runner.starts.filter(state=Start.State.SENT):
@@ -249,7 +269,7 @@ def sync(runner, body):
     if type(minutes) is not int or not 1 <= minutes <= 240:
         raise BadRequest('Invalid max_minutes')
     state = {
-        'version': text(body, 'version', 20), 'max_minutes': minutes, 'sync_wanted': False, 'places': read_places(body),
+        'version': text(body, 'version', 20), 'max_minutes': minutes, 'sync_wanted': False, 'places': read_places(body), 'github': read_github(body),
         'providers': [{
             'name': text(row, 'name', 20), 'version': text(row, 'version', 40, required=False),
             'models': [text({'model': item}, 'model', 80) for item in rows(row, 'models', 40)],
@@ -339,7 +359,8 @@ def wanted_back(runner):
 
 def errands(runner):
     """What the server does beside any job."""
-    return {'sign_in': wanted_sign_in(runner), 'folder': wanted_start(runner), 'back': wanted_back(runner), 'undo': going_back.wanted(runner), 'join': works.wanted(runner)}
+    return {'sign_in': wanted_sign_in(runner), 'folder': wanted_start(runner), 'back': wanted_back(runner), 'undo': going_back.wanted(runner), 'join': works.wanted(runner),
+            'send': going_back.wanted(runner, Send)}
 
 
 @runner_view
@@ -419,6 +440,38 @@ def undo(runner, body):
         # It usually takes seconds and the owner is still there. When the server was off, they have left.
         if going_back.move(item, Undo.State.LOOKING, values.pop('state'), **values) and not problem and timezone.now() - item.created > timedelta(minutes=1):
             alerts.tell(item.project, 'It waits for you to decide whether to go back.', reverse('runners:undo', args=[item.pk]))
+    return JsonResponse({'ok': True})
+
+
+def read_out(data):
+    """What would go to GitHub, as its server worked it out. What looks like a password is named, never told."""
+    if not isinstance(data, dict) or not re.fullmatch(r'[0-9a-f]{64}', text(data, 'mark', 64)):
+        raise BadRequest('Invalid mark')
+    return {'mark': data['mark'], 'branch': text(data, 'branch', 200), 'private': data.get('private') is True, 'fresh': data.get('fresh') is True,
+            'runs': data.get('runs') is True, 'sure': data.get('sure') is not False, 'files': read_files(data, 10_000),
+            'found': [{'path': text(row, 'path', 400, required=False), 'line': number(row, 'line', 10**9), 'what': text(row, 'what', 60),
+                       **{name: row.get(name) is True for name in ('sure', 'now')}} for row in rows(data, 'found', 60)],
+            'commits': [{'id': commit_of(row, 'id'), 'author': text(row, 'author', 80, required=False), 'subject': text(row, 'subject', 220, required=False)}
+                        for row in rows(data, 'commits', 60)],
+            **{name: number(data, name, 10**7) for name in ('count', 'more', 'hidden')}}
+
+
+@runner_view
+def sends(runner, body):
+    """What would go to GitHub, or how it went. A late answer about something sent is still worth keeping."""
+    item = Send.objects.filter(pk=number(body, 'id', 2**60), project__runner=runner).first()
+    problem, doing = text(body, 'error', 300, required=False), body.get('do') is True
+    if item and problem:
+        going_back.move(item, Send.State.DOING if doing else Send.State.LOOKING, Send.State.FAILED, problem=problem, seen=None)
+    elif item and doing:
+        done = body.get('done')
+        values = {'commit': commit_of(done), 'count': number(done, 'count', 10**7), 'problem': '', 'seen': None}
+        going_back.move(item, Send.State.DOING, Send.State.DONE, **values) or going_back.move(item, Send.State.FAILED, Send.State.DONE, **values)
+    elif item:
+        seen = body.get('seen')
+        if (going_back.move(item, Send.State.LOOKING, Send.State.SEEN, seen=read_out(seen), repo=repo_of(seen, 'repo'), branch=seen['branch'])
+                and timezone.now() - item.created > timedelta(minutes=1)):
+            alerts.tell(item.project, 'It waits for you to decide whether to send it to GitHub.', reverse('runners:send', args=[item.pk]))
     return JsonResponse({'ok': True})
 
 

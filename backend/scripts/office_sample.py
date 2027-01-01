@@ -9,6 +9,7 @@ It uses its own temporary database and drops the sign-in gate, so it only listen
 import argparse
 from contextlib import contextmanager
 from datetime import timedelta
+from hashlib import sha256
 from io import BytesIO
 import os
 from pathlib import Path
@@ -21,6 +22,7 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
+TOKEN = 'the-sample-has-no-server-' + 'x' * 10  # The browser checks answer as if they were it.
 BACKEND = Path(__file__).resolve().parents[1]
 SETTINGS = '''
 import dotenv
@@ -176,8 +178,9 @@ def fill(empty, month=False):
     session.save()
     if not empty:
         home = Runner.objects.create(
-            name='home', token_sha256='0' * 64, version='0.17.0', last_seen=now + timedelta(days=1), max_minutes=30,
+            name='home', token_sha256=sha256(TOKEN.encode()).hexdigest(), version='0.18.0', last_seen=now + timedelta(days=1), max_minutes=30,
             timeout_minutes=15, checks=[{'name': 'git', 'problem': ''}],
+            github={'repos': [{'name': 'sample/cooking-blog', 'private': False}, {'name': 'sample/newsletter', 'private': True}], 'ends': '2027-12-31', 'problem': ''},
             places={'folder': 'projects', 'existing': ['old-website', 'work/invoices', 'work/newsletter']},
             providers=[{'name': 'claude', 'version': '2.1.352', 'own': True, 'previous': '2.1.340', 'latest': '2.1.358', 'models': ['opus', 'sonnet', 'haiku'], 'sign_in': False},
                        {'name': 'codex', 'version': '0.180.0', 'own': True, 'previous': '', 'latest': '0.180.0', 'models': ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6-luna'], 'sign_in': True}])

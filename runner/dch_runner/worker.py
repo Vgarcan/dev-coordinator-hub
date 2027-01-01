@@ -9,7 +9,7 @@ import threading
 import time
 import traceback
 
-from . import __version__, agent, changes, checks, history, jail, places, programs, projects, providers, signin, undo
+from . import __version__, agent, changes, checks, github, history, jail, places, programs, projects, providers, signin, undo
 from .agent import AgentError, Cancelled, NoUsage
 from .config import PIECES, ConfigError, load
 from .office import Office, OfficeError
@@ -68,7 +68,8 @@ def plan_use(before, after):
 class Worker:
     def __init__(self, config):
         self.stopping = False
-        self.next_inventory = self.next_review = self.next_look = 0
+        self.next_inventory = self.next_review = self.next_look = self.next_github = 0
+        self.github, self.github_key, self.away, self.trips = None, None, threading.Lock(), []
         self.latest = {}
         self.ready = {}
         self.usage, self.unmetered = {}, set()
@@ -144,8 +145,23 @@ class Worker:
                     say(str(error))
                     self.next_look = time.monotonic() + 3600
 
+    def ask_github(self):
+        """Which repositories the key shows. What was known stays when GitHub does not answer."""
+        try:
+            stamp = self.config.github.key_file.stat().st_mtime_ns
+        except OSError:
+            stamp = None
+        if stamp == self.github_key and time.monotonic() < self.next_github:
+            return
+        self.next_github = time.monotonic() + REVIEW_SECONDS
+        try:
+            self.github, self.github_key = github.state(self.config), stamp
+        except github.GitHubError as error:
+            say(str(error))
+
     def sync(self):
         self.reload()
+        self.ask_github()
         review = time.monotonic() >= self.next_review
         # Accounts without a session are cheap to ask about, and someone may be waiting for them.
         self.ready = {item.name: (self.ready.get(item.name) and not review)
@@ -170,6 +186,8 @@ class Worker:
             'max_minutes': self.config.timeout_minutes,
             'providers': self.providers,
             'checks': self.checks,
+            'github': {'repos': [{'name': name, 'private': row['private']} for name, row in self.github['repos'].items()],
+                       'ends': self.github['ends'], 'problem': self.github['problem'][:300]} if self.github and self.config.places else None,
             'places': {'folder': self.config.places.folder.name, 'existing': self.offered} if self.config.places else None,
             'accounts': [{'name': item.name, 'provider': item.provider, 'in_file': item.name in in_file,
                           'ready': self.ready[item.name],
@@ -198,7 +216,11 @@ class Worker:
 
     def attend(self, reply):
         """Do what Office asks beside any job: a new project, a link to an old one or a sign-in."""
-        if isinstance(order := reply.get('folder'), dict):
+        if isinstance(order := reply.get('send'), dict):
+            self.outside(self.send, order)
+        if isinstance(order := reply.get('folder'), dict) and order.get('kind') == 'github':
+            self.outside(self.bring, order)
+        elif isinstance(order, dict):
             say(f'Project requested from Office: {agent.plain(order.get("name"), 60)}')
             problem = places.arrange(self.config, order)
             if problem:
@@ -227,6 +249,42 @@ class Worker:
 
         self.signing_in[name] = threading.Thread(target=work, daemon=True)
         self.signing_in[name].start()
+
+    def outside(self, work, order):
+        """GitHub may take minutes. It goes on beside everything else, one thing at a time."""
+        def run():
+            with self.away:
+                work(order)
+            self.next_inventory = 0
+        self.trips = [*(trip for trip in self.trips if trip.is_alive()), threading.Thread(target=run, daemon=True)]
+        self.trips[-1].start()
+
+    def bring(self, order):
+        """Copy a repository of GitHub into the projects folder. When it works, the project appears by itself."""
+        say(f'Bringing {agent.plain(order.get("source"), 150)} from GitHub, requested from Office')
+        try:
+            problem = github.attend_bring(self.config, (self.github or {}).get('repos', {}), order)
+        except Exception as error:  # Nobody foresaw it, and the owner is waiting.
+            traceback.print_exc()
+            problem = f'The runner could not go on: {type(error).__name__}. Its own record says more.'
+        if problem:
+            say(problem)
+            self.tell('folders/', {'id': order.get('id'), 'error': problem})
+
+    def send(self, order):
+        """Show what would go to GitHub, or send it. Only the projects that this host lets Office change."""
+        key, doing = str(order.get('project')), order.get('do') is True
+        say(f'{"Sending to GitHub" if doing else "Looking at what would go to GitHub"} from {agent.plain(key, 80)}, requested from Office')
+        project = places.changeable(self.config).get(key)
+        try:
+            answer = (github.attend_send(self.config, project, (self.github or {}).get('repos', {}), order) if project
+                      else {'error': 'This server does not let Office send that project.'})
+        except Exception as error:
+            traceback.print_exc()
+            answer = {'error': f'The runner could not go on: {type(error).__name__}. Its own record says more.'}
+        if problem := answer.get('error'):
+            say(problem)
+        self.tell('sends/', {'id': order.get('id'), 'do': doing, **answer})
 
     def go_back(self, name, version):
         """Office may only name the copy from before, which is already here. An agent at work ends with the one it has."""
@@ -482,7 +540,7 @@ class Worker:
         reply = self.office.post('claim/', {})
         self.attend(reply)
         if reply.get('sync') is True:
-            self.next_inventory = 0
+            self.next_inventory = self.next_github = 0
         if reply.get('job'):
             self.work(reply['job'])
         return self.next_inventory == 0
@@ -496,9 +554,12 @@ def run(config, once=False):
         except OSError:
             raise ConfigError('A runner is already working with this configuration.') from None
         shutil.rmtree(config.state_dir / 'jobs', ignore_errors=True)
+        github.sweep(config)
         worker = Worker(config)
         if once:
             worker.step()
+            for trip in worker.trips:
+                trip.join()
             return
         for name in (signal.SIGTERM, signal.SIGINT):
             signal.signal(name, worker.stop)

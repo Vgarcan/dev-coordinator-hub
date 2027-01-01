@@ -14,14 +14,14 @@ from django.utils.functional import cached_property
 
 from . import budgets, copies, goals
 from .glossary import FIXES
-from .models import Account, Job, Project, Relay, Runner, Undo
+from .models import Account, Job, Project, Relay, Runner, Send, Undo
 from .office import SUMMARIES, active_projects, scoped, unread, waiting_relays
 from .prices import dollars
 
 
-def going_back(project=None):
-    """What a server worked out and nobody has decided yet."""
-    found = Undo.objects.filter(state=Undo.State.SEEN, project__enabled=True, project__available=True).select_related('project')
+def undecided(kind, project=None):
+    """What a server worked out and nobody has decided yet: going back, or sending to GitHub."""
+    found = kind.objects.filter(state=kind.State.SEEN, project__enabled=True, project__available=True).select_related('project')
     return found.filter(project=project) if project else found
 
 
@@ -41,7 +41,8 @@ class Needs:
     def pending(self):
         """What waits for the owner's word: where it is counted, how many rows fit in the dashboard, the query and how each one is told."""
         return (('review', 5, scoped(self.project).filter(SUMMARIES), self._summary), ('review', 5, waiting_relays(self.project), self._relay),
-                ('questions', 3, goals.questions(self.project).filter(relay=None), self._question), ('history', 3, going_back(self.project), self._undo),
+                ('questions', 3, goals.questions(self.project).filter(relay=None), self._question), ('history', 3, undecided(Undo, self.project), self._undo),
+                ('history', 3, undecided(Send, self.project), self._send),
                 ('threads', 3, unread(self.project), self._answer))
 
     @cached_property
@@ -117,7 +118,10 @@ class Needs:
                    reverse('runners:questions') + f'?question={entry.pk}#question-{entry.pk}', 'questions', entry.project_id)
 
     def _undo(self, item):
-        return row('waiting_approval', f'Going back in {item.project.title} waits for you', item.title, 'Decide', reverse('runners:undo', args=[item.pk]), 'history', item.project_id)
+        return row('waiting_approval', f'Going back in {item.project.title} waits for you', item.title, 'Decide', item.url, 'history', item.project_id)
+
+    def _send(self, item):
+        return row('waiting_approval', f'Sending {item.project.title} to GitHub waits for you', item.title, 'Decide', item.url, 'history', item.project_id)
 
     def _answer(self, job):
         return row('review', f'{job.agent or "An agent"} answered about {job.project.title}', job.title, 'Read', job.url, 'threads', job.project_id, who=job.agent)
@@ -134,7 +138,7 @@ class Needs:
 
     @property
     def of_project(self):
-        """The ones to show inside the project itself. Going back has its own place in the history."""
+        """The ones to show inside the project itself. Going back and sending have their own place in the history."""
         return [item for item in self.words + self.rest if item['project'] == self.project.pk and item['spot'] != 'history']
 
     @cached_property

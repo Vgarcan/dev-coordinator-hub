@@ -22,6 +22,7 @@ RELAYS_SINCE = (0, 4)
 MANAGER_SINCE = (0, 5)
 THREADS_SINCE = (0, 16)
 WORKS_SINCE = (0, 17)
+GITHUB_SINCE = (0, 18)
 HISTORY_SINCE = '0.6.0'
 HIRES = QUESTIONS = 3  # The most of each after a message of the owner.
 FRESH = timedelta(minutes=5)  # How long to trust a reading of the plan that says no, or says nothing.
@@ -56,6 +57,8 @@ class Runner(models.Model):
     checks = models.JSONField(default=list, blank=True)
     # The folder where it may start projects, and the names of the ones it could link. Empty when its owner chose none.
     places = models.JSONField(null=True, blank=True)
+    # The repositories its key of GitHub shows, the day it ends and what is wrong with it. Empty without a key, which never comes here.
+    github = models.JSONField(null=True, blank=True)
     # The program the owner wants to go back to and to which version, or why it could not be.
     back = models.JSONField(null=True, blank=True)
     sync_wanted = models.BooleanField(default=False)
@@ -116,6 +119,15 @@ class Runner(models.Model):
     def can_work(self):
         """Whether its program knows how to keep what agents change, test it and join it."""
         return self.at_least(WORKS_SINCE)
+
+    @property
+    def knows_github(self):
+        """Whether its program can bring projects of GitHub and send there."""
+        return self.at_least(GITHUB_SINCE)
+
+    @property
+    def repositories(self):
+        return self.github['repos'] if self.github else []
 
     @property
     def minutes(self):
@@ -375,6 +387,7 @@ class Start(models.Model):
     class Kind(models.TextChoices):
         NEW = 'new', 'New project'
         LINK = 'link', 'Existing project'
+        GITHUB = 'github', 'From GitHub'
 
     class State(models.TextChoices):
         REQUESTED = 'requested', 'Waiting for the server'
@@ -383,7 +396,7 @@ class Start(models.Model):
         FAILED = 'failed', 'Not done'
 
     runner = models.ForeignKey(Runner, related_name='starts', on_delete=models.CASCADE)
-    kind = models.CharField(max_length=4, choices=Kind.choices)
+    kind = models.CharField(max_length=6, choices=Kind.choices)
     name = models.CharField(max_length=40)
     about = models.TextField(blank=True)
     source = models.CharField(max_length=200, blank=True)  # One of the names the server offered.
@@ -406,7 +419,7 @@ class Start(models.Model):
     @property
     def silent(self):
         """The server took it and never said how it went."""
-        return self.state == self.State.SENT and timezone.now() - self.created > timedelta(minutes=5)
+        return self.state == self.State.SENT and timezone.now() - self.created > timedelta(minutes=20 if self.kind == self.Kind.GITHUB else 5)
 
 
 class History(models.Model):
@@ -461,6 +474,54 @@ class Undo(models.Model):
     @property
     def title(self):
         return f'{"Undo" if self.kind == self.Kind.ONE else "Return to"}: {self.subject or self.commit[:7]}'
+
+    @property
+    def url(self):
+        return reverse('runners:undo', args=[self.pk])
+
+
+class Send(models.Model):
+    """Sending a project to GitHub. Its server looks first, the owner decides, and then it sends exactly that."""
+
+    class State(models.TextChoices):
+        ASKED = 'asked', 'Waiting for the server'
+        LOOKING = 'looking', 'Looking at what would go out'
+        SEEN = 'seen', 'Waiting for you'
+        AGREED = 'agreed', 'Waiting for the server'
+        DOING = 'doing', 'Sending'
+        DONE = 'done', 'Sent'
+        FAILED = 'failed', 'Not sent'
+
+    project = models.ForeignKey(Project, related_name='sends', on_delete=models.CASCADE)
+    repo = models.CharField(max_length=140, blank=True)  # Chosen here only when the project has none yet. Then, the one its server says.
+    branch = models.CharField(max_length=200, blank=True)
+    user = models.CharField(max_length=150)
+    state = models.CharField(max_length=7, choices=State.choices, default=State.ASKED)
+    seen = models.JSONField(null=True, blank=True)  # What would go out. Forgotten once it is sent.
+    problem = models.CharField(max_length=300, blank=True)
+    commit = models.CharField(max_length=64, blank=True)
+    count = models.PositiveIntegerField(default=0)
+    created = models.DateTimeField(auto_now_add=True)
+    moved = models.DateTimeField()
+
+    class Meta:
+        ordering = ['-created', '-pk']
+
+    @property
+    def busy(self):
+        return self.state in (self.State.ASKED, self.State.LOOKING, self.State.AGREED, self.State.DOING)
+
+    @property
+    def key(self):
+        return str(self.pk)
+
+    @property
+    def title(self):
+        return f'Send to {self.repo or "GitHub"}'
+
+    @property
+    def url(self):
+        return reverse('runners:send', args=[self.pk])
 
 
 class Goal(models.Model):

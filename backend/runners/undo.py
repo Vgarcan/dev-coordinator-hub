@@ -1,4 +1,5 @@
-"""Going back in a project: first its server says what would change, then the owner decides. See dch_runner/undo.py.
+"""Going back in a project, or sending it to GitHub: first its server says what would happen, then the owner decides.
+See dch_runner/undo.py and dch_runner/github.py.
 
 Each request is handed over once. One that gets no answer is closed, so an old decision never runs hours later.
 """
@@ -7,10 +8,10 @@ from datetime import timedelta
 
 from django.utils import timezone
 
-from .models import Undo
+from .models import Send, Undo
 
-PATIENCE, TO_DECIDE = timedelta(minutes=10), timedelta(days=1)
-SILENCE = {
+PATIENCE, TO_DECIDE = {Undo: timedelta(minutes=10), Send: timedelta(minutes=20)}, timedelta(days=1)
+SILENCE = {  # Both go through the same states.
     Undo.State.ASKED: 'The server did not answer. Nothing was changed.',
     Undo.State.LOOKING: 'The server did not answer. Nothing was changed.',
     Undo.State.AGREED: 'The server did not answer in time. Nothing was changed.',
@@ -21,19 +22,21 @@ SILENCE = {
 
 def settle():
     """Close what nobody answered. The lines of a project stay here only while the owner decides."""
-    for state, words in SILENCE.items():
-        limit = timezone.now() - (TO_DECIDE if state == Undo.State.SEEN else PATIENCE)
-        Undo.objects.filter(state=state, moved__lt=limit).update(state=Undo.State.FAILED, problem=words, seen=None)
+    for kind, patience in PATIENCE.items():
+        for state, words in SILENCE.items():
+            limit = timezone.now() - (TO_DECIDE if state == Undo.State.SEEN else patience)
+            kind.objects.filter(state=state, moved__lt=limit).update(
+                state=kind.State.FAILED, problem=words.replace('was changed', 'was sent') if kind == Send else words, seen=None)
 
 
 def move(item, before, after, **values):
     """Only one of two requests at the same time can move it."""
-    return bool(Undo.objects.filter(pk=item.pk, state=before).update(state=after, moved=timezone.now(), **values))
+    return bool(type(item).objects.filter(pk=item.pk, state=before).update(state=after, moved=timezone.now(), **values))
 
 
-def wanted(runner):
+def wanted(runner, kind=Undo):
     """Hand over one thing to look at or to do, once."""
-    waiting = Undo.objects.filter(project__runner=runner, state__in=[Undo.State.ASKED, Undo.State.AGREED])
+    waiting = kind.objects.filter(project__runner=runner, state__in=[Undo.State.ASKED, Undo.State.AGREED])
     if not waiting.exists():
         return None
     settle()
@@ -42,12 +45,12 @@ def wanted(runner):
         return None
     doing = item.state == Undo.State.AGREED
     if not (item.project.enabled and item.project.available and item.project.changeable):
-        move(item, item.state, Undo.State.FAILED, problem='This project cannot be changed from here any more.', seen=None)
+        move(item, item.state, Undo.State.FAILED, problem=f'This project cannot be {"sent" if kind == Send else "changed"} from here any more.', seen=None)
         return None
     if not move(item, item.state, Undo.State.DOING if doing else Undo.State.LOOKING):
         return None
-    return {'id': item.pk, 'project': item.project.key, 'kind': item.kind, 'commit': item.commit, 'do': doing,
-            'mark': item.seen['mark'] if doing else ''}
+    return {'id': item.pk, 'project': item.project.key, 'do': doing, 'mark': item.seen['mark'] if doing else '',
+            **({'repo': item.repo} if kind == Send else {'kind': item.kind, 'commit': item.commit})}
 
 
 def walk(data, start):

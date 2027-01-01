@@ -3,7 +3,7 @@
 {% block title %}New project · {{ site_name }}{% endblock %}
 {% block crumb %} / <a href="{% url 'runners:index' %}">Projects</a>{% endblock %}
 {% block content %}
-<header class="dc-page-head"><div><h1>New project</h1><p>Start one from scratch, or bring one that is already on your server.</p></div></header>
+<header class="dc-page-head"><div><h1>New project</h1><p>Start one from scratch, or bring one from GitHub or from your server.</p></div></header>
 <div class="dc-stack">
   {% if latest %}<section class="dc-panel" id="latest" data-live {% if live %}data-open{% endif %}><header class="dc-panel-head"><h2>Latest</h2></header>
     {% for item in latest %}<div class="rn-row"><span class="rn-copy"><strong>{{ item.name }}</strong>
@@ -20,13 +20,20 @@
       <div class="rn-full"><label for="new-about">What you want to build</label><textarea id="new-about" name="about" rows="4" maxlength="2000" data-draft="new-about" placeholder="Example: an online shop for a sports clinic, with bookings.">{% if typed.kind == 'new' %}{{ typed.about }}{% endif %}</textarea></div>
       <button class="dc-button dc-button-primary" {% if not unlocked %}disabled{% endif %}>Create project</button>
       <p class="rn-help rn-full">The server makes a folder with Git and a README that holds your words. It is the first thing your team reads.</p></form></section>
+  <div class="dc-stack"><section class="dc-panel" id="github"><header class="dc-panel-head"><h2>From GitHub{% why 'github' %}</h2></header>
+    {% for runner in servers %}{% if runner.repositories %}<form class="dc-panel-inner rn-form" method="post" action="{% url 'runners:project-new' %}">{% csrf_token %}<input type="hidden" name="kind" value="github"><input type="hidden" name="runner" value="{{ runner.pk }}">
+      <div class="rn-grow"><label for="repo-{{ runner.pk }}">Repository, for {{ runner.name }}</label><select id="repo-{{ runner.pk }}" name="source" required><option value="">Choose one</option>{% for row in runner.repositories %}<option value="{{ row.name }}" {% if typed.source == row.name %}selected{% endif %}>{{ row.name }}{% if not row.private %} (public){% endif %}</option>{% endfor %}</select></div>
+      <div class="rn-grow"><label for="repo-name-{{ runner.pk }}">Name here (optional)</label><input id="repo-name-{{ runner.pk }}" name="name" maxlength="40" pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]*" autocapitalize="none" autocomplete="off" placeholder="The same" value="{% if typed.kind == 'github' %}{{ typed.name }}{% endif %}"></div>
+      <button class="dc-button dc-button-primary" {% if not unlocked %}disabled{% endif %}>Bring project</button>
+      <p class="rn-help rn-full">The server copies it, with its history, into {{ runner.places.folder }}. Nothing changes on GitHub.</p></form>
+    {% else %}<p class="dc-panel-inner rn-help">{{ runner.name }} is not connected to GitHub. <a href="{% url 'runners:settings' %}?tab=servers#github-{{ runner.pk }}">Connect it, once</a>.</p>{% endif %}{% endfor %}</section>
   <section class="dc-panel" id="existing"><header class="dc-panel-head"><h2>Already on the server{% why 'link' %}</h2></header>
     {% for runner in servers %}{% if runner.places.existing %}<form class="dc-panel-inner rn-form" method="post" action="{% url 'runners:project-new' %}">{% csrf_token %}<input type="hidden" name="kind" value="link"><input type="hidden" name="runner" value="{{ runner.pk }}">
       <div class="rn-grow"><label for="source-{{ runner.pk }}">Project on {{ runner.name }}</label><select id="source-{{ runner.pk }}" name="source" required><option value="">Choose one</option>{% for name in runner.places.existing %}<option value="{{ name }}" {% if typed.source == name %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>
       <div class="rn-grow"><label for="link-name-{{ runner.pk }}">Name here (optional)</label><input id="link-name-{{ runner.pk }}" name="name" maxlength="40" pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]*" autocapitalize="none" autocomplete="off" placeholder="The same" value="{% if typed.kind == 'link' %}{{ typed.name }}{% endif %}"></div>
       <button class="dc-button dc-button-primary" {% if not unlocked %}disabled{% endif %}>Add project</button>
       <p class="rn-help rn-full">It stays where it is. Your agents read a copy of its last commit.</p></form>
-    {% else %}<p class="dc-panel-inner rn-help">{{ runner.name }} offers none. Its owner chooses where to look, once, in its terminal: <code>dch-runner projects ~/{{ runner.places.folder }} --existing FOLDER</code></p>{% endif %}{% endfor %}</section></div>
+    {% else %}<p class="dc-panel-inner rn-help">{{ runner.name }} offers none. Its owner chooses where to look, once, in its terminal: <code>dch-runner projects ~/{{ runner.places.folder }} --existing FOLDER</code></p>{% endif %}{% endfor %}</section></div></div>
   {% else %}<section class="dc-panel"><div class="dc-panel-inner dc-stack">
     {% if runners %}<p>Your server has to say, once, in which folder projects may be started. In its terminal:</p><code class="rn-code">dch-runner projects ~/projects</code>
     <p class="rn-help">It creates the folder if it does not exist. After a minute, this page lets you add projects.</p>

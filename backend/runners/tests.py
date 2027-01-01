@@ -40,7 +40,7 @@ from . import api_urls
 from .api import PAIRING, PAIRING_MAX, digest
 from .cards import clean_answer, clean_card, clean_note
 from . import alerts, budgets, copies, faces, git_history, goals, office, prices, spending, works
-from .models import Account, Agent, Change, Device, Entry, Goal, History, Job, JobEvent, Photo, Picture, Project, Relay, Runner, Start, Undo, Work
+from .models import Account, Agent, Change, Device, Entry, Goal, History, Job, JobEvent, Photo, Picture, Project, Relay, Runner, Send, Start, Undo, Work
 from .needs import Needs
 from .templatetags.office import plain, rich
 
@@ -239,7 +239,7 @@ class ProtocolTests(Base):
     def test_sign_in_is_handed_over_once_and_shows_only_the_provider(self):
         Account.objects.filter(pk=self.chat.pk).update(sign_in='requested', sign_in_at=timezone.now())
         Runner.objects.update(sync_wanted=True)
-        self.assertEqual(self.call('claim').json(), {'job': None, 'sync': True, 'sign_in': None, 'folder': None, 'back': None, 'undo': None, 'join': None})
+        self.assertEqual(self.call('claim').json(), {'job': None, 'sync': True, 'sign_in': None, 'folder': None, 'back': None, 'undo': None, 'join': None, 'send': None})
         Runner.objects.update(sync_wanted=False)
         self.assertEqual([self.call('claim').json()['sign_in'] for _ in range(2)], ['chat', None])
         good = {'account': 'chat', 'state': 'waiting', 'link': 'https://auth.openai.com/codex/device', 'code': 'ABCD-12345'}
@@ -281,9 +281,9 @@ class ProtocolTests(Base):
     def test_progress_repeats_and_cancellation(self):
         job = self.job(state='running')
         body = {'events': [{'seq': 0, 'text': 'Reads README.md'}]}
-        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': False, 'sign_in': None, 'folder': None, 'back': None, 'undo': None, 'join': None})
+        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': False, 'sign_in': None, 'folder': None, 'back': None, 'undo': None, 'join': None, 'send': None})
         Job.objects.update(cancel_requested=True)
-        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': True, 'sign_in': None, 'folder': None, 'back': None, 'undo': None, 'join': None})
+        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': True, 'sign_in': None, 'folder': None, 'back': None, 'undo': None, 'join': None, 'send': None})
         self.assertEqual(JobEvent.objects.count(), 1)
         self.assertEqual(self.call('events', {'events': [{'seq': True, 'text': 'x'}]}, key=job.pk).status_code, 400)
 
@@ -1022,8 +1022,8 @@ class StartTests(Base):
     def ask(self, kind='new', **data):
         return self.client.post(self.page, {'kind': kind, 'runner': self.runner.pk, 'name': 'shop', **data}, follow=True)
 
-    def sync(self, *keys, places=PLACES):
-        return self.call('sync', {'version': '0.9.0', 'accounts': [], 'places': places,
+    def sync(self, *keys, places=PLACES, version='0.9.0', **more):
+        return self.call('sync', {'version': version, 'accounts': [], 'places': places, **more,
                                   'projects': [{'key': key, 'branch': 'main', 'commit': 'c' * 40} for key in ('code/app', *keys)]})
 
     def test_it_needs_the_phone_code(self):
@@ -1058,6 +1058,40 @@ class StartTests(Base):
         self.assertEqual(self.call('claim').json()['folder']['source'], 'work/api')
         self.sync('mine/api')
         self.assertTrue(Project.objects.get(key='mine/api').enabled)
+
+    def test_only_a_repository_that_the_key_shows_can_be_brought(self):
+        self.unlock()
+        self.assertContains(self.client.get(self.page), 'is not connected to GitHub')
+        self.assertContains(self.ask('github', source='me/shop'), 'Choose one of the repositories')
+        for bad in ('x', {'repos': 3}, {'repos': [], 'ends': 'soon', 'problem': ''}, {'repos': [{'name': '../x'}], 'ends': '', 'problem': ''},
+                    {'repos': [{'name': 'a/b'}] * 301, 'ends': '', 'problem': ''}):
+            with self.subTest(bad=str(bad)[:40]):
+                self.assertEqual(self.sync(github=bad).status_code, 400)
+        self.assertEqual(self.sync(github={'repos': [{'name': 'me/my-shop', 'private': True}, {'name': 'me/open'}], 'ends': '2027-12-31', 'problem': ''}).status_code, 200)
+        page = self.client.get(self.page)
+        self.assertContains(page, '>me/my-shop</option>')
+        self.assertContains(page, '>me/open (public)</option>')
+        self.assertContains(self.ask('github', source='me/other'), 'Choose one of the repositories')
+        self.ask('github', source='me/my-shop', name='')
+        order = self.call('claim').json()['folder']
+        self.assertEqual((order['kind'], order['name'], order['source']), ('github', 'my-shop', 'me/my-shop'))
+        Start.objects.update(created=timezone.now() - timezone.timedelta(minutes=15))
+        self.assertContains(self.client.get(self.page), 'In progress')  # A large one takes its time.
+        self.sync('mine/my-shop')
+        self.assertTrue(Project.objects.get(key='mine/my-shop').usable)
+        self.assertContains(self.client.get(self.page), 'is not connected to GitHub')  # The key is gone, and the list with it.
+
+    def test_how_to_connect_github(self):
+        settings = reverse('runners:settings') + '?tab=servers'
+        self.assertNotContains(self.client.get(settings), 'dch-runner github')  # Its program does not know how yet.
+        Runner.objects.update(version='0.18.0')
+        self.assertContains(self.client.get(settings), 'contents=write')
+        self.sync(version='0.18.0', github={'repos': [{'name': 'me/a'}], 'ends': '2027-12-31', 'problem': ''})
+        page = self.client.get(settings)
+        self.assertContains(page, '1 repository · the key ends on 2027-12-31')
+        self.assertNotContains(page, 'dch-runner github')
+        self.sync(version='0.18.0', github={'repos': [], 'ends': '', 'problem': 'GitHub does not accept the key any more.'})
+        self.assertContains(self.client.get(settings), 'dch-runner github')
 
     def test_what_the_server_could_not_do(self):
         self.unlock()
@@ -2231,6 +2265,161 @@ class UndoTests(Base):
 
 
 @isolated_views
+class SendTests(Base):
+    """Sending to GitHub: the server looks, the owner reads it and types the phone code, and the server sends exactly that."""
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.staff)
+        Project.objects.filter(pk=self.project.pk).update(changeable=True, branch='main')
+        Runner.objects.update(version='0.18.0', places={'folder': 'code', 'existing': []}, last_seen=timezone.now(),
+                              github={'repos': [{'name': 'me/app', 'private': True}, {'name': 'me/open', 'private': False}], 'ends': '', 'problem': ''})
+        self.picture('GitHub', 2)
+
+    def picture(self, remote, unsent):
+        History.objects.update_or_create(project=self.project, defaults={'mark': '1', 'seen': timezone.now(), 'data': {
+            'branch': 'main', 'base': 'main', 'base_commit': 'a' * 40, 'remote': remote, 'changed': 0, 'more': False,
+            'branches': [{'name': 'main', 'commit': 'a' * 40, 'here': True, 'inside': '', 'ahead': 0, 'behind': 0, 'unsent': unsent}],
+            'commits': [{'id': 'a' * 40, 'parents': [], 'time': 1_800_000_000, 'author': 'Ana', 'helpers': [], 'subject': 'First', 'unsent': bool(unsent)}]}})
+
+    def unlock(self):
+        session = self.client.session
+        session['settings_unlocked_until'] = time.time() + 60
+        session.save()
+
+    def history(self):
+        return self.client.get(reverse('runners:history', args=[self.project.pk]))
+
+    def look(self, **data):
+        return self.client.post(reverse('runners:send-look', args=[self.project.pk]), data, follow=True)
+
+    def order(self):
+        return self.call('claim').json()['send']
+
+    def seen(self, **values):
+        return {'mark': 'e' * 64, 'repo': 'me/app', 'private': True, 'branch': 'main', 'fresh': False, 'count': 2, 'runs': False, 'sure': False, 'hidden': 0, 'more': 0, 'found': [],
+                'commits': [{'id': 'c' * 40, 'author': 'Ana', 'subject': 'Raise <b>it</b>'}, {'id': 'b' * 40, 'author': '', 'subject': ''}],
+                'files': [{'path': 'a.py', 'state': 'new', 'added': 1, 'removed': 0, 'binary': False, 'patch': '@@ -0,0 +1 @@\n+<script>1\n'}], **values}
+
+    def waiting(self, **values):
+        self.look()
+        item = Send.objects.first()
+        self.order()
+        self.assertEqual(self.call('sends', {'id': item.pk, 'do': False, 'seen': self.seen(**values)}).status_code, 200)
+        return item, reverse('runners:send', args=[item.pk]), reverse('runners:send-confirm', args=[item.pk])
+
+    def test_from_the_history_to_sent(self):
+        self.assertContains(self.history(), '2 changes of main are only on your server')
+        self.assertContains(self.look(), 'Waiting for the server')
+        item = Send.objects.get()
+        self.assertEqual(self.order(), {'id': item.pk, 'project': 'code/app', 'repo': '', 'do': False, 'mark': ''})
+        self.assertIsNone(self.order())
+        self.call('sends', {'id': item.pk, 'do': False, 'seen': self.seen()})
+        page = self.client.get(item.url)
+        for words in ('Raise &lt;b&gt;it&lt;/b&gt;', '<span class="rn-add">+&lt;script&gt;1</span>', 'disabled>Send 2 changes', 'branch <strong>main</strong> of me/app', 'type the code from your'):
+            self.assertContains(page, words)
+        self.assertNotContains(page, 'is public')
+        self.assertEqual(Needs().spots[f'project:{self.project.pk}:history'], 1)
+        self.assertContains(self.client.get(reverse('dashboard:home')), 'to GitHub waits for you')
+        self.assertContains(self.history(), 'Send to me/app')
+        confirm = reverse('runners:send-confirm', args=[item.pk])
+        self.assertContains(self.client.post(confirm, follow=True), 'Type the code from your phone first')
+        self.assertIsNone(self.order())
+        self.unlock()
+        self.client.post(confirm)
+        self.assertEqual(self.order(), {'id': item.pk, 'project': 'code/app', 'repo': 'me/app', 'do': True, 'mark': 'e' * 64})
+        self.assertTrue(Change.objects.filter(text='code/app: send 2 changes to me/app on GitHub.').exists())
+        self.assertContains(self.client.post(confirm, follow=True), 'decided already')
+        self.assertContains(self.look(), 'being sent already')
+        self.client.post(reverse('runners:send-drop', args=[item.pk]))
+        self.call('sends', {'id': item.pk, 'do': True, 'done': {'commit': 'c' * 40, 'count': 2}})
+        item.refresh_from_db()
+        self.assertEqual((item.state, item.seen, item.commit, item.count), ('done', None, 'c' * 40, 2))
+        self.assertContains(self.client.get(item.url), '2 changes are now in')
+        self.picture('GitHub', 0)
+        self.assertContains(self.history(), 'Everything of main is there')
+
+    def test_a_key_cannot_be_sent_and_a_doubt_has_to_be_looked_at(self):
+        self.unlock()
+        row = {'path': 'a.py', 'line': 3, 'what': 'a key of Amazon', 'sure': True, 'now': False}
+        item, link, confirm = self.waiting(found=[row], sure=True)
+        page = self.client.get(link)
+        self.assertContains(page, 'There is a key in it')
+        self.assertContains(page, 'but in an earlier change')
+        self.assertNotContains(page, confirm)
+        self.assertContains(self.client.post(confirm, {'checked': 'on'}, follow=True), 'cannot be sent from here')
+        self.assertIsNone(self.order())
+        item, link, confirm = self.waiting(found=[{**row, 'sure': False, 'now': True, 'what': 'a password or a key in the text'}])
+        self.assertContains(self.client.get(link), 'none of them is a real password')
+        self.assertContains(self.client.post(confirm, follow=True), 'First say that you have looked')
+        self.assertIsNone(self.order())
+        self.client.post(confirm, {'checked': 'on'})
+        self.assertTrue(self.order()['do'])
+        self.assertEqual(Send.objects.count(), 1)
+
+    def test_what_the_owner_is_told_before(self):
+        _, link, _ = self.waiting(private=False, runs=True, fresh=True)
+        for words in ('That repository is public', 'GitHub Actions', 'It makes the branch'):
+            self.assertContains(self.client.get(link), words)
+
+    def test_a_project_without_a_repository_chooses_one(self):
+        self.picture('', 0)
+        self.assertContains(self.history(), 'Choose one')
+        self.assertContains(self.look(repo='me/other'), 'Choose one of the repositories')
+        self.look(repo='me/open')
+        self.assertEqual(self.order()['repo'], 'me/open')
+        self.picture('the remote copy', 3)
+        self.assertNotContains(self.history(), 'id="github"')
+        self.picture('GitHub', 2)
+        Runner.objects.update(github=None)
+        self.assertContains(self.history(), 'connect GitHub')
+        self.assertContains(self.look(), 'Choose one of the repositories')
+        Project.objects.update(changeable=False)
+        self.assertNotContains(self.history(), 'id="github"')
+        self.assertEqual(self.look().status_code, 404)
+
+    def test_silence_failures_and_bad_answers(self):
+        item, link, confirm = self.waiting()
+        for bad in ({}, {'mark': 'x'}, {'commits': 'x'}, {'repo': '../x'}, {'count': -1}, {'found': [{'path': 'a'}]}, {'commits': [{'id': 'zz'}]}):
+            Send.objects.update(state='looking')
+            with self.subTest(bad=bad):
+                self.assertEqual(self.call('sends', {'id': item.pk, 'do': False, 'seen': {**self.seen(), **bad} if bad else None}).status_code, 400)
+        self.assertEqual(self.call('sends', {'id': item.pk, 'do': True, 'done': {'commit': 'x', 'count': 1}}).status_code, 400)
+        data = self.seen()
+        del data['sure']
+        self.call('sends', {'id': item.pk, 'do': False, 'seen': data})
+        item.refresh_from_db()
+        self.assertTrue(item.seen['sure'])  # Not saying it is not a yes.
+        Send.objects.update(moved=timezone.now() - timezone.timedelta(days=2))
+        self.assertContains(self.client.get(link), 'Nothing was sent, and the lines are not kept here')
+        item.refresh_from_db()
+        self.assertIsNone(item.seen)
+        self.look()
+        item = Send.objects.get(state='asked')
+        Send.objects.update(moved=timezone.now() - timezone.timedelta(minutes=15))
+        self.assertContains(self.client.get(item.url), 'Waiting for the server')
+        self.order()
+        self.call('sends', {'id': item.pk, 'do': False, 'error': 'GitHub has changes in main that are not here.'})
+        self.assertContains(self.client.get(item.url), 'GitHub has changes in main')
+        Runner.objects.create(name='otra', token_sha256=digest('y' * 43))
+        self.call('sends', {'id': item.pk, 'do': True, 'done': {'commit': 'f' * 40, 'count': 1}}, token='y' * 43)
+        item.refresh_from_db()
+        self.assertEqual(item.state, 'failed')
+        self.assertEqual(Client().post(reverse('runners:send-look', args=[self.project.pk])).status_code, 302)
+
+    def test_the_owner_is_told_when_it_took_long(self):
+        Device.objects.create(endpoint='https://fcm.googleapis.com/x', user=self.staff)
+        self.look()
+        item = Send.objects.get()
+        self.order()
+        Send.objects.update(created=timezone.now() - timezone.timedelta(minutes=5))
+        with patch.object(alerts, '_later') as later:
+            self.call('sends', {'id': item.pk, 'do': False, 'seen': self.seen()})
+        self.assertEqual([call.args[1]['body'] for call in later.call_args_list], ['It waits for you to decide whether to send it to GitHub.'])
+        self.client.post(reverse('runners:send-drop', args=[item.pk]))
+        self.assertFalse(Send.objects.exists())
+
+
 class ProgramTests(Base):
     """Which Claude and ChatGPT programs the agents use. Office says it and can only ask for the copy from before."""
 
@@ -3053,6 +3242,37 @@ class EndToEndTests(LiveServerTestCase):
         self.assertEqual((shop / 'notes.txt').read_text(), 'not saved yet')
         self.assertEqual(subprocess.run(['git', '-C', str(shop), 'log', '--format=%s'], capture_output=True, text=True).stdout.splitlines(),
                          ['Bring back: Raise the price', 'Undo: Raise the price', 'Raise the price', 'uno'])
+
+    def test_a_project_comes_from_github_and_its_changes_go_back(self):
+        from tests.fake_github import KEY, GitHub
+        hub = GitHub(self.install.root / 'hub')
+        self.addCleanup(hub.close)
+        there = hub.add('me/shop', repository(self.install.root / 'source'))
+        home = self.install.root / 'mine'
+        setup.projects_folder(self.install.file, home)
+        self.install.file.write_text(self.install.file.read_text() + f'\n[github]\nurl = "{hub.url}"\napi = "{hub.url}/api"\n')
+        self.install.write('settings/github-key', KEY + '\n')
+        self.round()
+        do = lambda view, *args, **data: self.client.post(reverse('runners:' + view, args=args), data, follow=True)
+        self.assertContains(do('project-new', kind='github', runner=self.runner.pk, source='me/shop'), 'From GitHub requested')
+        self.round()
+        self.round()
+        project = Project.objects.get(key='mine/shop')
+        self.assertEqual((project.enabled, project.changeable, Start.objects.get().state), (True, True, 'done'))
+        (home / 'shop/price.txt').write_text('10\n')
+        git(home / 'shop', 'add', '-A')
+        git(home / 'shop', 'commit', '-qm', 'Raise the price')
+        do('send-look', project.pk)
+        self.round()
+        item = Send.objects.get()
+        self.assertEqual((item.state, item.repo, item.branch, [row['path'] for row in item.seen['files']]), ('seen', 'me/shop', 'main', ['price.txt']), item.problem)
+        do('send-confirm', item.pk)
+        self.round()
+        item.refresh_from_db()
+        self.assertEqual((item.state, item.problem, item.count), ('done', '', 1))
+        subjects = subprocess.run(['git', '-C', str(there), 'log', '--format=%s', 'main'], capture_output=True, text=True).stdout.splitlines()
+        self.assertEqual(subjects, ['Raise the price', 'uno'])
+        self.assertNotIn(KEY, json.dumps([list(model.objects.values()) for model in (Runner, Send, Start, Change)], default=str))
 
     def test_an_agent_changes_the_project_and_the_owner_accepts(self):
         """The goal of the whole program: ask, see what was done, accept it and undo it. It corrects its own mistake on the way."""

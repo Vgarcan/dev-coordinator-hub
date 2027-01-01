@@ -31,6 +31,10 @@ def note(request, text):
     messages.success(request, text)
 
 
+# The page of GitHub where the owner makes the limited key of this site, with its name, its time and its only permission filled in.
+NEW_KEY = ('https://github.com/settings/personal-access-tokens/new?name=Dev+Office'
+           '&description=Bring+projects+and+send+accepted+changes&contents=write&expires_in=366')
+
 TABS = {'servers': 'Servers', 'projects': 'Projects', 'accounts': 'Accounts', 'alerts': 'Notifications', 'copies': 'Copies',
         'changes': 'Changes'}
 WITH_CODE = ('servers', 'projects', 'accounts')  # What can be changed there needs the phone code.
@@ -77,7 +81,7 @@ def index(request):
         'accounts': accounts, 'providers': Provider.choices,
         'live': any(account.signing_in for account in accounts),
         'unlocked': unlocked(request), 'unlock_minutes': SECONDS // 60,
-        'pairing': bool(cache.get(PAIRING)), 'page': lists.page(request, Change.objects.all()) if tab == 'changes' else None,
+        'new_key': NEW_KEY, 'pairing': bool(cache.get(PAIRING)), 'page': lists.page(request, Change.objects.all()) if tab == 'changes' else None,
         'copied': copied, 'copies_kept': len(copies.saved()),
         'office_url': request.build_absolute_uri('/').rstrip('/'),
     })
@@ -90,8 +94,8 @@ def confirm(request):
     if error:
         messages.error(request, error)
     after = request.POST.get('next', '')
-    if re.fullmatch(r'undo-[0-9]{1,15}', after):
-        return redirect('runners:undo', int(after.removeprefix('undo-')))
+    if re.fullmatch(r'(undo|send)-[0-9]{1,15}', after):
+        return redirect(f'runners:{after[:4]}', int(after[5:]))
     if re.fullmatch(r'agent-[0-9]{1,15}', after):
         return redirect(reverse('runners:agent', args=[int(after.removeprefix('agent-'))]) + '#level')
     return redirect('runners:project-new') if after == 'project-new' else back(after if after in TABS else 'servers')

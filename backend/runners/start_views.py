@@ -23,9 +23,11 @@ def ask(request):
     runner = next((item for item in servers() if str(item.pk) == number), None)
     if not runner or kind not in Start.Kind.values:
         return 'That server cannot start projects.'
-    source = request.POST.get('source', '') if kind == Start.Kind.LINK else ''
+    source = request.POST.get('source', '') if kind != Start.Kind.NEW else ''
     if kind == Start.Kind.LINK and source not in runner.places['existing']:
         return 'Choose one of the projects on the list.'
+    if kind == Start.Kind.GITHUB and source not in [row['name'] for row in runner.repositories]:
+        return 'Choose one of the repositories on the list.'
     name = request.POST.get('name', '').strip() or source.rpartition('/')[2]
     about = request.POST.get('about', '').replace('\x00', '').strip()
     if not NAME.fullmatch(name.replace('.', '-')):
@@ -36,7 +38,7 @@ def ask(request):
             name=name, state__in=[Start.State.REQUESTED, Start.State.SENT]).exists():
         return f'There is already a project called {name}.'
     Start.objects.create(runner=runner, kind=kind, name=name, about=about if kind == Start.Kind.NEW else '', source=source)
-    note(request, f'{"New project" if kind == Start.Kind.NEW else "Link to an existing project"} requested on {runner.name}: {name}.')
+    note(request, f'{Start.Kind(kind).label} requested on {runner.name}: {name}{f" ({source})" if source else ""}.')
     return ''
 
 

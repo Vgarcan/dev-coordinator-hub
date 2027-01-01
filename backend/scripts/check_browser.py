@@ -1,7 +1,7 @@
 """Check the private site and the public demo in a real browser, on loopback.
 
 Requires the Django environment, Playwright for Python and Google Chrome.
-CHROME_PATH selects another Chromium. DCH_ONLY=pages, widths, office, team, desk, threads, alerts, spending, layout, undo, work, level, trail or plain runs one part, so they can run side by side.
+CHROME_PATH selects another Chromium. DCH_ONLY=pages, widths, office, team, desk, threads, alerts, spending, layout, undo, send, work, level, trail or plain runs one part, so they can run side by side.
 """
 from contextlib import contextmanager
 from functools import partial
@@ -15,7 +15,7 @@ from threading import Thread
 
 from playwright.sync_api import expect, sync_playwright
 
-from office_sample import office
+from office_sample import TOKEN, office
 
 ROOT = Path(__file__).resolve().parents[2]
 EVIDENCE = ROOT / 'backend/browser-evidence'
@@ -998,6 +998,61 @@ def check_undo(browser, address, session):
     print('Going back passed')
 
 
+def check_send(browser, address, session):
+    """Sending to GitHub: what would go out, what looks like a password, and never without the phone code."""
+    errors = []
+    page = visitor(browser, address, session, errors, viewport={'width': 1280, 'height': 844})
+    main = page.locator('#main-content')
+
+    def server(path, **body):
+        answer = page.request.post(f'{address}/runner/v1/{path}/', data=body, headers={'Authorization': f'Bearer {TOKEN}'})
+        assert answer.ok, (path, answer.status, answer.text())
+        return answer.json()
+
+    def shot(name):
+        for width in (320, 390, 768, 1280):
+            page.set_viewport_size({'width': width, 'height': 844})
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (name, width)
+            page.screenshot(path=EVIDENCE / f'{name}-{width}.png', full_page=True)
+    page.goto(address + '/runners/projects/2/history/')
+    expect(main.locator('#github')).to_contain_text('1 change of weekly-email is only on your server')
+    shot('send-history')
+    main.locator('#github').get_by_role('button', name='See what would go out').click()
+    expect(page.locator('h1')).to_have_text('Send to GitHub')
+    expect(main.locator('#send')).to_contain_text('Waiting for the server')
+    order = server('claim')['send']
+    assert (order['project'], order['do'], order['repo']) == ('code/cooking-blog', False, ''), order
+    found = {'path': 'blog/settings.py', 'line': 31, 'what': 'a password or a key in the text', 'sure': False, 'now': True}
+    seen = {'mark': 'e' * 64, 'repo': 'sample/cooking-blog', 'private': False, 'branch': 'weekly-email', 'fresh': True, 'count': 2, 'runs': True, 'sure': False, 'hidden': 0, 'more': 0,
+            'found': [found, {**found, 'path': 'deploy/old.env', 'line': 0, 'now': False}],
+            'commits': [{'id': 'a9' * 20, 'author': 'Sam', 'subject': 'Send the email on Fridays'}, {'id': 'a8' * 20, 'author': 'Sam', 'subject': 'Write the email template'}],
+            'files': [{'path': 'blog/emails/weekly.html', 'state': 'changed', 'added': 2, 'removed': 1, 'binary': False, 'patch': '@@ -1,2 +1,3 @@\n <h1>\n-Recipes\n+Recipes of the week\n+</h1>\n'},
+                      {'path': 'blog/settings.py', 'state': 'changed', 'added': 1, 'removed': 0, 'binary': False, 'patch': '@@ -30 +31 @@\n+EMAIL_PASSWORD = "••••••••"\n'}]}
+    server('sends', id=order['id'], do=False, seen=seen)
+    expect(main.locator('#found')).to_contain_text('blog/settings.py, line 31', timeout=15000)  # The page finds out by itself.
+    expect(main.locator('#decide')).to_contain_text('That repository is public')
+    send = main.get_by_role('button', name='Send 2 changes')
+    expect(send).to_be_disabled()
+    expect(main).to_contain_text('To send it, type the code')
+    main.locator('#file-2 summary').click()
+    expect(main.locator('#file-2 .rn-add')).to_contain_text('••••')
+    shot('send')
+    main.get_by_role('button', name='Do not send').click()
+    page.wait_for_url('**/history/')
+    main.locator('#github').get_by_role('button', name='See what would go out').click()
+    expect(main.locator('#send')).to_contain_text('Waiting for the server')
+    server('sends', id=server('claim')['send']['id'], do=False, seen={**seen, 'sure': True, 'found': [{**found, 'what': 'a key of Amazon', 'sure': True}]})
+    expect(main.locator('#found')).to_contain_text('There is a key in it', timeout=15000)
+    expect(main.get_by_role('button', name='Send 2')).to_have_count(0)
+    shot('send-key')
+    for path, name, words in (('/runners/projects/new/', 'send-new', 'sample/newsletter'), ('/runners/settings/', 'send-settings', '2 repositories')):
+        page.goto(address + path)
+        expect(main).to_contain_text(words)
+        shot(name)
+    assert not errors, errors
+    print('Sending to GitHub passed')
+
+
 def check_work(browser, address, session):
     """What an agent changed, on a phone: read it with its tests and accept it."""
     errors = []
@@ -1178,7 +1233,7 @@ if __name__ == '__main__':
                 tab = browser.new_page(has_touch=True, is_mobile=True, device_scale_factor=2)
                 check(tab, url)
                 tab.close()
-        for name, journey in (('widths', check_widths), ('office', check_office), ('team', check_team), ('desk', check_desk), ('threads', check_threads), ('alerts', check_alerts), ('spending', check_spending), ('layout', check_layout), ('undo', check_undo), ('work', check_work), ('level', check_level), ('trail', check_trail), ('plain', check_plain)):
+        for name, journey in (('widths', check_widths), ('office', check_office), ('team', check_team), ('desk', check_desk), ('threads', check_threads), ('alerts', check_alerts), ('spending', check_spending), ('layout', check_layout), ('undo', check_undo), ('send', check_send), ('work', check_work), ('level', check_level), ('trail', check_trail), ('plain', check_plain)):
             if only in ('', name):
                 with office(month=name in ('spending', 'layout')) as (address, session):
                     journey(browser, address, session)
