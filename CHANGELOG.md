@@ -4,6 +4,20 @@ Every version that has been in use, newest first. Office and its runner share on
 be the [MVP](docs/ROADMAP.md), the second number grows with new features and the third with corrections.
 Each version has a Git tag, such as `v0.9.0`, so it can be looked at or put back.
 
+## 0.17.1 · 2027-01-01
+
+- Agents on ChatGPT work with its newer models. Those run every command through a second official program,
+  `codex-code-mode-host`, and the copy of the agents did not have it, so they could not even read the project.
+  `dch-runner update` brings it now, checked like the other one, also when the version in use is already the newest.
+- When it is missing, Settings and `dch-runner doctor` say so, and the request fails with what to do instead of giving an
+  answer from an agent that read nothing.
+
+- **Security.** An agent on ChatGPT was also given the apps connected to that ChatGPT account, which are outside the
+  sandbox. They are off now, for every agent. If one uses a tool that is not for its copy of the project, it is stopped.
+  Claude agents never had the connections of their account, and are stopped in the same way if they ever do.
+
+Update the runner and then run `dch-runner update codex` in the terminal of the server.
+
 ## 0.17.0 · 2027-01-01
 
 - Agents can make changes. Give one the permission in its page, with the phone code. It works on a copy of the project, runs

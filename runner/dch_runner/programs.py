@@ -20,7 +20,7 @@ from urllib.request import Request, urlopen
 
 from . import jail, providers
 from .agent import NoUsage
-from .config import PROVIDERS, own_copies
+from .config import PIECES, PROVIDERS, own_copies
 
 VERSION = re.compile(r'\d{1,5}(\.\d{1,6}){2}(-[0-9A-Za-z.]{1,24})?', re.A)
 DIGEST = re.compile(r'[0-9a-f]{64}')
@@ -93,8 +93,8 @@ def latest(name):
     return version
 
 
-def source(name, version):
-    """Where a version is and the SHA-256 it must have, both from the provider."""
+def source(name, version, piece=None):
+    """Where a version is and the SHA-256 it must have, both from the provider. None when that version has no such piece."""
     short, long = machine()
     if name == 'claude':
         kind = f'linux-{short}' + ('-musl' if any(Path('/lib').glob('libc.musl-*.so.1')) else '')
@@ -102,21 +102,26 @@ def source(name, version):
         row = rows.get(kind) if isinstance(rows, dict) else None
         digest, url = row.get('checksum') if isinstance(row, dict) else None, f'{CLAUDE}/{version}/{kind}/claude'
     else:
-        asset = f'codex-{long}-unknown-linux-musl.tar.gz'
+        asset = f'{piece or name}-{long}-unknown-linux-musl.tar.gz'
         rows = described(f'{CODEX}/releases/{version}/release.json').get('assets')
         digest = next((str(row.get('digest')).removeprefix('sha256:') for row in rows if isinstance(row, dict) and row.get('name') == asset), None) if isinstance(rows, list) else None
         url = f'{CODEX}/releases/{version}/{asset}'
+        if piece and isinstance(rows, list) and not any(isinstance(row, dict) and row.get('name') == asset for row in rows):
+            return None
     if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
         raise UpdateError(f'The provider does not say how to check {TITLES[name]} {version}.')
     return url, digest
 
 
-def fetch(name, version, folder):
-    """Bring one version into `folder`, checked against what its provider says."""
-    url, digest = source(name, version)
+def fetch(name, version, folder, piece=None):
+    """Bring the program of one version into `folder`, or one of its pieces, checked against what its provider says."""
+    found = source(name, version, piece)
+    if not found:
+        return None
+    url, digest = found
     if shutil.disk_usage(folder).free < LARGEST:
         raise UpdateError('There is not enough space on the disk.')
-    program = folder / name
+    program = folder / (piece or name)
     with tempfile.TemporaryFile(dir=folder) as packed, open(program, 'wb') as out:
         if download(url, LARGEST, out if name == 'claude' else packed) != digest:
             raise UpdateError(f'{TITLES[name]} {version} did not arrive as its provider made it. It was thrown away.')
@@ -135,11 +140,40 @@ def fetch(name, version, folder):
     return program
 
 
-def version_of(config, name, program):
+def probe(config):
+    """An empty account, to ask a program what it can do."""
     folder = config.state_dir / 'probe'
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return folder
+
+
+def missing(config, name, program):
+    """The pieces this program would start and are not beside it. An earlier version does not know them, so it needs none."""
+    lost = [piece for piece in PIECES[name] if not (Path(program).parent / piece).is_file()]
+    if not lost:
+        return []
     try:
-        words = jail.ask(config, str(program), ['--version'], folder, providers.MODULES[name].environment()).stdout.split()
+        known = jail.ask(config, str(program), ['features', 'list'], probe(config), providers.MODULES[name].environment()).stdout
+    except jail.JailError:
+        return []
+    return [piece for piece in lost if piece.removeprefix(f'{name}-').replace('-', '_') in known.split()]
+
+
+def complete(config, name, folder, version, say):
+    """Bring the pieces that a copy of the agents lacks. Returns whether there was any."""
+    lost = missing(config, name, folder / version / name)
+    with tempfile.TemporaryDirectory(dir=folder, prefix='.new-') as fresh:
+        found = [piece for piece in lost if fetch(name, version, Path(fresh), piece)]
+        for piece in found:
+            os.replace(Path(fresh) / piece, folder / version / piece)
+    if found:
+        say(f'{TITLES[name]}: {version} has {" and ".join(found)} now. Its newer models need it to run commands.')
+    return bool(found)
+
+
+def version_of(config, name, program):
+    try:
+        words = jail.ask(config, str(program), ['--version'], probe(config), providers.MODULES[name].environment()).stdout.split()
     except jail.JailError:
         return ''
     return next((word for word in words if VERSION.fullmatch(word)), '')
@@ -164,6 +198,9 @@ def prove(config, name, old, new, version):
     yield 'It starts', '' if found == version else f'it says it is version {found or "unknown"}'
     if found != version:
         return
+    if PIECES[name]:
+        lost = missing(config, name, new)
+        yield 'It has every piece', '' if not lost else f'{", ".join(lost)} did not come with it'
     lost = used_options(name) & options(config, name, old) - options(config, name, new) if old else set()
     yield 'It understands what the agents need', '' if not lost else f'it does not have {", ".join(sorted(lost))}'
     if old and module.models(config, str(old), config.state_dir / 'probe'):
@@ -233,6 +270,9 @@ def keep(config, folder, name, program, version):
     with tempfile.TemporaryDirectory(dir=folder, prefix='.new-') as fresh:
         shutil.copyfile(program, Path(fresh) / name)
         (Path(fresh) / name).chmod(0o755)
+        for piece in PIECES[name]:
+            if (Path(program).parent / piece).is_file():
+                shutil.copy(Path(program).parent / piece, Path(fresh) / piece)
         if version_of(config, name, Path(fresh) / name) != version:
             return False  # It needs other files beside it.
         place(Path(fresh), folder / version)
@@ -260,16 +300,21 @@ def update(config, name, wanted=None, say=print):
             old = folder / now / name
             say(f'{title}: the agents have their own copy of {now} now. The one of your terminal is apart.')
         if now and (version == now or not wanted and not newer(version, now)):
+            if own_copies(config.state_dir, name)[0] == now and complete(config, name, folder, now, say):
+                return True
             say(f'{title}: {now} is already in use.' if wanted else f'{title}: {now} is the newest one.')
             return False
         own, before = own_copies(config.state_dir, name)
         if version == before:  # It is already here, from before going back.
+            complete(config, name, folder, before, say)
             change(folder, before, own)
             say(f'{title}: the agents use {version} again.')
             return True
         say(f'{title}: bringing {version} from its provider…')
         with tempfile.TemporaryDirectory(dir=folder, prefix='.new-') as fresh:
             program = fetch(name, version, Path(fresh))
+            for piece in PIECES[name]:
+                fetch(name, version, Path(fresh), piece)
             problems = 0
             for what, problem in prove(config, name, old, program, version):
                 say(f'  {"✘" if problem else "✔"} {what}' + (f': {problem}' if problem else ''))

@@ -3149,7 +3149,14 @@ class EndToEndTests(LiveServerTestCase):
             runner.step()
             self.assertEqual([row['used'] for row in Account.objects.get(name='chat').usage], [3, 10])
             runner.step()
-        job = Job.objects.get()
+            # An answer from an agent that could not run anything is not an answer.
+            self.client.post(reverse('runners:request', args=[project.pk]), {
+                'kind': 'ask', 'agent': Agent.objects.get(name='Beto').pk, 'prompt': 'sin pieza'})
+            runner.step()
+        lost = Job.objects.get(prompt='sin pieza')
+        self.assertEqual((lost.state, lost.error), ('failed', 'agent'))
+        self.assertIn('dch-runner update codex', lost.detail)
+        job = Job.objects.exclude(pk=lost.pk).get()
         self.assertEqual((job.state, job.error, job.detail), ('done', '', ''))
         self.assertEqual(job.result['answer'], 'esquema:si persona:si opciones: --model gpt-test')
         self.assertTrue((home / '.config/codex-profiles/chat/auth.json').exists())

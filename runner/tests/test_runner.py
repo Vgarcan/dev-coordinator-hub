@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from dch_runner import agent, changes, claude, cli, codex, history, jail, places, programs, projects, providers, setup, signin, undo, worker
+from dch_runner import agent, changes, checks, claude, cli, codex, history, jail, places, programs, projects, providers, setup, signin, undo, worker
 from dch_runner.config import ConfigError, check_folder, own_copies
 from dch_runner.office import Office, OfficeError
 
@@ -654,6 +654,24 @@ class JailTests(Case):
             return agent.run(providers.of(account), config, account, job(config, **values), work, files,
                              partial, log, beat, count, (), shown)
 
+    def test_an_agent_never_has_the_apps_of_its_account(self):
+        """Both programs can bring what the owner connected to their account, such as a mailbox, and that is outside the sandbox."""
+        words = codex.arguments(self.setup.load().accounts[0], job(self.setup.load(), works=True))
+        for name in ('apps', 'plugins', 'browser_use', 'computer_use', 'image_generation'):
+            self.assertIn(f'features.{name}=false', words)
+        self.assertIn('mcp_servers={}', words)
+        for item in ({'type': 'command_execution', 'command': 'ls'}, {'type': 'tool_call', 'tool': 'exec'}, {'type': 'reasoning'}):
+            list(codex.progress({'type': 'item.started', 'item': item}))
+        for item in ({'type': 'mcp_tool_call', 'tool': 'send'}, {'type': 'tool_call', 'tool': 'mail'}, {'type': 'web_search'}):
+            for kind in ('item.started', 'item.completed'):
+                with self.subTest(item=item, kind=kind), self.assertRaisesRegex(agent.AgentError, 'may not have'):
+                    list(codex.progress({'type': kind, 'item': item}))
+        given = {'type': 'system', 'subtype': 'init', 'tools': ['Read', 'StructuredOutput'], 'mcp_servers': []}
+        self.assertEqual(list(claude.progress(given)), [])
+        for extra in ({'tools': ['Read', 'WebFetch']}, {'mcp_servers': [{'name': 'mail', 'status': 'connected'}]}):
+            with self.subTest(extra=extra), self.assertRaisesRegex(agent.AgentError, 'mail|WebFetch'):
+                list(claude.progress({**given, **extra}))
+
     def test_the_agent_sees_the_pictures_of_its_request(self):
         path = self.setup.root / '1.jpg'
         path.write_bytes(PictureTests.JPEG)
@@ -806,6 +824,13 @@ class DownloadTests(unittest.TestCase):
             name = 'codex-x86_64-unknown-linux-musl.tar.gz'
             with self.answer({'assets': [{'name': 'other', 'digest': 'sha256:' + 'b' * 64}, {'name': name, 'digest': 'sha256:' + 'c' * 64, 'browser_download_url': 'https://evil.example/x'}]}):
                 self.assertEqual(programs.source('codex', '0.180.0'), (f'https://releases.openai.com/codex/releases/0.180.0/{name}', 'c' * 64))
+            piece = {'name': 'codex-code-mode-host-x86_64-unknown-linux-musl.tar.gz', 'digest': 'sha256:' + 'd' * 64}
+            with self.answer({'assets': [piece]}):
+                self.assertEqual(programs.source('codex', '0.180.0', 'codex-code-mode-host'), (f'https://releases.openai.com/codex/releases/0.180.0/{piece["name"]}', 'd' * 64))
+            with self.answer({'assets': [{'name': name, 'digest': 'sha256:' + 'c' * 64}]}):
+                self.assertIsNone(programs.source('codex', '0.100.0', 'codex-code-mode-host'))
+            with self.answer({'assets': [{**piece, 'digest': ''}]}), self.assertRaises(programs.UpdateError):
+                programs.source('codex', '0.180.0', 'codex-code-mode-host')
             for program, wrong in (('claude', {}), ('claude', {'platforms': {'linux-x64': {}}}), ('codex', {'assets': [{'name': name, 'digest': 'md5:1'}]}), ('codex', {'assets': None})):
                 with self.subTest(wrong=wrong), self.answer(wrong), self.assertRaises(programs.UpdateError):
                     programs.source(program, '1.0.0')
@@ -828,7 +853,7 @@ class ProgramTests(Case):
         self.said = []
         (self.setup.account / 'used').write_text('10 20')
 
-    def provider(self, name='claude', version='2.0.1', change=lambda text: text, digest=None, packed=None):
+    def provider(self, name='claude', version='2.0.1', change=lambda text: text, digest=None, packed=None, pieces=()):
         """Stand in for its download site."""
         body = change((FAKE if name == 'claude' else FAKE_CODEX).read_text().replace('2.0.0' if name == 'claude' else '9.9.9', version)).encode()
         if name == 'codex':
@@ -843,7 +868,7 @@ class ProgramTests(Case):
             to.write(body)
             return hashlib.sha256(body).hexdigest()
         return patch.multiple(programs, latest=lambda _: version, download=download,
-                              source=lambda *_: ('https://x.example', digest or hashlib.sha256(body).hexdigest()))
+                              source=lambda _, __, piece=None: ('https://x.example', digest or hashlib.sha256(body).hexdigest()) if piece in (None, *pieces) else None)
 
     def update(self, name='claude', wanted=None, **values):
         with self.provider(name, **{'version': wanted, **values} if wanted else values):
@@ -918,6 +943,31 @@ class ProgramTests(Case):
         self.assertEqual([item.name for item in (self.folder / 'codex/9.9.10').iterdir()], ['codex'])
         with self.assertRaisesRegex(programs.UpdateError, 'did not come with'):
             self.update('codex', version='9.9.11', packed='README')
+
+    def test_codex_comes_with_the_piece_that_runs_its_commands(self):
+        piece, knows = 'codex-code-mode-host', lambda text: text.replace('shell_tool ', 'code_mode_host ')
+        folder = lambda version: sorted(item.name for item in (self.folder / 'codex' / version).iterdir())
+        self.assertTrue(self.update('codex', version='9.9.10', change=knows, pieces=(piece,)))
+        self.assertEqual(folder('9.9.10'), ['codex', piece])
+        self.assertIn('  ✔ It has every piece', self.said)
+        config = self.setup.load()
+        self.assertEqual([problem for name, problem in checks.run(config) if name == 'Codex'], [])
+        inside = jail.ask(config, config.program('codex'), ['--version'], programs.probe(config), {})
+        self.assertEqual(inside.returncode, 0)
+        line = jail.command(config, config.program('codex'), [], account_home=programs.probe(config))
+        self.assertIn(f'/opt/agent/{piece}', line)
+        # A copy from before the runner knew about it gets it, without waiting for a newer version.
+        (self.folder / 'codex/9.9.10' / piece).unlink()
+        config = self.setup.load()
+        self.assertEqual(programs.missing(config, 'codex', config.program('codex')), [piece])
+        self.assertNotIn(f'/opt/agent/{piece}', jail.command(config, config.program('codex'), [], account_home=programs.probe(config)))
+        self.assertTrue(self.update('codex', version='9.9.10', change=knows, pieces=(piece,)))
+        self.assertEqual(folder('9.9.10'), ['codex', piece])
+        self.assertFalse(self.update('codex', version='9.9.10', change=knows, pieces=(piece,)))
+        # Without it, a version that needs it is not used.
+        with self.assertRaisesRegex(programs.UpdateError, 'was not installed'):
+            self.update('codex', version='9.9.11', change=knows)
+        self.assertEqual(self.own('codex')[0], '9.9.10')
 
     def test_from_the_terminal(self):
         def run(*words):

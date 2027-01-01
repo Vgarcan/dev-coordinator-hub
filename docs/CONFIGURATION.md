@@ -172,7 +172,9 @@ dch-runner back claude                # the copy from before
 - Programs come from `downloads.claude.ai` and `releases.openai.com`, the addresses their own installers use, and must
   have the SHA-256 that the provider publishes there. This detects a broken download, not a provider that has been
   attacked.
-- Before any agent uses it, the new one is tried in the sandbox: it starts, still has the options Office needs, lists
+- Codex comes in two pieces, `codex` and `codex-code-mode-host`. Its newer models run every command through the second
+  one. If it is missing, Settings says so, and `dch-runner update codex` brings it, also without a newer version.
+- Before any agent uses it, the new one is tried in the sandbox: it starts, has every piece, still has the options Office needs, lists
   its models, and each account is still signed in and says how much is used. None of this calls a model. If something
   fails, the agents keep the one they had. It cannot tell whether the answers are as good as before.
 - An agent at work ends with the program it began with.

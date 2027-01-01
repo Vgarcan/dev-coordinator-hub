@@ -20,6 +20,15 @@ SIGN_IN_FROM_OFFICE = True
 CLOSES = True  # Its own sandbox keeps commands away from the network and from the session, as said below.
 
 
+# What its program turns on by itself and no agent may have: the apps connected to the owner's ChatGPT account, which live
+# outside the sandbox, and what opens programs or spends on something else.
+OFF = ('apps', 'plugins', 'remote_plugin', 'browser_use', 'browser_use_external', 'computer_use', 'in_app_browser', 'image_generation',
+       'goals', 'hooks', 'memories', 'multi_agent', 'skill_mcp_dependency_install', 'tool_suggest')
+# Everything else it says it does is a tool from outside, and the agent is stopped. See progress().
+CELLS = {'exec', 'wait'}  # How the newer models group their commands. Each command is also told apart.
+OWN = {'agent_message', 'command_execution', 'error', 'file_change', 'reasoning', 'todo_list'}
+
+
 def permissions(works):
     """What its commands may reach. An agent that works may also write in its copy."""
     filesystem = {':minimal': 'read', jail.WORK: 'write' if works else 'read', '/opt/agent': 'read', jail.ACCOUNT + '/tmp': 'read', **({'/tmp': 'write'} if works else {})}
@@ -132,7 +141,7 @@ def models(config, program, folder):
 def arguments(account, job):
     args = ['exec', '--json', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules',
             '--web-search', 'disabled', '--no-subagents', '--output-schema', SCHEMA]
-    for setting in permissions(job.works):
+    for setting in (*permissions(job.works), *(f'features.{name}=false' for name in OFF), 'mcp_servers={}'):
         args += ['-c', setting]
     if job.kind != 'manage':
         args += [f'--image={jail.PICTURES}/{number}.jpg' for number, (_, new) in enumerate(job.pictures, 1) if new]
@@ -145,6 +154,8 @@ def arguments(account, job):
 
 def progress(message):
     item = message.get('item')
+    if isinstance(item, dict) and item.get('type') not in OWN and not (item.get('type') == 'tool_call' and item.get('tool') in CELLS):
+        raise AgentError('agent', f'It was stopped because it used a tool that agents may not have: {plain(str(item.get("type")))} {plain(str(item.get("tool") or ""))}'.strip())
     if message.get('type') != 'item.started' or not isinstance(item, dict):
         return
     if item.get('type') == 'command_execution':

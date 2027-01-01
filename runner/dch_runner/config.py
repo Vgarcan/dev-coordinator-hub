@@ -98,6 +98,10 @@ def default_path():
     return Path(base).expanduser() / 'dch-runner/config.toml'
 
 
+# What the program of a provider starts from its own folder. The newer models of Codex run every command through it.
+PIECES = {'claude': (), 'codex': ('codex-code-mode-host',)}
+
+
 def own_copies(state_dir, name):
     """The versions the agents have for themselves: the one in use and the one from before. See programs.py."""
     folder = state_dir / 'programs' / name

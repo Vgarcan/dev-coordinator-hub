@@ -11,7 +11,7 @@ import traceback
 
 from . import __version__, agent, changes, checks, history, jail, places, programs, projects, providers, signin, undo
 from .agent import AgentError, Cancelled, NoUsage
-from .config import ConfigError, load
+from .config import PIECES, ConfigError, load
 from .office import Office, OfficeError
 
 INVENTORY_SECONDS = 60
@@ -389,6 +389,8 @@ class Worker:
                     log.seek(0)
                     if detail := log.read(4000).strip():
                         say(f'Error output of the agent: {detail}')
+                if lost := next((piece for piece in PIECES[account.provider] if f'{piece}: host executable was not found' in detail), ''):
+                    raise AgentError('agent', f'{lost} is missing, so it could not run any command. In the terminal of the server: dch-runner update {account.provider}')
             if job.works:
                 report['change'] = self.keep(job, project, start, work, before, result, beat, tools)
                 if report['change']:  # It describes its own version of these files, not the one in use.

@@ -17,6 +17,9 @@ CLOSES = False  # Its commands see what it sees, so this host closes them in. Se
 SIGN_IN_FROM_OFFICE = False  # Its terms do not let other applications relay the sign-in.
 
 
+OWN = {'Bash', 'Edit', 'Glob', 'Grep', 'Read', 'StructuredOutput', 'Write'}
+
+
 def environment():
     return jail.environment(CLAUDE_CONFIG_DIR=jail.ACCOUNT, DISABLE_AUTOUPDATER='1',
                             CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1')
@@ -109,6 +112,11 @@ def arguments(account, job):
 
 def progress(message):
     """Turn a stream message into short lines for the owner."""
+    if message.get('type') == 'system' and message.get('subtype') == 'init':
+        # It says what it was given. The connections of the owner's account live outside the sandbox, so no agent may have one.
+        listed = [message.get(name) if isinstance(message.get(name), list) else [] for name in ('tools', 'mcp_servers')]
+        if extra := [name for name in listed[0] if name not in OWN] + [row.get('name') if isinstance(row, dict) else row for row in listed[1]]:
+            raise AgentError('agent', f'It was stopped because it had tools that agents may not have: {plain(", ".join(map(str, extra)))}')
     if message.get('type') != 'assistant':
         return
     content = (message.get('message') or {}).get('content')

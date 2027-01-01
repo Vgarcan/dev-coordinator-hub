@@ -3,6 +3,7 @@
 case "$1 $2" in
   "--version ") echo 'codex-cli 9.9.9'; exit 0;;
   "debug models") echo '{"models":[{"slug":"gpt-test","visibility":"list"},{"slug":"oculto","visibility":"hide"}]}'; exit 0;;
+  "features list") echo 'shell_tool  stable  true'; exit 0;;
   "login status") [ -e "$CODEX_HOME/auth.json" ]; exit $?;;
   "login --device-auth")
     printf '1. Open this link\n   \033[94mhttps://auth.openai.com/codex/device\033[0m\n'
@@ -22,6 +23,7 @@ prompt=$(cat)
 if [ -e "$CODEX_HOME/caducada" ]; then echo 'Error: Not logged in. Run `codex login`' >&2; exit 1; fi
 schema=no; [ -r /tmp/schema.json ] && schema=si
 case "$prompt" in *"modelo malo"*) echo '{"type":"turn.failed","error":{"message":"The model does not exist"}}'; exit 1;; esac
+case "$prompt" in *"sin pieza"*) echo 'ERROR: failed to spawn code-mode host /opt/agent/codex-code-mode-host: host executable was not found' >&2;; esac
 case "$prompt" in *"Eres Ana"*) persona=si;; *) persona=no;; esac
 echo '{"type":"thread.started","thread_id":"x"}'
 echo '{"type":"item.started","item":{"id":"1","type":"command_execution","command":"cat README.md"}}'

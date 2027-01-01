@@ -12,6 +12,8 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
+from .config import PIECES
+
 WORK = '/work'
 PICTURES = '/pictures'
 ACCOUNT = '/account'
@@ -162,6 +164,9 @@ def command(config, program, args, *, account_home, work=None, files=None, chang
     if not any(root in executable.parents for root in visible):
         name = f'/opt/agent/{executable.name}'
         line += ['--ro-bind', str(executable), name]
+        for piece in PIECES.get(executable.name, ()):
+            if (executable.parent / piece).is_file():
+                line += ['--ro-bind', str(executable.parent / piece), f'/opt/agent/{piece}']
     line += ['--bind', str(account_home), ACCOUNT]
     if work:
         line += ['--bind' if change else '--ro-bind', str(work), WORK, '--chdir', WORK]

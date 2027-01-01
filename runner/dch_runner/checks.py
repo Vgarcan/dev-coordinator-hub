@@ -1,7 +1,7 @@
 """Everything a working installation needs, in the order it is needed."""
 import shutil
 
-from . import jail, places, projects, providers
+from . import jail, places, programs, projects, providers
 
 
 def run(config):
@@ -15,6 +15,10 @@ def run(config):
     except jail.JailError as error:
         yield 'Sandbox', str(error)
     yield ('Browser for the pictures that agents take' if jail.browser(config) else 'No browser, so agents take no pictures'), ''
+    for name in sorted({account.provider for account in config.accounts}):
+        program = programs.in_use(config, name)
+        if lost := programs.missing(config, name, program) if program else []:
+            yield programs.TITLES[name], f'{", ".join(lost)} is missing, and its newer models cannot run commands without it. Run dch-runner update {name}'
     for account in config.accounts:
         try:
             jail.program_path(account.program)

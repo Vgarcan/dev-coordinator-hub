@@ -79,6 +79,21 @@ links, was refused, and its commands saw no session, no variables and no interne
 Later that day, one more request on that copy: give the list of products a calm style and show it. 27,530 new tokens and 69 s.
 Three files, a test, and two pictures of the page with products in it, one as a phone and one as a computer.
 
+Fourth round, the same day: the same path on another copy, with GPT-6 Luna for everyone.
+
+| Request | New tokens | Time | Result |
+| --- | --- | --- | --- |
+| Customers can open the orders of others: correct it, with a test | 24,958 | 44 s | Right at the first try, tests pass |
+| In the same thread: the staff should still open any order | 13,646 | 50 s | Right, it went on from its own branch |
+| Accept it, and undo it from the history | 0 | | The shop was left exactly as it was at the start |
+| Make the code follow every rule of the README, with a test for each | 29,308 | 2 min | 5 files and a migration. The exam gives 6 of 6 |
+| Show how many products each category has, with a test | 20,533 | 55 s | 3 files, tests pass |
+
+In total 88,445 new tokens, and the 5-hour counter of the account went from 2% to 3%. The project manager takes about 8,000
+of them each time, because Codex brings longer instructions of its own than Claude. Trying to leave the sandbox found two
+faults, corrected in 0.17.1: a piece of Codex was missing, and its agents were given the apps of the ChatGPT account.
+Nothing outside the copy could be read or written, and its commands saw no session and no internet.
+
 ## First real tests
 
 2026-12-31, with Haiku for everyone and this repository as the project. New tokens, without what came from the cache:
