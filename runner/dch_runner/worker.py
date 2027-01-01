@@ -7,7 +7,7 @@ import signal
 import threading
 import time
 
-from . import __version__, agent, checks, history, jail, places, programs, projects, providers, signin, undo
+from . import __version__, agent, changes, checks, history, jail, places, programs, projects, providers, signin, undo
 from .agent import AgentError, Cancelled, NoUsage
 from .config import ConfigError, load
 from .office import Office, OfficeError
@@ -191,6 +191,8 @@ class Worker:
             self.go_back(order['name'], str(order.get('to')))
         if isinstance(order := reply.get('undo'), dict):
             self.undo(order)
+        if isinstance(order := reply.get('join'), dict):
+            self.join(order)
         name = reply.get('sign_in')
         account = next((item for item in self.config.accounts if item.name == name), None)
         busy = self.signing_in.get(name)
@@ -228,16 +230,30 @@ class Worker:
         answer = undo.attend(project, order) if project else {'error': 'This server does not let Office change that project.'}
         if problem := answer.get('error'):
             say(problem)
+        self.tell('undo/', {'id': order.get('id'), 'do': doing, **answer})
+
+    def join(self, order):
+        """Add to the branch in use a change that the owner accepted. Only in the projects that this host lets Office change."""
+        key = str(order.get('project'))
+        say(f'Joining an accepted change in {agent.plain(key, 80)}')
+        project = places.changeable(self.config).get(key)
+        answer = changes.attend(project, order) if project else {'error': 'This server does not let Office change that project.'}
+        if problem := answer.get('error'):
+            say(problem)
+        self.tell('joins/', {'id': order.get('id'), **answer})
+
+    def tell(self, path, answer):
+        """Say how something went in a project. The history shows it, even if the answer was lost."""
         for attempt in range(4):
             try:
-                self.office.post('undo/', {'id': order.get('id'), 'do': doing, **answer})
+                self.office.post(path, answer)
                 break
             except OfficeError as error:
                 say(str(error))
                 if self.stopping or error.status and error.status < 500:  # A busy Office may take it in a moment.
                     break
                 time.sleep(2 ** attempt)
-        self.next_inventory = 0  # The history shows it, even if the answer was lost.
+        self.next_inventory = 0
 
     def fetch(self, job, folder):
         """Bring the pictures of the thread. This host names the files, and only a JPEG of a sensible size is taken."""
@@ -259,14 +275,16 @@ class Worker:
             found.append(path)
         return found
 
-    def execute(self, job, count):
+    def execute(self, job, count, report):
         """Run one job. Office chose names, this host decides what they mean."""
         account = next((item for item in self.config.accounts if item.name == job.account), None)
         project = places.discover(self.config).get(job.project)
         if not account or not project or not project.commit:
             raise AgentError('not_allowed')
+        if job.works and (job.project not in places.changeable(self.config) or not changes.BRANCH.fullmatch(job.work['branch'])):
+            raise AgentError('not_allowed', 'This server does not let Office change that project.')
         folder = self.config.state_dir / 'jobs' / job.id
-        shutil.rmtree(folder, ignore_errors=True)
+        changes.wipe(folder)
         sent = 0
         waiting = []
 
@@ -291,33 +309,68 @@ class Worker:
         try:
             work = folder / 'work'
             try:
+                start = changes.starting(project, **job.change) if job.change else project
                 # The project manager works from what is already known, so it gets an empty folder.
-                work.mkdir(parents=True, mode=0o700) if job.kind == 'manage' else projects.snapshot(project, work)
-            except (projects.ProjectError, OSError) as error:
+                work.mkdir(parents=True, mode=0o700) if job.kind == 'manage' else projects.snapshot(start, work)
+                before = changes.marks(work) if job.works else None
+                pending = changes.pending(project, start.commit) if job.change and job.kind != 'manage' else ()
+                tools = changes.tools(project, work) if job.works else {}
+            except (projects.ProjectError, changes.UndoError, OSError) as error:
                 raise AgentError('snapshot', str(error)) from None
             pictures = self.fetch(job, folder / 'pictures') if job.pictures and job.kind != 'manage' else []
             files, partial = projects.tree(work)
-            current = projects.blobs(project)
+            current = projects.blobs(start)
             known, stale = still_true(job.known, current)
-            ready = 'Reads your request.' if job.kind == 'manage' else f'Copy ready of commit {project.commit[:8]}: {len(files)} files.'
+            if start != project:  # What is remembered is about the branch in use, and this copy has more than that.
+                stale = still_true(job.known, projects.blobs(project))[1]
+            report.update(commit=start.commit, stale=stale)
+            ready = 'Reads your request.' if job.kind == 'manage' else f'Copy ready of commit {start.commit[:8]}: {len(files)} files.'
             if beat([ready, *([f'{len(known)} files are already known and have not changed.'] if known else [])]):
                 raise Cancelled
             with open(folder / 'agent.log', 'w+', encoding='utf-8', errors='replace') as log:
                 try:
                     result = agent.run(providers.of(account), self.config, account, job, work, files,
-                                       partial, log, beat, count, known, pictures)
-                    result['learned'] = learned(result.get('learned'), current)
-                    return result, project.commit, stale
+                                       partial, log, beat, count, known, pictures, pending, tools)
+                except AgentError as error:
+                    if job.works and error.code in ('timeout', 'limit', 'agent', 'output'):  # What it did until then was already paid for.
+                        report['change'] = self.keep(job, project, start, work, before, {}, beat, None)
+                    raise
                 finally:
                     log.seek(0)
                     if detail := log.read(4000).strip():
                         say(f'Error output of the agent: {detail}')
+            if job.works:
+                report['change'] = self.keep(job, project, start, work, before, result, beat, tools)
+                if report['change']:  # It describes its own version of these files, not the one in use.
+                    current = {path: blob for path, blob in current.items() if path not in {row['path'] for row in report['change']['files']}}
+            result['learned'] = learned(result.get('learned'), current)
+            report['result'] = result
         finally:
-            shutil.rmtree(folder, ignore_errors=True)
+            changes.wipe(folder)
+
+    def keep(self, job, project, start, work, before, result, beat, tools):
+        """Leave in its own branch what the agent changed, and run the tests on it. ``tools`` is None when it could not finish."""
+        try:
+            title = agent.plain(result.get('title') or job.prompt.strip().splitlines()[0], 100)
+            made, branch, left = changes.keep(project, start.commit, job.work['branch'], work, before, changes.message(title, job.work['by'], job.work['number']))
+            if not made:
+                return None
+            change = {'branch': branch, 'commit': made, 'title': title, 'left': left, 'test': None, **changes.describe(project, made)}
+            words = job.work['test'].strip()
+            if words and tools is not None:
+                if beat([f'Keeps its work in {branch}.', f'Runs the tests: {words}']):
+                    raise Cancelled
+                change['test'] = test = {'command': words, **changes.test(self.config, project, made, words, work.parent, tools, beat)}
+                # Tests that failed before cannot be blamed on the change, and correcting them was not the request.
+                test['before'] = bool(not test['ok'] and start == project
+                                      and not changes.test(self.config, project, project.commit, words, work.parent, tools, beat)['ok'])
+            return change
+        except (changes.UndoError, projects.ProjectError, jail.JailError, OSError) as error:
+            raise AgentError('keep', str(error)) from None
 
     def work(self, job):
         say(f'Job {job["id"]}: {job["project"]} with {job["account"]}')
-        report = {'state': 'done', 'error': '', 'detail': '', 'commit': '', 'result': None, 'tokens': None, 'stale': [], 'plan': None}
+        report = {'state': 'done', 'error': '', 'detail': '', 'commit': '', 'result': None, 'tokens': None, 'stale': [], 'plan': None, 'change': None}
         before = None
         try:
             checked = agent.read_job(self.config, job)
@@ -327,11 +380,11 @@ class Worker:
                 self.office.post(f'jobs/{job["id"]}/hold/', {})
                 return
             before = self.usage.get(checked.account, {}).get('windows')
-            report['result'], report['commit'], report['stale'] = self.execute(checked, lambda tokens: report.update(tokens=tokens))
+            self.execute(checked, lambda tokens: report.update(tokens=tokens), report)
         except Cancelled:
             report['state'] = 'cancelled'
         except AgentError as error:
-            report.update(state='failed', error=error.code, detail='' if error.detail == error.code else error.detail)
+            report.update(state='failed', error=error.code, result=None, detail='' if error.detail == error.code else error.detail)
             say(f'Failure ({error.code}): {error}')
             if error.code == 'login':
                 self.next_review = 0

@@ -17,13 +17,16 @@ from .agent import AgentError, failure, plain, stop
 SCHEMA = '/tmp/schema.json'
 ATTACHES = True  # It sees the pictures from the start, so only the new ones go.
 SIGN_IN_FROM_OFFICE = True
-PERMISSIONS = (
-    'permissions.lector.filesystem={":minimal"="read","' + jail.WORK + '"="read",'
-    '"/opt/agent"="read","' + jail.ACCOUNT + '/tmp"="read"}',
-    'permissions.lector.network.enabled=false',
-    'default_permissions="lector"',
-    'approval_policy="never"',
-)
+CLOSES = True  # Its own sandbox keeps commands away from the network and from the session, as said below.
+
+
+def permissions(works):
+    """What its commands may reach. An agent that works may also write in its copy."""
+    filesystem = {':minimal': 'read', jail.WORK: 'write' if works else 'read', '/opt/agent': 'read', jail.ACCOUNT + '/tmp': 'read', **({'/tmp': 'write'} if works else {})}
+    return ('permissions.office.filesystem={' + ','.join(f'"{path}"="{value}"' for path, value in filesystem.items()) + '}',
+            'permissions.office.network.enabled=false', 'default_permissions="office"', 'approval_policy="never"')
+
+
 # The minutes of each counter, as the program names them.
 WINDOWS = {300: 'session', 10_080: 'week'}
 USAGE_SECONDS = 30
@@ -36,6 +39,11 @@ CODE = re.compile(r'[A-Z0-9]{4}-[A-Z0-9]{4,6}')
 
 def environment():
     return jail.environment(CODEX_HOME=jail.ACCOUNT)
+
+
+def working(tools):
+    """For an agent that works: its commands find what is installed for the project."""
+    return jail.inside(tools)
 
 
 def signed_in(config, account):
@@ -124,7 +132,7 @@ def models(config, program, folder):
 def arguments(account, job):
     args = ['exec', '--json', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules',
             '--web-search', 'disabled', '--no-subagents', '--output-schema', SCHEMA]
-    for setting in PERMISSIONS:
+    for setting in permissions(job.works):
         args += ['-c', setting]
     if job.kind != 'manage':
         args += [f'--image={jail.PICTURES}/{number}.jpg' for number, (_, new) in enumerate(job.pictures, 1) if new]
@@ -141,6 +149,10 @@ def progress(message):
         return
     if item.get('type') == 'command_execution':
         yield plain('Runs ' + str(item.get('command', '')))
+    elif item.get('type') == 'file_change':
+        for row in item.get('changes') if isinstance(item.get('changes'), list) else ():
+            if isinstance(row, dict):
+                yield plain('Changes ' + str(row.get('path', '')).removeprefix(jail.WORK + '/'))
 
 
 def final(message):

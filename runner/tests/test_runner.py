@@ -14,11 +14,11 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from dch_runner import agent, claude, cli, codex, history, jail, places, programs, projects, providers, setup, signin, undo, worker
+from dch_runner import agent, changes, claude, cli, codex, history, jail, places, programs, projects, providers, setup, signin, undo, worker
 from dch_runner.config import ConfigError, check_folder, own_copies
 from dch_runner.office import Office, OfficeError
 
-from .support import FAKE, FAKE_CODEX, Installation, git, jail_works, repository
+from .support import FAKE, FAKE_CODEX, FAKE_WORKER, Installation, git, jail_works, repository
 
 JAIL = jail_works()
 
@@ -182,6 +182,7 @@ class ProjectTests(Case):
 
 
 ACCOUNT = type('A', (), {'model': ''})
+WORK = {'branch': 'agents/7', 'by': 'Development', 'number': 7, 'test': 'make test', 'broken': ''}
 
 
 def job(config=None, **values):
@@ -219,6 +220,20 @@ class ClaudeTests(unittest.TestCase):
         self.assertNotIn('--model', args)
         args = claude.arguments(ACCOUNT, job(model='opus', effort='high'))
         self.assertEqual(args[-4:], ['--model', 'opus', '--effort', 'high'])
+        args = claude.arguments(ACCOUNT, job(kind='ask', prompt='x', work=WORK))
+        self.assertEqual(args[args.index('--tools') + 1], 'Read,Glob,Grep,Edit,Write,Bash')
+        self.assertTrue('--restricted' in args and not [item for item in args if 'bypass' in item or 'skip' in item])
+
+    def test_who_works_knows_how_and_says_what_it_did(self):
+        item = job(kind='lead', prompt='Change it', work=WORK, office={'departments': [], 'people': [], 'hires': 0, 'questions': 0})
+        text = agent.write_prompt(item, ['a.py'], False)
+        self.assertTrue('`make test`' in text and 'read-only' not in text and 'Do the work there' in text)
+        self.assertIn('title', agent.schema(item)['required'])
+        self.assertNotIn('title', agent.schema(job(kind='ask', prompt='x'))['required'])
+        self.assertIn('read-only', agent.write_prompt(job(kind='ask', prompt='x'), ['a.py'], False))
+        for bad in ({**WORK, 'test': 'a\nb'}, {**WORK, 'number': '7'}, {**WORK, 'broken': 'x' * 4001}, ['x']):
+            with self.subTest(bad=str(bad)[:40]), self.assertRaises(agent.AgentError):
+                job(kind='ask', prompt='x', work=bad)
 
     def test_plan_windows(self):
         report = {'rate_limits': {'limits': [
@@ -478,8 +493,10 @@ class CodexTests(unittest.TestCase):
         self.assertNotIn('"write"', files)
         self.assertNotIn(':root', files)
         self.assertNotIn('"/account"', files)
-        self.assertIn('permissions.lector.network.enabled=false', settings)
-        self.assertIn('default_permissions="lector"', settings)
+        self.assertIn('permissions.office.network.enabled=false', settings)
+        self.assertIn('default_permissions="office"', settings)
+        works = next(item for item in codex.arguments(ACCOUNT, job(kind='ask', prompt='x', work=WORK)) if '.filesystem=' in item)
+        self.assertTrue('"/work"="write"' in works and '"/account"' not in works and ':root' not in works)
         self.assertEqual(args[args.index('--web-search') + 1], 'disabled')
         self.assertIn('--ignore-user-config', args)
         self.assertFalse([item for item in args if 'danger' in item])
@@ -1064,13 +1081,13 @@ class UndoTests(Case):
 
     def test_if_git_fails_half_way_everything_is_as_it_was(self):
         (self.path / 'price.txt').write_text('unsaved\n')
-        mark, before, real = self.order('one', self.louder)['seen']['mark'], self.head(), undo._run
+        mark, before, real = self.order('one', self.louder)['seen']['mark'], self.head(), undo.run
 
         def broken(path, *args, **more):
             if args[0] == 'update-ref' and 'HEAD' in args:
                 raise undo.UndoError('The disk is full.')
             return real(path, *args, **more)
-        with patch.object(undo, '_run', broken):
+        with patch.object(undo, 'run', broken):
             answer = self.order('one', self.louder, do=True, mark=mark)['error']
         self.assertRegex(answer, r'The disk is full. What was not in Git is also in the branch saved/')
         self.assertEqual((self.head(), self.text(), self.text('about.txt')), (before, 'unsaved\n', 'A shop\n'))
@@ -1163,6 +1180,182 @@ class PictureTests(Case):
             with self.subTest(number=number), self.assertRaises(agent.AgentError):
                 self.fetch(reply)
             shutil.rmtree(self.setup.root / 'pictures')
+
+
+@unittest.skipUnless(JAIL, 'bubblewrap is not available')
+class ChangeTests(Case):
+    """An agent works in a copy. What it leaves goes to a branch of its own, and only the owner takes it further."""
+
+    def setUp(self):
+        super().setUp()
+        self.setup.edit(f'program = "{FAKE}"', f'program = "{FAKE_WORKER}"')
+        self.config = setup.projects_folder(self.setup.file, self.setup.root / 'mine', [])
+        self.path = repository(self.setup.root / 'mine/shop')
+        (self.path / 'shop.py').write_text('PRICE = 1\n')
+        (self.path / 'check.sh').write_text('grep -q "PRICE = 2" shop.py && echo "1 test passed" || { echo "price is wrong"; exit 1; }\n')
+        git(self.path, 'add', '-A')
+        git(self.path, 'commit', '-qm', 'Shop')
+        self.head, self.worker, self.posts = self.now(), worker.Worker(self.config), []
+
+    def now(self, name='HEAD'):
+        return projects.git(self.path, 'rev-parse', '--verify', '-q', name)
+
+    def text(self, name, commit):
+        return projects.git(self.path, 'show', f'{commit}:{name}')
+
+    def ask(self, *plan, test='', change=None, broken='', kind='ask', project='mine/shop', reply=None):
+        """Run one request as Office would send it, and return what the server reports."""
+        (self.setup.account / 'plan').write_text('\n'.join(map(json.dumps, plan)))
+        order = {'id': '0' * 8 + '-0000-0000-0000-' + '0' * 12, 'project': project, 'account': 'personal', 'kind': kind, 'prompt': 'Change the price',
+                 'change': change, 'work': {'branch': 'agents/7', 'by': 'Development', 'number': 7, 'test': test, 'broken': broken}}
+        self.posts = []
+        with patch.object(worker, 'say'), patch.object(Office, 'post', lambda _, path, body: self.posts.append((path, body)) or (reply or (lambda *_: {}))(path, body)):
+            self.worker.work(order)
+        return next(body for path, body in self.posts if path.endswith('/finish/'))
+
+    def prompts(self):
+        return [json.loads(line) for line in (self.setup.account / 'prompts').read_text().splitlines()]
+
+    def test_the_work_stays_in_its_own_branch(self):
+        (self.path / 'README.md').write_text('something of the owner')
+        report = self.ask({'write': {'shop.py': 'PRICE = 2\n', 'new/page.py': 'x = 1\n', 'ignored.txt': 'noise'}, 'delete': ['.gitignore'], 'title': 'Raise the price'}, test='sh check.sh')
+        change = report['change']
+        self.assertEqual((report['state'], report['commit'], change['branch'], change['title'], change['base']), ('done', self.head, 'agents/7', 'Raise the price', self.head))
+        self.assertEqual({row['path']: row['state'] for row in change['files']}, {'shop.py': 'changed', 'new/page.py': 'new', '.gitignore': 'gone', 'ignored.txt': 'new'})
+        self.assertEqual(change['test'], {'command': 'sh check.sh', 'ok': True, 'seconds': change['test']['seconds'], 'tail': '1 test passed', 'before': False})
+        self.assertIn('+PRICE = 2', next(row['patch'] for row in change['files'] if row['path'] == 'shop.py'))
+        self.assertEqual((self.now('agents/7'), self.now(), (self.path / 'shop.py').read_text()), (change['commit'], self.head, 'PRICE = 1\n'))
+        self.assertEqual((self.path / 'README.md').read_text(), 'something of the owner')
+        self.assertEqual(history.read(places.discover(self.config)['mine/shop'])['commits'][0]['helpers'], ['Development'])
+        self.assertFalse(list((self.config.state_dir / 'jobs').iterdir()))
+
+    def test_what_the_project_ignores_and_links_are_left_out(self):
+        report = self.ask({'write': {'ignored.txt': 'noise', '.env': 'KEY=1', 'shop.py': 'PRICE = 2\n'}, 'run': ['ln -s /etc/hostname name; ln -s /home folder; mkdir -p deep/.git; touch deep/.git/config']})
+        self.assertEqual(([row['path'] for row in report['change']['files']], report['change']['left']), (['shop.py'], 2))
+
+    def test_nothing_changed_is_an_answer(self):
+        report = self.ask({'answer': 'It is 1.'}, test='sh check.sh')
+        self.assertEqual((report['state'], report['change'], report['result']['answer'], self.now('agents/7')), ('done', None, 'It is 1.', ''))
+
+    def test_commands_have_no_network_no_session_and_no_way_out(self):
+        (self.setup.account / 'session').write_text('secret of the account')
+        attempts = ['cat /account/session', 'ls -A /account', 'cat /proc/net/dev | grep -vc "lo:\\|Inter\\|face"', 'touch /usr/x', 'env | grep -i claude',
+                    f'ls {self.path}', 'echo bad > /work/.git/config', 'git init -q . 2>&1 | head -1', 'sh -c "cat /account/session"', 'cat /tmp/schema.json > /dev/null && echo fine',
+                    'kill -9 -1 2>&1; echo alive', 'ls /proc | grep -c "^[0-9]"']
+        said = self.ask({'run': attempts})['result']['answer'].split('\n')
+        text = '\n'.join(said)
+        self.assertNotIn('secret of the account', text)
+        self.assertNotIn('CLAUDE_CONFIG_DIR', text)
+        self.assertEqual(text.count('No such file or directory'), 3, text)
+        self.assertEqual(text.count('Read-only file system'), 3, text)
+        self.assertLess(int(said[-1]), 8)  # Only its own processes.
+        self.assertIn('fine', said)
+        self.assertEqual(self.now(), self.head)
+
+    def test_a_closed_zone_that_does_not_close_is_noticed(self):
+        jail.check_closed(self.config)
+        with patch.object(jail, '_closed', return_value=[]), self.assertRaises(jail.JailError):
+            jail.check_closed(self.config)
+        with patch.object(jail, 'CLOSED', jail.CLOSED.replace('--unshare-all', '--unshare-user')), self.assertRaises(jail.JailError):
+            jail.check_closed(self.config)
+
+    def test_it_finds_what_is_installed_for_the_project(self):
+        (self.path / '.git/info/exclude').write_text('.venv\nnode_modules\n')
+        for name, file in (('.venv/bin', 'hello'), ('web/node_modules/.bin', 'build')):
+            (self.path / name).mkdir(parents=True)
+            (self.path / name / file).write_text(f'#!/bin/sh\necho {file} runs\n')
+            (self.path / name / file).chmod(0o755)
+        (self.path / '.venv/pyvenv.cfg').touch()
+        (self.path / 'venv').symlink_to(self.setup.account)
+        report = self.ask({'run': ['hello', 'build', '.venv/bin/hello', 'echo x > .venv/bin/hello'], 'write': {'shop.py': 'PRICE = 2\n'}}, test='hello && build')
+        answer = report['result']['answer']
+        self.assertEqual((answer.count('hello runs'), answer.count('build runs'), answer.count('Read-only')), (2, 1, 1), answer)
+        self.assertEqual((report['change']['test']['tail'], [row['path'] for row in report['change']['files']]), ('hello runs\nbuild runs', ['shop.py']))
+
+    def test_tests_that_fail_and_the_correction(self):
+        change = self.ask({'write': {'shop.py': 'PRICE = 3\n'}}, test='sh check.sh')['change']
+        self.assertEqual((change['test']['ok'], change['test']['tail'], change['test']['before']), (False, 'price is wrong', True))
+        (self.path / 'check.sh').write_text('grep -q "PRICE = [12]" shop.py || { echo "price is wrong"; exit 1; }\n')
+        git(self.path, 'commit', '-qam', 'Another test')
+        git(self.path, 'branch', '-D', 'agents/7')
+        change = self.ask({'write': {'shop.py': 'PRICE = 3\n'}}, test='sh check.sh')['change']
+        self.assertEqual((change['test']['ok'], change['test']['before']), (False, False))
+        known = {'branch': change['branch'], 'commit': change['commit']}
+        fixed = self.ask({'write': {'shop.py': 'PRICE = 2\n'}, 'title': 'Right price'}, test='sh check.sh', change=known, broken=change['test']['tail'])['change']
+        prompt = self.prompts()[-1]['prompt']
+        self.assertTrue('price is wrong' in prompt and 'It touched:\nshop.py' in prompt and 'sh check.sh' in prompt, prompt)
+        self.assertEqual((fixed['test']['ok'], fixed['branch'], [row['path'] for row in fixed['files']]), (True, 'agents/7', ['shop.py']))
+        self.assertEqual(projects.git(self.path, 'rev-list', '--count', 'main..agents/7'), '2')
+
+    def test_an_attempt_is_never_written_over(self):
+        first = self.ask({'write': {'shop.py': 'PRICE = 2\n'}})['change']
+        second = self.ask({'write': {'shop.py': 'PRICE = 3\n'}})['change']
+        self.assertEqual((first['branch'], second['branch'], self.now('agents/7')), ('agents/7', 'agents/7-2', first['commit']))
+
+    def test_what_was_done_before_a_failure_is_kept(self):
+        report = self.ask({'write': {'shop.py': 'PRICE = 2\n'}, 'fails': 'You reached your usage limit'}, test='sh check.sh')
+        self.assertEqual((report['state'], report['error'], report['change']['test'], report['change']['title']), ('failed', 'limit', None, 'Change the price'))
+
+    def test_stopping_in_the_middle_of_the_tests(self):
+        def reply(path, body):
+            return {'cancel': any('Runs the tests' in row['text'] for row in body.get('events', []))}
+        self.assertEqual(self.ask({'write': {'shop.py': 'PRICE = 2\n'}}, test='sleep 30', reply=reply)['state'], 'cancelled')
+
+    def test_who_may_not_work(self):
+        plan = {'write': {'README.md': 'x'}}
+        for more in ({'project': 'code/app'}, {'kind': 'note'}):
+            with self.subTest(**more):
+                self.assertEqual(self.ask(plan, **more)['error'], 'not_allowed')
+        for branch in ('main', 'agents/../main', 'agents/0', '--force', 'agents/7 '):
+            with self.subTest(branch=branch), self.assertRaises(changes.UndoError):
+                changes.join(places.changeable(self.config)['mine/shop'], branch, self.head, 'x')
+        self.assertEqual(self.ask(plan, change={'branch': 'main', 'commit': self.head})['error'], 'snapshot')
+        self.assertEqual(self.ask(plan, change={'branch': 'agents/7', 'commit': self.head})['error'], 'snapshot')
+
+    def accept(self, change, **more):
+        return changes.attend(places.changeable(self.config)['mine/shop'], {'branch': change['branch'], 'commit': change['commit'], 'title': change['title'], **more})
+
+    def test_accepting_adds_one_change_that_can_be_undone(self):
+        change = self.ask({'write': {'shop.py': 'PRICE = 2\n'}, 'title': 'Raise the price'})['change']
+        self.assertEqual(self.accept(change), {'done': {'commit': change['commit'], 'tested': True}})
+        self.assertEqual((self.now(), (self.path / 'shop.py').read_text(), self.now('agents/7')), (change['commit'], 'PRICE = 2\n', ''))
+        self.assertEqual(projects.git(self.path, 'status', '--porcelain'), '')
+        self.assertEqual(self.accept(change)['done']['commit'], self.now())  # The answer was lost and Office asks again.
+        seen = undo.attend(places.changeable(self.config)['mine/shop'], {'kind': 'one', 'commit': self.now()})['seen']
+        undo.attend(places.changeable(self.config)['mine/shop'], {'kind': 'one', 'commit': self.now(), 'do': True, 'mark': seen['mark']})
+        self.assertEqual((self.path / 'shop.py').read_text(), 'PRICE = 1\n')
+
+    def test_accepting_when_the_project_has_moved(self):
+        change = self.ask({'write': {'new.py': 'x = 1\n'}, 'title': 'A page'})['change']
+        (self.path / 'README.md').write_text('Another thing')
+        git(self.path, 'commit', '-qam', 'Meanwhile')
+        done = self.accept(change)['done']
+        self.assertEqual((done['tested'], (self.path / 'new.py').read_text(), (self.path / 'README.md').read_text()), (False, 'x = 1\n', 'Another thing'))
+        self.assertEqual(projects.git(self.path, 'log', '-1', '--format=%s|%P').split('|')[0], 'A page')
+
+    def test_accepting_what_no_longer_fits(self):
+        change = self.ask({'write': {'shop.py': 'PRICE = 2\n'}})['change']
+        (self.path / 'shop.py').write_text('PRICE = 9\n')
+        before = self.now()
+        self.assertIn('not in Git', self.accept(change)['error'])
+        git(self.path, 'commit', '-qam', 'Meanwhile')
+        answer = self.accept(change)
+        self.assertEqual((answer['again'], 'shop.py' in answer['error'], self.now('HEAD~1'), self.now('agents/7')), (True, True, before, change['commit']))
+        self.assertIn('since you looked', self.accept({**change, 'commit': '0' * 40})['error'])
+        self.assertEqual((self.path / 'shop.py').read_text(), 'PRICE = 9\n')
+
+    def test_the_worker_joins_only_where_it_may(self):
+        change, posts = self.ask({'write': {'shop.py': 'PRICE = 2\n'}})['change'], []
+        with patch.object(worker, 'say'), patch.object(Office, 'post', lambda _, path, body: posts.append((path, body)) or {}):
+            for key, number in (('code/app', 1), ('mine/shop', 2)):
+                self.worker.attend({'join': {'id': number, 'project': key, 'branch': change['branch'], 'commit': change['commit'], 'title': 'x'}})
+        self.assertEqual([(path, body['id'], 'done' in body) for path, body in posts], [('joins/', 1, False), ('joins/', 2, True)])
+
+    def test_too_much_at_once(self):
+        with patch.object(changes, 'FILES', 1):
+            self.assertEqual(self.ask({'write': {'a': '1', 'b': '2'}})['error'], 'keep')
+        with patch.object(changes, 'LARGEST', 10):
+            self.assertEqual(self.ask({'write': {'a': 'x' * 11}})['error'], 'keep')
 
 
 class OfficeTests(Case):

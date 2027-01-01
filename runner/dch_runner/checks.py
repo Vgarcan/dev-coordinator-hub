@@ -10,6 +10,8 @@ def run(config):
     try:
         jail.check(config)
         yield 'Sandbox: hides private files', ''
+        jail.check_closed(config)
+        yield 'Sandbox: commands of agents have no network and no session', ''
     except jail.JailError as error:
         yield 'Sandbox', str(error)
     for account in config.accounts:

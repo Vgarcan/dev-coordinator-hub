@@ -9,6 +9,7 @@ from urllib.error import URLError
 from dch_runner import config, jail, programs
 
 FAKE = Path(__file__).with_name('fake_claude.sh')
+FAKE_WORKER = Path(__file__).with_name('fake_worker.py')  # Claude for an agent that works.
 FAKE_CODEX = Path(__file__).with_name('fake_codex.sh')
 TOKEN = 't' * 43
 patch.object(programs, 'urlopen', side_effect=URLError('no internet in the tests')).start()

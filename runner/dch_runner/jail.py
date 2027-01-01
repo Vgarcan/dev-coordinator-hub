@@ -1,20 +1,38 @@
 """Run one program inside bubblewrap, seeing only what the job needs.
 
 The home folder, SSH keys, other projects, other accounts and the Docker socket
-do not exist inside. The network is shared, so keep network tools away from the
-agent until outgoing traffic is filtered.
+do not exist inside. The program of the agent needs the network to reach its provider,
+so the commands that an agent chooses never run there: they get a second jail inside the
+first one, with no network and without the session of the account.
 """
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
+from tempfile import TemporaryDirectory
 
 WORK = '/work'
 PICTURES = '/pictures'
 ACCOUNT = '/account'
+TOOLS = '/tools'
+SHELLS = ('bash', 'sh', 'dash', 'zsh', 'ksh', 'fish')
 SYSTEM = ('/bin', '/sbin', '/lib', '/lib32', '/lib64')
 ETC = ('ssl', 'pki', 'ca-certificates', 'crypto-policies', 'resolv.conf', 'hosts',
        'nsswitch.conf', 'localtime', 'alternatives', 'ld.so.cache')
+
+
+# Takes the place of every shell for an agent that works. A command that cannot be closed in does not run.
+CLOSED = '''#!/opt/agent/shells/bash
+args=()
+for real in /opt/agent/shells/*; do args+=(--ro-bind "$real" "/usr/bin/${{real##*/}}"); done
+while IFS= read -r tool; do [ -n "$tool" ] && args+=(--ro-bind "{tools}/$tool" "{work}/$tool"); done < /opt/agent/tools
+case "$PWD" in {work}|{work}/*) here=$PWD;; *) here={work};; esac
+ulimit -c 0 -f {largest}
+exec {bwrap} --unshare-all --die-with-parent --ro-bind / / --bind {work} {work} --bind /tmp /tmp --dev /dev --proc /proc \\
+  --tmpfs {account} --tmpfs /home --dir /home/agent "${{args[@]}}" --clearenv {settings} --chdir "$here" -- "$0" "$@"
+'''
+LARGEST = 1_000_000  # The size of a file that a command may write, in blocks of 1024 bytes.
 
 
 class JailError(Exception):
@@ -27,6 +45,12 @@ def environment(**extra):
             'LANG': 'C.UTF-8', 'TERM': 'dumb', **extra}
 
 
+def inside(tools):
+    """What a command of the project finds: the programs that are already installed for it, and nothing that leaves traces."""
+    found = [f'{WORK}/{name}/{"bin" if name.endswith("venv") else ".bin"}' for name in tools]
+    return environment(PATH=':'.join([*found, '/usr/local/bin:/usr/bin:/bin']), PYTHONDONTWRITEBYTECODE='1', CI='1')
+
+
 def program_path(program):
     found = shutil.which(os.path.expanduser(program))
     if not found:
@@ -34,36 +58,95 @@ def program_path(program):
     return Path(os.path.realpath(found))
 
 
-def command(config, program, args, *, account_home, work=None, files=None):
-    """Build the bubblewrap command. The project copy and ``files`` are mounted read-only."""
+def _base(config, *, network):
+    """An empty computer with the programs of this one and nothing of its owner."""
     bwrap = shutil.which(config.bwrap)
     if not bwrap:
         raise JailError(f'bubblewrap ("{config.bwrap}") was not found.')
-    jail = [bwrap, '--unshare-all', '--share-net', '--die-with-parent', '--new-session',
+    line = [bwrap, '--unshare-all', *(['--share-net'] if network else []), '--die-with-parent', '--new-session',
             '--ro-bind', '/usr', '/usr']
     for name in SYSTEM:
         if os.path.islink(name):
-            jail += ['--symlink', os.readlink(name), name]
+            line += ['--symlink', os.readlink(name), name]
         elif os.path.isdir(name):
-            jail += ['--ro-bind', name, name]
+            line += ['--ro-bind', name, name]
     for name in ETC:
-        jail += ['--ro-bind-try', f'/etc/{name}', f'/etc/{name}']
-    jail += ['--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp', '--tmpfs', '/home', '--dir', '/home/agent']
+        line += ['--ro-bind-try', f'/etc/{name}', f'/etc/{name}']
+    line += ['--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp', '--tmpfs', '/home', '--dir', '/home/agent']
     for path in config.read_only:
-        jail += ['--ro-bind', str(path), str(path)]
+        line += ['--ro-bind', str(path), str(path)]
+    return line
 
+
+def _shells():
+    """Every shell of this computer by its real place, once each."""
+    found = {}
+    for name in SHELLS:
+        for folder in ('/usr/bin', '/bin', '/usr/local/bin'):
+            real = os.path.realpath(f'{folder}/{name}')
+            if os.path.isfile(real):
+                found[real] = os.path.basename(real)
+    if '/usr/bin/bash' not in found or any(os.path.dirname(real) != '/usr/bin' for real in found):
+        raise JailError('The shells of this computer are not in /usr/bin, so commands cannot be closed in.')
+    return found
+
+
+def _closed(config, folder, tools):
+    """Put a second jail in the place of every shell, so that no command an agent chooses has network or sees its session."""
+    bwrap = os.path.realpath(shutil.which(config.bwrap) or '')
+    if not bwrap.startswith('/usr/'):
+        raise JailError('bubblewrap is not in /usr, so commands cannot be closed in.')
+    script, listed = folder / 'closed', folder / 'tools'
+    settings = ' '.join(f'--setenv {name} {shlex.quote(value)}' for name, value in inside(tools).items())
+    script.write_text(CLOSED.format(tools=TOOLS, work=WORK, account=ACCOUNT, largest=LARGEST, bwrap=bwrap, settings=settings), encoding='utf-8')
+    script.chmod(0o755)
+    listed.write_text(''.join(f'{name}\n' for name in tools), encoding='utf-8')
+    line = ['--ro-bind', str(listed), '/opt/agent/tools']
+    for name, path in tools.items():
+        line += ['--ro-bind', str(path), f'{TOOLS}/{name}']
+    for real, name in _shells().items():
+        line += ['--ro-bind', real, f'/opt/agent/shells/{name}']
+    for real in _shells():
+        line += ['--ro-bind', str(script), real]
+    return line
+
+
+def command(config, program, args, *, account_home, work=None, files=None, change=None, closed=True, tools=None):
+    """Build the bubblewrap command for the program of an agent. The project copy and ``files`` are mounted read-only.
+
+    ``change`` is a folder of this job, for an agent that works: the copy can be written and every shell opens the second jail.
+    A program that closes its commands in by itself (``closed=False``) finds the ``tools`` of the project in the copy instead.
+    """
+    line = _base(config, network=True)
     executable = program_path(program)
     visible = [Path('/usr'), *config.read_only]
-    inside = str(executable)
+    name = str(executable)
     if not any(root in executable.parents for root in visible):
-        inside = f'/opt/agent/{executable.name}'
-        jail += ['--ro-bind', str(executable), inside]
-    jail += ['--bind', str(account_home), ACCOUNT]
+        name = f'/opt/agent/{executable.name}'
+        line += ['--ro-bind', str(executable), name]
+    line += ['--bind', str(account_home), ACCOUNT]
     if work:
-        jail += ['--ro-bind', str(work), WORK, '--chdir', WORK]
+        line += ['--bind' if change else '--ro-bind', str(work), WORK, '--chdir', WORK]
+    if change:
+        # The program of the agent may run git by itself, outside the second jail. A repository made there could tell it what to run.
+        (change / 'empty').mkdir(exist_ok=True)
+        line += ['--ro-bind', str(change / 'empty'), f'{WORK}/.git']
+        if closed:
+            line += _closed(config, change, tools or {})
+        else:
+            for place, path in (tools or {}).items():
+                line += ['--ro-bind', str(path), f'{WORK}/{place}']
     for inside_path, path in (files or {}).items():
-        jail += ['--ro-bind', str(path), inside_path]
-    return [*jail, '--', inside, *args]
+        line += ['--ro-bind', str(path), inside_path]
+    return [*line, '--', name, *args]
+
+
+def alone(config, words, work, tools=None):
+    """Run a command of the project on a copy, such as its tests: no network, no account and no agent."""
+    line = [*_base(config, network=False), '--bind', str(work), WORK, '--chdir', WORK]
+    for name, path in (tools or {}).items():
+        line += ['--ro-bind', str(path), f'{WORK}/{name}']
+    return [*line, '--', '/usr/bin/bash', '-c', f'ulimit -c 0 -f {LARGEST}; exec /usr/bin/bash -c "$1"', 'bash', words]
 
 
 def ask(config, program, args, account_home, env):
@@ -76,14 +159,32 @@ def ask(config, program, args, account_home, env):
         raise JailError(str(error)) from None
 
 
-def check(config):
-    """Prove that a jail opens and hides the home folder on this machine."""
-    config.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-    script = 'test ! -e "$1" && test ! -S /var/run/docker.sock && test ! -S /run/docker.sock && echo ok'
-    line = command(config, 'sh', ['-c', script, 'sh', str(config.path)], account_home=config.state_dir)
+def _probe(config, line, problem):
     try:
         result = subprocess.run(line, env=environment(), capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise JailError(str(error)) from None
     if result.stdout.strip() != 'ok':
-        raise JailError(result.stderr.strip()[-300:] or 'The sandbox does not hide private files.')
+        raise JailError(result.stderr.strip()[-300:] or problem)
+
+
+def check(config):
+    """Prove that a jail opens and hides the home folder on this machine."""
+    config.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    script = 'test ! -e "$1" && test ! -S /var/run/docker.sock && test ! -S /run/docker.sock && echo ok'
+    _probe(config, command(config, 'sh', ['-c', script, 'sh', str(config.path)], account_home=config.state_dir), 'The sandbox does not hide private files.')
+
+
+def check_closed(config):
+    """Prove that the commands of an agent that works have no network and cannot see the session of its account."""
+    config.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with TemporaryDirectory(dir=config.state_dir) as folder:
+        folder = Path(folder)
+        work, account = folder / 'work', folder / 'account'
+        for path in (work, account):
+            path.mkdir()
+        (account / 'session').touch()
+        script = (f'test ! -e {ACCOUNT}/session && test "$(ls /sys/class/net 2>/dev/null | grep -vx lo)" = "" && test "$(grep -c : /proc/net/dev)" = 1 '
+                  f'&& touch {WORK}/mark && ! touch /opt/mark 2>/dev/null && echo ok')
+        _probe(config, command(config, 'sh', ['-c', script], account_home=account, work=work, change=folder),
+               'The commands of an agent would reach the network or its session.')

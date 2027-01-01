@@ -13,12 +13,18 @@ SCHEMA = '/tmp/schema.json'
 MODELS = ('opus', 'sonnet', 'haiku', 'fable')
 WINDOWS = {'session': 'session', 'weekly_all': 'week'}
 ATTACHES = False  # It opens the pictures it needs, so the others cost nothing.
+CLOSES = False  # Its commands see what it sees, so this host closes them in. See jail.CLOSED.
 SIGN_IN_FROM_OFFICE = False  # Its terms do not let other applications relay the sign-in.
 
 
 def environment():
     return jail.environment(CLAUDE_CONFIG_DIR=jail.ACCOUNT, DISABLE_AUTOUPDATER='1',
                             CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1')
+
+
+def working(tools):
+    """For an agent that works. Git is switched off for the program itself: the copy it stands in was written by a model."""
+    return {'SHELL': '/usr/bin/bash', 'GIT_DIR': '/dev/null', 'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS': '1'}
 
 
 def signed_in(config, account):
@@ -86,9 +92,12 @@ def models(config, program, folder):
 
 def arguments(account, job):
     args = ['-p', '--output-format', 'stream-json', '--verbose',
-            '--restricted', '--tools', '' if job.kind == 'manage' else 'Read,Glob,Grep', '--strict-mcp-config',
+            # Restricted mode keeps its file tools inside the copy and ignores the settings that the copy may bring.
+            '--restricted', '--tools', '' if job.kind == 'manage' else 'Read,Glob,Grep,Edit,Write,Bash' if job.works else 'Read,Glob,Grep', '--strict-mcp-config',
             '--disable-slash-commands', '--permission-prompts', 'none',
-            '--no-session-persistence', '--max-turns', '60', '--json-schema', json.dumps(schema(job))]
+            '--no-session-persistence', '--max-turns', '120' if job.works else '60', '--json-schema', json.dumps(schema(job))]
+    if job.works:
+        args += ['--permission-mode', 'acceptEdits', '--allowedTools', 'Bash']
     if job.pictures and job.kind != 'manage':
         args += ['--add-dir', jail.PICTURES]
     if model := job.model or account.model:
@@ -111,6 +120,10 @@ def progress(message):
             if block.get('name') == 'Read':
                 name = str(target.get('file_path', ''))
                 yield plain('Looks at a picture' if name.startswith(jail.PICTURES + '/') else 'Reads ' + name.removeprefix(jail.WORK + '/'))
+            elif block.get('name') in ('Edit', 'Write'):
+                yield plain('Changes ' + str(target.get('file_path', '')).removeprefix(jail.WORK + '/'))
+            elif block.get('name') == 'Bash':
+                yield plain('Runs ' + str(target.get('command', '')))
             elif block.get('name') in ('Glob', 'Grep'):
                 yield plain('Searches ' + str(target.get('pattern', '')))
 
