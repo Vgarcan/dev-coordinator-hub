@@ -15,6 +15,7 @@ from .office import Office, OfficeError
 INVENTORY_SECONDS = 60
 REVIEW_SECONDS = 600
 LOOK_SECONDS = 86_400  # How often it asks the providers whether there is a newer program.
+WATCH_SECONDS = 300  # How often the use of an account with a maximum is looked at while an agent works. The program answers by itself.
 MOST_PICTURE = 8_000_000
 LINE = re.compile(r':\d[\d,:-]*$')  # Agents often name a file with its line.
 
@@ -111,6 +112,14 @@ class Worker:
             return False
         used = {window['kind']: window['used'] for window in windows}
         return all(used.get(kind, 0) < top for kind, top in job.max_used.items())
+
+    def reached(self, job):
+        """Look again while it works. Here not knowing stops nothing, because what it did is already paid for."""
+        if not job.max_used or self.within_limits(job):
+            return ''
+        windows = self.usage.get(job.account, {}).get('windows') or ()
+        return next((f'{job.account} has used {row["used"]}% of {"the 5 hours" if row["kind"] == "session" else "the week"}.'
+                     for row in windows if row['used'] >= job.max_used.get(row['kind'], 101)), '')
 
     def look(self):
         """Ask each provider which version is the newest. It installs nothing."""
@@ -306,6 +315,19 @@ class Worker:
             waiting = waiting[200:]
             return reply.get('cancel') is True
 
+        looked = time.monotonic()
+
+        def watched(lines):
+            """While the AI works, its account may reach the maximum."""
+            nonlocal looked
+            if beat(lines):
+                return True
+            if time.monotonic() - looked >= WATCH_SECONDS:
+                if words := self.reached(job):
+                    raise AgentError('maximum', words)
+                looked = time.monotonic()
+            return False
+
         try:
             work = folder / 'work'
             try:
@@ -330,9 +352,9 @@ class Worker:
             with open(folder / 'agent.log', 'w+', encoding='utf-8', errors='replace') as log:
                 try:
                     result = agent.run(providers.of(account), self.config, account, job, work, files,
-                                       partial, log, beat, count, known, pictures, pending, tools)
+                                       partial, log, watched, count, known, pictures, pending, tools)
                 except AgentError as error:
-                    if job.works and error.code in ('timeout', 'limit', 'agent', 'output'):  # What it did until then was already paid for.
+                    if job.works and error.code in ('timeout', 'limit', 'budget', 'maximum', 'agent', 'output'):  # What it did until then was already paid for.
                         report['change'] = self.keep(job, project, start, work, before, {}, beat, None)
                     raise
                 finally:

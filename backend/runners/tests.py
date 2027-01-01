@@ -145,7 +145,7 @@ class ProtocolTests(Base):
         self.assertEqual({key: job[key] for key in job if key != 'id'}, {
             'project': 'code/app', 'account': 'personal', 'kind': 'ask', 'model': 'opus', 'effort': 'high',
             'instructions': 'Eres Ana', 'prompt': '¿Qué es?', 'language': 'English', 'timeout_minutes': 7,
-            'brief': '', 'max_used': {}, 'notes': '', 'turn': {}, 'known': [], 'decided': '', 'comments': '', 'thread': '', 'pictures': [], 'task': '', 'goal': ''})
+            'brief': '', 'max_used': {}, 'notes': '', 'turn': {}, 'known': [], 'decided': '', 'comments': '', 'thread': '', 'pictures': [], 'task': '', 'goal': '', 'room': 100_000})
 
     def reading(self, *used, ago=0, resets=3600):
         now = int(time.time())
@@ -1321,6 +1321,14 @@ class OfficeTests(OfficeCase):
         self.call('finish', {'state': 'done', 'result': {**CARD, 'learned': rows}, 'stale': ['shop/orders.py', 3]}, key=job['id'])
         self.assertEqual([(row.path, len(row.about)) for row in self.project.file_notes.all()], [('b.py', 240)])
 
+    def test_the_notes_that_suit_the_request_go_first(self):
+        for path, about in (('shop/cart.py', 'Adds up the basket'), ('shop/refunds.py', 'Gives money back'), *((f'other/{number}.py', 'x' * 200) for number in range(60))):
+            self.project.file_notes.create(path=path, blob='b', about=about)
+        self.talk('Can REFUNDS reach the basket?')
+        known = self.work('answer', answer='x')['known']
+        self.assertEqual({row['path'] for row in known[:2]}, {'shop/cart.py', 'shop/refunds.py'})
+        self.assertLess(sum(len(row['path'] + row['about']) for row in known), 5001)
+
     def test_an_old_program_is_not_used(self):
         Runner.objects.update(version='0.4.0')
         self.assertContains(self.post('talk', self.project.pk, prompt='x'), 'too old')
@@ -1679,6 +1687,33 @@ class WorkTests(OfficeCase):
         self.assertEqual(self.deliver(self.change('e', ok=False, before=True))['work']['broken'], '')
         self.assertIsNone(self.call('claim').json()['job'])
         self.assertContains(self.shown(relay), 'they already failed before this change')
+
+    def test_what_is_said_about_a_change_goes_to_who_made_it(self):
+        relay = self.ready()
+        page = self.shown(relay)
+        self.assertEqual(page.context['usual'], 'Development')
+        self.assertIn('Project manager', page.context['people'])
+        self.post('reply', relay.pk, text='Only for orders not sent yet')
+        job = self.deliver(self.change('c'))
+        self.assertEqual((job['kind'], job['prompt'], job['change']['commit']), ('lead', 'Only for orders not sent yet', 'b' * 40))
+        self.post('reply', relay.pk, text='How is the project?', to='Project manager')
+        self.assertEqual(self.work('answer', answer='Fine')['kind'], 'manage')
+        self.post('work-drop', Work.objects.get().pk, commit='c' * 40)
+        self.assertEqual(self.shown(relay).context['usual'], 'Project manager')
+
+    def test_a_step_is_stopped_halfway_and_goes_on_with_the_same_again(self):
+        Project.objects.update(budget=50_000)
+        relay = self.assigned()
+        job = self.call('claim').json()['job']
+        self.assertEqual(job['room'], Relay.objects.get().max_tokens - Relay.objects.get().used[0])
+        self.call('finish', {'state': 'failed', 'error': 'budget', 'result': None, 'change': {**self.change(), 'test': None}, 'tokens': {'input': 49_999, 'cached': 0, 'output': 0}}, key=job['id'])
+        page = self.shown(relay)
+        self.assertContains(page, 'stopped at the most tokens you allow')
+        self.assertContains(page, 'What it did until then is kept here.')
+        self.assertEqual(Relay.objects.get().room, 12_500)  # Enough to be worth starting.
+        self.post('relay-continue', relay.pk)
+        again = Relay.objects.get()
+        self.assertEqual((again.room, self.call('claim').json()['job']['room']), (50_000, 50_000))
 
     def test_corrections_stop_at_the_maximum(self):
         Project.objects.update(budget=1500)

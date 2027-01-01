@@ -63,13 +63,13 @@ def context(request, relay):
     asked = request.GET.get('more', '')
     shown = SHOWN * (int(asked) if asked.isascii() and asked.isdigit() and 0 < len(asked) < 4 else 1)
     job, names = relay.last, desk.people(relay.project) if relay.project.usable else {}
-    manager = next((name for name, step in names.items() if step['part'] == 'manager'), '')
+    usual = desk.usual(relay, names)
     used, silent = relay.used
     return {
         'work': change(relay),
         'relay': relay, 'project': relay.project, 'job': job, 'rows': rows[-shown:], 'earlier': max(0, len(rows) - shown), 'more': shown // SHOWN + 1,
         'answered': relay.state == 'done' and job.result.get('answer') and job, 'used': used, 'silent': silent, 'left': relay.steps[job.step:],
-        'people': [name for name in names if name != manager], 'usual': manager or (job.agent if job.agent in names else ''),
+        'people': [name for name in names if name != usual], 'usual': usual,
         # A question and a plan have their own box to write in.
         'can_reply': bool(names) and relay.project.runner.talks and not (relay.state == 'waiting' and (relay.hold in (Relay.Hold.QUESTION, Relay.Hold.PLAN) or not relay.managed)),
     }

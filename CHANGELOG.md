@@ -14,6 +14,11 @@ Each version has a Git tag, such as `v0.9.0`, so it can be looked at or put back
   work up to twice when the tests fail because of it, always within the maximum of tokens.
 - What an agent did before failing or reaching a limit is kept, and it goes on from there.
 - The Dashboard, the red numbers and the notices tell you that a change is ready.
+- What you write about a change that waits for you goes straight to the agent that made it, without passing through the
+  project manager. In the first real test that step had cost a third of the correction.
+- Maximums also stop an agent while it works, not only before the next one: at the tokens you allow for a request, and when
+  its account reaches the maximum you set.
+- Agents receive first the notes about files that have to do with the request, in less space.
 - The browser now refuses to run anything in a page that is not one of Office's own files, even if it got into an answer.
 - Corrected: saving something and opening another page at once took you back to the first one.
 

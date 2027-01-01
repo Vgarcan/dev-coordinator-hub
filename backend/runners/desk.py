@@ -66,11 +66,20 @@ def named_step(project, text):
     return names.get(named(text, names))
 
 
-def addressee(relay, text, to=''):
-    """Who works on a message: the one the owner names, the manager, or whoever spoke last where there is no manager."""
-    names = people(relay.project)
+def usual(relay, names):
+    """Who answers when the owner names nobody: whoever made the change that waits for them, the manager, or the last one who spoke.
+
+    Passing a correction through the manager costs as much as a third of the correction itself.
+    """
+    work = works.waiting(relay)
     manager = next((name for name, step in names.items() if step['part'] == 'manager'), '')
-    return names.get(named(text, names) or to) or names.get(manager) or names.get(relay.last.agent)
+    return next((name for name in (work.job.agent if work and work.job else '', manager, relay.last.agent) if name in names), '')
+
+
+def addressee(relay, text, to=''):
+    """Who works on a message: the one the owner names, or the usual one."""
+    names = people(relay.project)
+    return names.get(named(text, names) or to) or names.get(usual(relay, names))
 
 
 def open_request(project, prompt, user, goal=None, shown=(), to=None):
@@ -104,7 +113,7 @@ def offer(job):
         job.works = True
         job.save(update_fields=['works'])
     relay, managed = job.relay, bool(job.relay_id and job.relay.managed)
-    data = {'known': notebook.known(job.project, 5000 if job.kind == Job.Kind.MANAGE else notebook.FILE_CHARACTERS),
+    data = {'known': notebook.known(job.project, 5000 if job.kind == Job.Kind.MANAGE else notebook.FILE_CHARACTERS, job.prompt),
             'decided': notebook.decided(job.project, relay if managed else None), **works.offer(job)}
     if not managed:
         return data

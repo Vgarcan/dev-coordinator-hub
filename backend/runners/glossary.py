@@ -62,7 +62,7 @@ TERMS = {
     'price': ('What you pay', 'The price of this subscription each month, in US dollars. Spending sets it against the work you take out of it.',
               'Nothing is charged and nobody else sees it. Agents are not told.', 'Yes. Leave it empty.'),
     'relay': ('Agents in turns', 'Several agents work on the same request, one after another. Each one leaves a short note, and the next starts from it instead of reading everything again. The last one writes your answer.',
-              'It uses the allowance of every agent in it. The maximum is checked between agents, so the one working can go over it before it ends.',
+              'It uses the allowance of every agent in it. An agent that reaches the maximum is stopped, and what it changed until then is kept.',
               'You can stop it at any time. The notes already written are kept.'),
     'budget': ('Weekly budget', 'What a project may spend each week, in Office dollars. It starts again every Monday.',
                'When it is used up, new work waits. It goes on by itself on Monday, or as soon as you add to it. '
@@ -70,7 +70,7 @@ TERMS = {
                'Yes. Change it, add something for this week only, or leave it empty at any time.'),
     'maximum': ('Your maximum', 'How much of your plan the agents may use. Plans have two counters: one restarts every 5 hours and the other every week.',
                 'When a counter reaches your maximum, new requests wait and start by themselves when it restarts. '
-                'One that has already started is allowed to finish, so it can go slightly over. What you use outside this site counts too.',
+                'One that has already started is looked at every few minutes and stopped, so it can go slightly over. What you use outside this site counts too.',
                 'Yes. Raise it or leave it empty at any time.'),
     'instructions': ('Instructions', 'How you want it to work: what to look at, how to talk to you and what to avoid.',
                      'They apply to the next requests. Earlier ones do not change.', 'Yes, rewrite them whenever you like.'),
@@ -140,6 +140,8 @@ FIXES = {
     'output': ('The answer arrived badly formed.', 'Repeating the request usually fixes it.', '', ''),
     'model': ('The account does not accept that model.', 'Choose another one in the agent or in the account.', 'agents', 'See agents'),
     'keep': ('What it changed could not be kept.', 'Read the message below. A smaller request usually solves it.', '', ''),
+    'budget': ('It was stopped at the most tokens you allow for a request.', 'Try again to allow the same once more, or ask for something smaller.', '', ''),
+    'maximum': ('It was stopped because its account reached your maximum.', 'Try again when the account renews, or let another agent do it.', 'settings?tab=accounts', 'See accounts'),
     'agent': ('The AI program reported an error.', 'Repeat the request. If it happens again, read the message below.', '', ''),
 }
 

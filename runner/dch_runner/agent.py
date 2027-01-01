@@ -239,6 +239,7 @@ class Job:
     thread: str = ''
     pictures: tuple = ()  # Their number in Office, and whether each one came with this request.
     change: dict = field(default_factory=dict)  # The one of this thread that still waits: its branch and its last commit.
+    room: int = 0  # The most tokens this step may use. Zero means that Office did not say.
     work: dict = field(default_factory=dict)  # For an agent that may change its copy: where to keep it and how to test it.
 
     @property
@@ -326,6 +327,9 @@ def read_job(config, data):
     if not isinstance(top, dict) or any(
             kind not in WINDOWS or type(value) is not int or not 1 <= value <= 100 for kind, value in top.items()):
         raise AgentError('not_allowed', 'Invalid value: max_used')
+    room = data.get('room') or 0
+    if type(room) is not int or not 0 <= room < 10**9:
+        raise AgentError('not_allowed', 'Invalid value: room')
     job = Job(
         id=text('id', 36), project=text('project', 200), account=text('account', 40),
         kind=text('kind', 10, 'card'), model=text('model', 80), effort=text('effort', 10),
@@ -338,7 +342,7 @@ def read_job(config, data):
         goal=text('goal', 6000), goals=text('goals', 6000),
         office=read_office(data.get('office'), data.get('kind')), known=read_known(data.get('known') or []),
         thread=text('thread', 12_000), pictures=read_pictures(data.get('pictures') or []),
-        change=read_change(data.get('change')), work=read_work(data.get('work'), data.get('kind')),
+        room=room, change=read_change(data.get('change')), work=read_work(data.get('work'), data.get('kind')),
     )
     if (not re.fullmatch(r'[0-9a-f-]{36}', job.id) or job.kind not in (*SCHEMAS, *OFFICE)
             or (job.model and not MODEL.fullmatch(job.model))
@@ -434,6 +438,13 @@ def last_words(log):
     return plain(lines[-1]) if lines else ''
 
 
+def add_up(answers, row):
+    """Each answer of the model arrives in several parts that repeat what it read."""
+    before = answers.get(row['id'], {'output': 0})
+    answers[row['id']] = {**row, 'output': before['output'] + row['output']}
+    return {**{name: sum(item[name] for item in answers.values()) for name in ('input', 'cached', 'output')}, 'model': row['model']}
+
+
 def stop(process):
     for kind in (signal.SIGTERM, signal.SIGKILL):
         try:
@@ -450,8 +461,8 @@ def run(provider, config, account, job, work, files, partial, log, beat, count, 
     """Run one job and return its structured result.
 
     ``beat(lines)`` runs every couple of seconds with new progress. It returns
-    True when the owner asked to stop. ``count(tokens)`` gets what the program
-    says it used, also when the job then fails.
+    True when the owner asked to stop. ``count(tokens)`` gets what it has used so
+    far and then what the program says at the end, also when the job fails.
     """
     prompt = write_prompt(job, files, partial, known, provider.ATTACHES, pending)
     shape = work.parent / 'schema.json'
@@ -483,7 +494,7 @@ def run(provider, config, account, job, work, files, partial, log, beat, count, 
         threading.Thread(target=target, daemon=True).start()
 
     deadline = time.monotonic() + job.timeout_minutes * 60
-    pending, final, next_beat, reading = [], None, 0, True
+    pending, final, next_beat, reading, answers = [], None, 0, True, {}
     try:
         while reading:
             try:
@@ -500,6 +511,10 @@ def run(provider, config, account, job, work, files, partial, log, beat, count, 
                         final = provider.final(message) or final
                         if tokens := provider.tokens(message):
                             count(tokens)
+                        elif row := provider.live(message):
+                            count(used := add_up(answers, row))
+                            if job.room and used['input'] + used['output'] >= job.room:
+                                raise AgentError('budget', f'It was stopped at about {used["input"] + used["output"]:,} tokens.')
             except queue.Empty:
                 pass
             if time.monotonic() > deadline:

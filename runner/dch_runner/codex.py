@@ -177,6 +177,10 @@ def outcome(message):
     return result
 
 
+def live(message):
+    return None  # It only says what it used at the end. The maximum of its account is still looked at while it works.
+
+
 def tokens(message):
     """What the turn used. Its input count includes what came from the cache."""
     row = message.get('usage') if message.get('type') == 'turn.completed' else None

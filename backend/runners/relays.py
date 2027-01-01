@@ -80,7 +80,7 @@ def resume(key):
         if not relay.project.usable or not Account.objects.filter(
                 runner=relay.project.runner_id, name=plan['account'], ready=True).exists():
             return f'The project or the {plan["account"]} account is not available right now.'
-        if relay.hold == Relay.Hold.BUDGET:  # Saying go on allows the same again. Otherwise it would stop after every step.
+        if relay.hold == Relay.Hold.BUDGET or relay.last.error == Job.Error.BUDGET:  # Saying go on allows the same again. Otherwise it would stop after every step.
             relay.max_tokens = relay.used[0] + relay.project.budget
             relay.save(update_fields=['max_tokens'])
         start(relay, relay.next_step)

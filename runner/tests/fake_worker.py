@@ -43,6 +43,8 @@ else:
         tool('Bash', command=command)
         done = subprocess.run(['/usr/bin/bash', '-c', command], capture_output=True, text=True, cwd='/work')
         said.append((done.stdout + done.stderr).strip())
+    for number, used in enumerate(step.get('uses', [])):
+        say({'type': 'assistant', 'message': {'id': f'answer-{number}', 'model': 'claude-main', 'content': [], 'usage': {'input_tokens': used, 'cache_read_input_tokens': 5}}})
     if step.get('fails'):
         say({'type': 'result', 'subtype': 'success', 'is_error': True, 'result': step['fails']})
         sys.exit(1)

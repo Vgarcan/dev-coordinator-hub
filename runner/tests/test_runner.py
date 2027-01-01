@@ -3,6 +3,7 @@ import contextlib
 import dataclasses
 import hashlib
 import io
+from itertools import chain, repeat
 import json
 import os
 from pathlib import Path
@@ -191,6 +192,16 @@ def job(config=None, **values):
 
 
 class ClaudeTests(unittest.TestCase):
+    def test_use_while_it_works(self):
+        answers, part = {}, {'type': 'assistant', 'message': {'id': 'a', 'model': 'm', 'usage': {'input_tokens': 2, 'cache_creation_input_tokens': 98, 'cache_read_input_tokens': 7, 'output_tokens': 1}, 'content': ['x' * 36]}}
+        for expected in (10, 20):  # Two parts of the same answer read the same only once.
+            used = agent.add_up(answers, claude.live(part))
+            self.assertEqual(used, {'input': 100, 'cached': 7, 'output': expected, 'model': 'm'})
+        part['message']['id'] = 'b'
+        self.assertEqual(agent.add_up(answers, claude.live(part)), {'input': 200, 'cached': 14, 'output': 30, 'model': 'm'})
+        for other in ({'type': 'result'}, {'type': 'assistant'}, {'type': 'assistant', 'message': {'content': []}}):
+            self.assertIsNone(claude.live(other))
+
     def test_outcomes(self):
         ok = {'subtype': 'success', 'is_error': False, 'structured_output': {'summary': 'x'}}
         self.assertEqual(claude.outcome(ok), {'summary': 'x'})
@@ -1203,11 +1214,11 @@ class ChangeTests(Case):
     def text(self, name, commit):
         return projects.git(self.path, 'show', f'{commit}:{name}')
 
-    def ask(self, *plan, test='', change=None, broken='', kind='ask', project='mine/shop', reply=None):
+    def ask(self, *plan, test='', change=None, broken='', kind='ask', project='mine/shop', reply=None, **more):
         """Run one request as Office would send it, and return what the server reports."""
         (self.setup.account / 'plan').write_text('\n'.join(map(json.dumps, plan)))
         order = {'id': '0' * 8 + '-0000-0000-0000-' + '0' * 12, 'project': project, 'account': 'personal', 'kind': kind, 'prompt': 'Change the price',
-                 'change': change, 'work': {'branch': 'agents/7', 'by': 'Development', 'number': 7, 'test': test, 'broken': broken}}
+                 'change': change, 'work': {'branch': 'agents/7', 'by': 'Development', 'number': 7, 'test': test, 'broken': broken}, **more}
         self.posts = []
         with patch.object(worker, 'say'), patch.object(Office, 'post', lambda _, path, body: self.posts.append((path, body)) or (reply or (lambda *_: {}))(path, body)):
             self.worker.work(order)
@@ -1232,6 +1243,24 @@ class ChangeTests(Case):
     def test_what_the_project_ignores_and_links_are_left_out(self):
         report = self.ask({'write': {'ignored.txt': 'noise', '.env': 'KEY=1', 'shop.py': 'PRICE = 2\n'}, 'run': ['ln -s /etc/hostname name; ln -s /home folder; mkdir -p deep/.git; touch deep/.git/config']})
         self.assertEqual(([row['path'] for row in report['change']['files']], report['change']['left']), (['shop.py'], 2))
+
+    def test_it_is_stopped_halfway_at_the_most_tokens_for_a_request(self):
+        plan = {'write': {'shop.py': 'PRICE = 2\n'}, 'uses': [300, 300, 900]}
+        self.assertEqual(self.ask(plan, room=5000)['state'], 'done')
+        projects.git(self.path, 'branch', '-D', 'agents/7')
+        report = self.ask(plan, room=600, test='sh check.sh')
+        self.assertEqual((report['state'], report['error'], report['result'], report['detail']), ('failed', 'budget', None, 'It was stopped at about 600 tokens.'))
+        self.assertEqual(report['tokens'], {'input': 600, 'cached': 10, 'output': 0, 'model': 'claude-main'})
+        self.assertEqual(([row['path'] for row in report['change']['files']], report['change']['test']), (['shop.py'], None))  # Paid for, so it is kept.
+
+    def test_it_is_stopped_when_its_account_reaches_the_maximum(self):
+        def measure(box, account):
+            box.usage[account.name] = {'windows': next(seen), 'at': 0}
+        for later, state, error in (([{'kind': 'session', 'used': 80, 'resets': None}], 'failed', 'maximum'), (None, 'done', '')):  # Not knowing stops nothing.
+            seen = chain([[{'kind': 'session', 'used': 79, 'resets': None}]], repeat(later))
+            with patch.object(worker, 'WATCH_SECONDS', 0), patch.object(worker.Worker, 'measure', measure):
+                report = self.ask({'uses': [1]}, max_used={'session': 80})
+            self.assertEqual((report['state'], report['error'], report['detail']), (state, error, 'personal has used 80% of the 5 hours.' if error else ''))
 
     def test_nothing_changed_is_an_answer(self):
         report = self.ask({'answer': 'It is 1.'}, test='sh check.sh')

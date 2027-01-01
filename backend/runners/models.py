@@ -598,6 +598,11 @@ class Relay(models.Model):
         return total['tokens'], total['silent']
 
     @property
+    def room(self):
+        """The most the next step may use before it is stopped halfway. What is left, but enough to be worth starting."""
+        return max(self.max_tokens - self.used[0], self.project.budget // 4)
+
+    @property
     def cost(self):
         """Of the whole thread, in Office dollars, or None when no step has a known price."""
         return self.jobs.order_by().aggregate(total=Sum('cost'))['total']
@@ -663,6 +668,8 @@ class Job(models.Model):
         MODEL = 'model', 'The provider does not accept that model.'
         AGENT = 'agent', 'The agent ended with an error.'
         KEEP = 'keep', 'What the agent changed could not be kept.'
+        BUDGET = 'budget', 'It used the most tokens you allow for a request.'
+        MAXIMUM = 'maximum', 'The account reached your maximum while it worked.'
 
     OPEN = (State.QUEUED, State.RUNNING)
 

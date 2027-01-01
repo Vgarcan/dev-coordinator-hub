@@ -498,6 +498,7 @@ def claim(runner, body):
         'brief': '' if job.kind == Job.Kind.CARD else brief(job.project.card),
         'notes': notes_for(job), 'turn': turn(job), **desk.offer(job),
         'max_used': accounts[job.account].max_used if job.account in accounts else {},
+        'room': job.relay.room if job.relay_id else 0,
     }})
 
 

@@ -302,7 +302,8 @@ both (D-009), and you can change it:
 - At the maximum, requests wait and start by themselves when the counter restarts. Other accounts
   carry on.
 - The runner checks again right before it starts. If the program does not answer, the request waits.
-- A request that has already started is allowed to finish, so usage can go slightly over.
+- While an agent works, the runner looks again every five minutes and stops it if the account has reached the maximum. What
+  it changed until then is kept. Usage can go slightly over in those minutes.
 - Usage outside Office counts too, because the counters belong to the whole account.
 
 Codex accounts report their counters from runner 0.8.0. The runner asks the program's own local server
@@ -444,7 +445,7 @@ Every request is a conversation. Its page, and **Threads** in the menu, show wha
 what it took and what it cost.
 
 - Write at the end at any time, also when the work has finished, failed or been stopped. The team goes on from there.
-- The project manager reads your message, unless you name somebody with an @, such as `@Development look at the cart`, or
+- The project manager reads your message, or the agent whose change waits for you, unless you name somebody with an @, such as `@Development look at the cart`, or
   choose them in the list beside the box. Only that agent works, and passes it on if it needs to.
 - **Nobody, just a note** keeps what you say for the next agent and spends nothing.
 - While somebody works, what you write is read in the next step.
@@ -498,7 +499,9 @@ You choose who takes part, in what order, and the most tokens they may use toget
   The next one receives the notes, not the conversation. The last one writes the answer.
 - Office stops before the next agent when the maximum is reached, when an agent did not report its
   tokens, or after every note if you ask to read them. You then continue or end it.
-- The maximum is checked between agents. The one at work can go over it before it finishes.
+- An agent is also stopped halfway when it has used what was left, or a quarter of the maximum if less than that was left.
+  What a Claude agent writes is estimated from its length until it ends, so the figure is approximate. Codex only says what
+  it used at the end, so its agents are stopped by the maximum of their account.
 - If an agent fails or you stop it, the finished notes are kept and you can try that step again.
 - Changing an agent does not change a request that has already been sent.
 - When they finish you can go on with the thread. From then on each message wakes only one agent.

@@ -3,6 +3,8 @@
 Three things: what each file holds, tied to the version git gives it; what the owner decided; and how
 the latest requests ended. Office keeps and hands them over with ordinary code.
 """
+import re
+
 from django.db.models import Q
 from django.utils import timezone
 from django.utils.formats import date_format
@@ -10,7 +12,7 @@ from django.utils.formats import date_format
 from .models import Entry, FileNote, Job, Work
 
 FILES = 300
-FILE_CHARACTERS = 12_000
+FILE_CHARACTERS = 8_000
 ABOUT = 240
 MESSAGES = 12  # Of a thread, for who goes on with it.
 OWNER = 'The person responsible'
@@ -43,10 +45,11 @@ def learn(project, result, stale):
             FileNote.objects.update_or_create(project=project, path=values[0], defaults={'blob': values[1], 'about': about})
 
 
-def known(project, limit=FILE_CHARACTERS):
-    """The newest notes about files. The server checks each version and drops the ones that changed."""
+def known(project, limit=FILE_CHARACTERS, request=''):
+    """Notes about files: first the ones that share words with the request, then the newest. The server drops the ones that changed."""
+    words = set(re.findall(r'\w{4,}', request.lower()))
     rows, size = [], 0
-    for note in project.file_notes.all()[:FILES]:
+    for note in sorted(project.file_notes.all()[:FILES], key=lambda note: -sum(word in f'{note.path} {note.about}'.lower() for word in words)):
         size += len(note.path) + len(note.about)
         if size > limit:
             break

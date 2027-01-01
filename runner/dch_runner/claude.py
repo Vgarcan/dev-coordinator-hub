@@ -154,6 +154,16 @@ def tokens(message):
             'model': plain(max(rows, key=lambda name: rows[name].get('outputTokens') or 0), 80), **cost(rows.values())}
 
 
+def live(message):
+    """What one answer of the model has used, while it works. What it read is exact. What it wrote is only said at the end, so its length is used."""
+    body = message.get('message') if message.get('type') == 'assistant' else None
+    row = body.get('usage') if isinstance(body, dict) else None
+    if not isinstance(row, dict):
+        return None
+    new, written, cached = (row.get(name) if type(row.get(name)) is int else 0 for name in ('input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'))
+    return {'id': str(body.get('id')), 'input': new + written, 'cached': cached, 'output': len(json.dumps(body.get('content'))) // 4, 'model': plain(body.get('model') or '', 80)}
+
+
 def cost(rows):
     """What the program says it would cost at public prices, in millionths of a dollar. Nothing if it does not know them all."""
     said = [row.get('costUSD') for row in rows if row.get('costBasis') != 'unknown']
