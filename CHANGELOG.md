@@ -4,7 +4,7 @@ Every version that has been in use, newest first. Office and its runner share on
 be the [MVP](docs/ROADMAP.md), the second number grows with new features and the third with corrections.
 Each version has a Git tag, such as `v0.9.0`, so it can be looked at or put back.
 
-## 0.17.0 · not in use yet
+## 0.17.0 · 2027-01-01
 
 - Agents can make changes. Give one the permission in its page, with the phone code. It works on a copy of the project, runs
   commands there without internet, and its change waits in a branch of its own.
@@ -32,7 +32,7 @@ Update the site first and then the runner, and its service with `runner/install.
 agents can start and keeps working when memory runs out. With an earlier runner, agents only read. Database changes: `0024`,
 the changes of the agents, the permission of each one and the test command of each project, and `0025`, their pictures.
 
-## 0.16.0 · not in use yet
+## 0.16.0 · 2027-01-01
 
 - Every request is a thread, a conversation that you can go on with at any time. Write at the end of it and the team goes
   on from there, with a new maximum of tokens. Nobody has to send a new request because the last one ended.
