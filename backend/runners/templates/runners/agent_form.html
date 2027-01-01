@@ -9,7 +9,7 @@
   {% face agent.name agent.project_id 'rn-face rn-face-big' %}
   <div><strong>{{ agent.get_post_display|default:"Agent you call yourself" }}</strong><small>{% if agent.project %}{{ agent.project.title }}{% else %}Every project{% endif %}</small>
     <span class="dc-tag dc-state-{% if agent.week.running %}review{% elif agent.account.ready %}ready{% else %}blocked{% endif %}">{% if agent.week.running %}Working{% elif agent.account.ready %}Ready{% else %}Account not connected{% endif %}</span></div>
-  <dl><div><dt>Account</dt><dd>{{ agent.account.name }} · {{ agent.account.get_provider_display }}</dd></div>
+  <dl><div><dt>Account</dt><dd class="rn-by">{% brand agent.account %}{{ agent.account.name }} · {{ agent.account.get_provider_display }}</dd></div>
     <div><dt>Model</dt><dd>{{ agent.effective_model|default:"The provider's" }}</dd></div>
     <div><dt>Last 7 days</dt><dd>{% if agent.week.requests %}{{ agent.week.requests }} request{{ agent.week.requests|pluralize }}{% if agent.week|spent %} · {{ agent.week|spent }}{% endif %}{% else %}Nothing yet{% endif %}</dd></div></dl></section>{% endif %}
 <form class="dc-stack rn-main" method="post">{% csrf_token %}{{ form.non_field_errors }}

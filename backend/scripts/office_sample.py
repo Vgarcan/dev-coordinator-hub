@@ -126,11 +126,11 @@ def fill(empty, month=False):
     session.save()
     if not empty:
         home = Runner.objects.create(
-            name='home', token_sha256='0' * 64, version='0.10.1', last_seen=now + timedelta(days=1), max_minutes=30,
+            name='home', token_sha256='0' * 64, version='0.13.0', last_seen=now + timedelta(days=1), max_minutes=30,
             timeout_minutes=15, checks=[{'name': 'git', 'problem': ''}],
             places={'folder': 'projects', 'existing': ['old-website', 'work/invoices', 'work/newsletter']},
-            providers=[{'name': 'claude', 'version': '2.1', 'models': ['opus', 'sonnet', 'haiku'], 'sign_in': False},
-                       {'name': 'codex', 'version': '0.180', 'models': ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6-luna'], 'sign_in': True}])
+            providers=[{'name': 'claude', 'version': '2.1.352', 'own': True, 'previous': '2.1.340', 'latest': '2.1.358', 'models': ['opus', 'sonnet', 'haiku'], 'sign_in': False},
+                       {'name': 'codex', 'version': '0.180.0', 'own': True, 'previous': '', 'latest': '0.180.0', 'models': ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6-luna'], 'sign_in': True}])
         Runner.objects.create(name='workshop', token_sha256='1' * 64, version='0.3.0', last_seen=now - timedelta(hours=5),
                               providers=home.providers, checks=home.checks)
         claude = Account.objects.create(runner=home, name='personal', provider='claude', ready=True, in_file=True, model='sonnet', price=100,
@@ -266,6 +266,7 @@ def fill(empty, month=False):
                     plan={'session': [used, used + int(moved + chance.random())], 'week': [used, used + int(moved / 9 + chance.random())]})
         for item in Job.objects.filter(tokens_in__isnull=False):
             Job.objects.filter(pk=item.pk).update(cost=prices.cost(item.ran_on, item.tokens_in, item.tokens_cached, item.tokens_out))
+        Job.objects.filter(used_model='gpt-6-luna').update(account='studio')  # Two accounts of the same provider.
         if month:  # One with room, one nearly used and one without a budget.
             for project, part in ((shop, .45), (blog, .88)):
                 Project.objects.filter(pk=project.pk).update(weekly=round(budgets.of([project])[project.pk]['spent'] / part, -4) or 500_000)

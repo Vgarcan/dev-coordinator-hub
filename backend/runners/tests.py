@@ -236,7 +236,7 @@ class ProtocolTests(Base):
     def test_sign_in_is_handed_over_once_and_shows_only_the_provider(self):
         Account.objects.filter(pk=self.chat.pk).update(sign_in='requested', sign_in_at=timezone.now())
         Runner.objects.update(sync_wanted=True)
-        self.assertEqual(self.call('claim').json(), {'job': None, 'sync': True, 'sign_in': None, 'folder': None})
+        self.assertEqual(self.call('claim').json(), {'job': None, 'sync': True, 'sign_in': None, 'folder': None, 'back': None})
         Runner.objects.update(sync_wanted=False)
         self.assertEqual([self.call('claim').json()['sign_in'] for _ in range(2)], ['chat', None])
         good = {'account': 'chat', 'state': 'waiting', 'link': 'https://auth.openai.com/codex/device', 'code': 'ABCD-12345'}
@@ -278,9 +278,9 @@ class ProtocolTests(Base):
     def test_progress_repeats_and_cancellation(self):
         job = self.job(state='running')
         body = {'events': [{'seq': 0, 'text': 'Reads README.md'}]}
-        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': False, 'sign_in': None, 'folder': None})
+        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': False, 'sign_in': None, 'folder': None, 'back': None})
         Job.objects.update(cancel_requested=True)
-        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': True, 'sign_in': None, 'folder': None})
+        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': True, 'sign_in': None, 'folder': None, 'back': None})
         self.assertEqual(JobEvent.objects.count(), 1)
         self.assertEqual(self.call('events', {'events': [{'seq': True, 'text': 'x'}]}, key=job.pk).status_code, 400)
 
@@ -1506,7 +1506,7 @@ class SpendingTests(Base):
         # 10% of a week was worth 2 real dollars, so the whole week gives 20 and a month of 30 days gives 85.7.
         self.assertEqual((found['month'], round(found['each'], 3), found['used']), (85_714_286, .857, 2))
         page = self.client.get(self.page + '?tab=subscriptions')
-        for words in ('>personal</th>', '$100', '$2.00', '$85.71', '$0.86', 'Write it'):
+        for words in ('personal</span></th>', '$100', '$2.00', '$85.71', '$0.86', 'Write it'):
             self.assertContains(page, words)
         self.assertNotContains(page, 'id="project-scope"')  # A subscription belongs to every project.
 
@@ -1529,12 +1529,21 @@ class SpendingTests(Base):
         self.assertEqual((len(found['columns']), sum(week['known'] for week in found['columns']), found['ticks'][0]), (12, 2, 1000))
         self.assertIsNone(spending.trend(moves(500, 1000)[:1], today))
 
-    def test_each_provider_has_its_own_figures(self):
+    def test_each_account_has_its_own_figures(self):
+        """Two accounts of the same provider are two accounts."""
+        Account.objects.create(runner=self.runner, name='work', provider='claude')
         self.past(cost=3000)
-        self.past(cost=1000, model='gpt-6-luna', account='chat', accepted=True)
-        found = self.client.get(self.page).context['report']['by_provider']
-        self.assertEqual([(row['name'], row['cost'], row['share'], row['requests']) for row in found], [('Claude', 3000, 75, 1), ('ChatGPT', 1000, 25, 1)])
-        self.assertContains(self.client.get(self.page), 'By provider')
+        self.past(cost=1000, account='work', accepted=True)
+        self.past(cost=1000, account='gone', model='gpt-6-luna')
+        found = self.client.get(self.page).context['report']['by_account']
+        self.assertEqual([(row['name'], row['provider'], row['cost'], row['share'], row['each']) for row in found], [
+            ('personal', 'Claude', 3000, 60, None), ('gone', 'ChatGPT', 1000, 20, None), ('work', 'Claude', 1000, 20, 1000), ('chat', 'ChatGPT', 0, 0, None)])
+        self.assertContains(self.client.get(self.page), 'Nothing in this period', count=1)
+        # With one project chosen, only the accounts that worked on it.
+        self.assertEqual(len(self.client.get(self.page, {'project': self.project.pk}).context['report']['by_account']), 3)
+        far = Runner.objects.create(name='far')
+        Account.objects.create(runner=far, name='personal', provider='claude')
+        self.assertEqual([row['server'] for row in self.client.get(self.page).context['report']['by_account'] if row['name'] == 'personal'], ['casa', 'far'])
 
     def test_tabs_keep_the_period_and_the_project(self):
         self.past()
@@ -1553,6 +1562,69 @@ class SpendingTests(Base):
         for page in (reverse('runners:job', args=[job.pk]), reverse('runners:agents'), reverse('runners:project', args=[self.project.pk]), '/'):
             with self.subTest(page=page):
                 self.assertContains(self.client.get(page), 'D$7.9k')
+
+
+@isolated_views
+class ProgramTests(Base):
+    """Which Claude and ChatGPT programs the agents use. Office says it and can only ask for the copy from before."""
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.staff)
+        self.tell(latest='2.1.10', previous='2.1.8')
+
+    def tell(self, version='2.1.9', **values):
+        reply = self.call('sync', {'version': '0.13.0', 'accounts': [{'name': 'personal', 'provider': 'claude', 'ready': True}], 'projects': [], 'max_minutes': 15,
+                                   'providers': [{'name': 'claude', 'version': version, 'models': ['opus'], 'sign_in': False, 'own': True, **values}]})
+        self.assertEqual(reply.status_code, 200)
+        self.runner.refresh_from_db()
+
+    def go_back(self, to='2.1.8', program='claude', unlocked=True):
+        session = self.client.session
+        session['settings_unlocked_until'] = time.time() + 60 if unlocked else 0
+        session.save()
+        answer = self.client.post(reverse('runners:go-back', args=[self.runner.pk]), {'program': program, 'to': to}, follow=True)
+        self.runner.refresh_from_db()
+        return answer
+
+    def test_a_newer_one_is_announced_and_never_installed_from_here(self):
+        page = self.client.get(reverse('runners:settings'))
+        self.assertContains(page, 'dch-runner update claude')
+        self.assertContains(self.client.get(reverse('dashboard:home')), 'Claude 2.1.10 is available')
+        for latest in ('2.1.9', '2.1.8', '2.0.99', ''):
+            self.tell(latest=latest, previous='2.1.8')
+            self.assertEqual(self.runner.programs[0]['newer'], '', latest)
+        self.tell(version='2.1.9', latest='2.1.10', previous='2.1.10')  # It was left behind on purpose.
+        self.assertEqual((self.runner.programs[0]['newer'], self.runner.programs[0]['later']), ('', True))
+        self.assertNotContains(self.client.get(reverse('dashboard:home')), 'is available')
+        self.assertEqual(self.call('sync', {'version': '1', 'accounts': [], 'projects': [], 'providers': [{'name': 'claude', 'version': '1', 'latest': 5}]}).status_code, 400)
+
+    def test_going_back_needs_the_phone_code_and_a_copy_that_exists(self):
+        self.go_back(unlocked=False)
+        self.assertIsNone(self.runner.back)
+        for values in ({'to': '1.0.0'}, {'program': 'codex'}, {'to': ''}):
+            self.assertContains(self.go_back(**values), 'not on the server any more')
+            self.assertIsNone(self.runner.back)
+        self.assertContains(self.go_back(), 'Changing to 2.1.8')
+        self.assertEqual(self.call('claim').json()['back'], {'name': 'claude', 'to': '2.1.8'})
+        self.assertEqual(Client().post(reverse('runners:go-back', args=[self.runner.pk])).status_code, 302)
+        self.assertEqual(self.client.get(reverse('runners:go-back', args=[self.runner.pk])).status_code, 405)
+        self.assertTrue(Change.objects.filter(text='casa: the agents go from Claude 2.1.9 to 2.1.8.').exists())
+
+    def test_the_server_says_how_it_went(self):
+        self.go_back()
+        self.call('programs', {'name': 'claude', 'to': '1.1.1', 'error': ''})  # Not what was asked.
+        self.assertIsNotNone(self.call('claim').json()['back'])
+        self.call('programs', {'name': 'claude', 'to': '2.1.8', 'error': 'It does not start.'})
+        self.assertIsNone(self.call('claim').json()['back'])
+        self.assertContains(self.client.get(reverse('runners:settings')), 'It could not go back: It does not start.')
+        self.go_back()
+        self.call('programs', {'name': 'claude', 'to': '2.1.8', 'error': ''})
+        self.assertIsNone(self.call('claim').json()['back'])
+        # Its answer was lost, but the inventory shows that it happened.
+        self.go_back()
+        self.tell(version='2.1.8', previous='2.1.9', latest='2.1.10')
+        self.assertIsNone(self.runner.back)
 
 
 @isolated_views
@@ -1921,6 +1993,56 @@ class AlertTests(Base):
         with patch.object(alerts, 'build_opener', return_value=Answer(410)):
             self.assertContains(self.client.post(reverse('runners:device-test', args=[device.pk]), follow=True), 'has turned notifications off')
         self.assertFalse(Device.objects.exists())
+
+
+@isolated_views
+class LogoTests(Base):
+    """Which account an agent uses, at a glance."""
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.staff)
+        self.account = self.runner.accounts.get(name='personal')
+        self.link = reverse('runners:account-logo', args=[self.account.pk])
+
+    def send(self, size=(400, 100), **values):
+        out = io.BytesIO()
+        Image.new('RGBA', size, (200, 30, 30, 255)).save(out, 'PNG')
+        return self.client.post(self.link, {'logo': SimpleUploadedFile('logo.png', out.getvalue()), **values}, follow=True)
+
+    def test_each_provider_has_a_plain_mark_until_the_owner_sends_a_logo(self):
+        Agent.objects.create(name='One of Claude', account=self.account)
+        Agent.objects.create(name='One of ChatGPT', account=self.runner.accounts.get(name='chat'))
+        page = self.client.get(reverse('runners:agents'))
+        self.assertContains(page, 'rn-brand-claude')
+        self.assertContains(page, 'rn-brand-chatgpt')
+        self.assertContains(page, 'Claude · personal')
+        self.assertEqual(self.client.get(self.link).status_code, 404)
+        self.assertContains(self.send(), 'Logo of the personal account changed.')
+        with CaptureQueriesContext(connection) as queries:
+            page = self.client.get(reverse('runners:agents'))
+        self.assertNotContains(page, 'rn-brand-claude')
+        self.assertContains(page, self.link + '?v=')
+        self.assertEqual(sum('runners_logo' in row['sql'] for row in queries), 1)
+        for address in ('spending', 'settings'):
+            for tab in ('', '?tab=accounts', '?tab=subscriptions'):
+                self.assertEqual(self.client.get(reverse(f'runners:{address}') + tab).status_code, 200)
+        self.client.post(self.link, {'remove': '1'})
+        self.assertContains(self.client.get(reverse('runners:agents')), 'rn-brand-claude')
+
+    def test_a_wide_logo_is_kept_whole_on_white(self):
+        self.send()
+        kept = Image.open(io.BytesIO(self.client.get(self.link).content))
+        self.assertEqual((kept.size, kept.format), ((faces.SIDE, faces.SIDE), 'JPEG'))
+        self.assertGreater(min(kept.getpixel((96, 5))), 245)
+        self.assertGreater(kept.getpixel((2, 96))[0] - kept.getpixel((2, 96))[1], 100)
+
+    def test_only_staff_and_only_pictures(self):
+        self.assertContains(self.client.post(self.link, {}, follow=True), 'Choose a picture first.')
+        bad = self.client.post(self.link, {'logo': SimpleUploadedFile('logo.svg', b'<svg onload="alert(1)"/>')}, follow=True)
+        self.assertContains(bad, 'not a picture this site can read')
+        self.assertEqual(Client().get(self.link).status_code, 302)
+        self.assertEqual(Client().post(self.link, {'remove': '1'}).status_code, 302)
 
 
 @isolated_views

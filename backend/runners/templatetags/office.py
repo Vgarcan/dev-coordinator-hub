@@ -7,11 +7,13 @@ from django.utils import timezone
 from django.utils.formats import date_format
 from django.utils.html import format_html
 from django.utils.safestring import mark_safe
+from django.utils.text import slugify
 from markdown_it import MarkdownIt
 import nh3
 
 from .. import budgets, faces, prices
 from ..glossary import TERMS
+from ..models import Logo
 
 register = template.Library()
 # Pictures are off: loading one would tell its server that the owner is reading.
@@ -46,6 +48,24 @@ def face(context, name, project, style='rn-face', words=''):
         return format_html('<img class="{} rn-photo" src="{}?v={}" alt="" width="36" height="36">', style,
                            reverse('runners:agent-photo', args=[found[0]]), found[1])
     return format_html('<span class="{}" aria-hidden="true">{}</span>', style, words or (name or '?')[:1].upper())
+
+
+@register.simple_tag(takes_context=True)
+def brand(context, account, provider='', alone=False):
+    """The logo the owner gave an account, or a plain mark of its provider. Say `alone` where no text names the provider."""
+    request = context.get('request')
+    logos = getattr(request, 'account_logos', None)
+    if logos is None:
+        logos = dict(Logo.objects.values_list('account_id', 'mark'))
+        if request:
+            request.account_logos = logos  # One query for the whole page.
+    name = account.maker if account else provider
+    words = f'{name}, {account.name} account' if alone and account else ''
+    if account and account.pk in logos:
+        return format_html('<img class="rn-brand" src="{}?v={}" alt="{}" title="{}" width="20" height="20">',
+                           reverse('runners:account-logo', args=[account.pk]), logos[account.pk], words, words or name)
+    return format_html('<span class="rn-brand rn-brand-{}" title="{}" {}>{}</span>', slugify(name), words or name,
+                       format_html('role="img" aria-label="{}"', words) if words else mark_safe('aria-hidden="true"'), {'Claude': 'C', 'ChatGPT': 'G'}.get(name, '?'))
 
 
 @register.filter

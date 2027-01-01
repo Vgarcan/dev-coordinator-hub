@@ -6,13 +6,14 @@ import signal
 import threading
 import time
 
-from . import __version__, agent, checks, history, jail, places, projects, providers, signin
+from . import __version__, agent, checks, history, jail, places, programs, projects, providers, signin
 from .agent import AgentError, Cancelled, NoUsage
 from .config import ConfigError, load
 from .office import Office, OfficeError
 
 INVENTORY_SECONDS = 60
 REVIEW_SECONDS = 600
+LOOK_SECONDS = 86_400  # How often it asks the providers whether there is a newer program.
 LINE = re.compile(r':\d[\d,:-]*$')  # Agents often name a file with its line.
 
 
@@ -52,7 +53,8 @@ def plan_use(before, after):
 class Worker:
     def __init__(self, config):
         self.stopping = False
-        self.next_inventory = self.next_review = 0
+        self.next_inventory = self.next_review = self.next_look = 0
+        self.latest = {}
         self.ready = {}
         self.usage, self.unmetered = {}, set()
         self.providers, self.checks, self.web_accounts = [], [], []
@@ -108,6 +110,17 @@ class Worker:
         used = {window['kind']: window['used'] for window in windows}
         return all(used.get(kind, 0) < top for kind, top in job.max_used.items())
 
+    def look(self):
+        """Ask each provider which version is the newest. It installs nothing."""
+        self.next_look = time.monotonic() + LOOK_SECONDS
+        for name in providers.MODULES:
+            if programs.in_use(self.config, name):
+                try:
+                    self.latest[name] = programs.latest(name)
+                except programs.UpdateError as error:
+                    say(str(error))
+                    self.next_look = time.monotonic() + 3600
+
     def sync(self):
         self.reload()
         review = time.monotonic() >= self.next_review
@@ -115,7 +128,10 @@ class Worker:
         self.ready = {item.name: (self.ready.get(item.name) and not review)
                       or providers.signed_in(self.config, item) for item in self.config.accounts}
         if review:
-            self.providers = providers.describe(self.config)
+            if time.monotonic() >= self.next_look:
+                self.look()
+            self.providers = [{**row, **programs.state(self.config, row['name'], self.latest.get(row['name'], ''))}
+                              for row in providers.describe(self.config)]
             self.checks = [{'name': agent.plain(name, 120), 'problem': agent.plain(problem)}
                            for name, problem in checks.run(self.file)]
             self.offered = list(places.existing(self.config))
@@ -169,6 +185,8 @@ class Worker:
                     say(str(error))  # Office says by itself that there was no answer.
             self.offered = list(places.existing(self.config))
             self.next_inventory = 0  # The next round shows it, and that tells Office that it is done.
+        if isinstance(order := reply.get('back'), dict) and order.get('name') in providers.MODULES:
+            self.go_back(order['name'], str(order.get('to')))
         name = reply.get('sign_in')
         account = next((item for item in self.config.accounts if item.name == name), None)
         busy = self.signing_in.get(name)
@@ -182,6 +200,21 @@ class Worker:
 
         self.signing_in[name] = threading.Thread(target=work, daemon=True)
         self.signing_in[name].start()
+
+    def go_back(self, name, version):
+        """Office may only name the copy from before, which is already here. An agent at work ends with the one it has."""
+        say(f'Going back to {name} {agent.plain(version, 40)}, requested from Office')
+        problem = ''
+        try:
+            programs.back(self.config, name, version)
+        except (programs.UpdateError, OSError) as error:
+            problem = agent.plain(error, 200)
+            say(problem)
+        try:
+            self.office.post('programs/', {'name': name, 'to': version, 'error': problem})
+        except OfficeError as error:
+            say(str(error))  # The next inventory shows which one is in use.
+        self.next_inventory = self.next_review = 0
 
     def execute(self, job, count):
         """Run one job. Office chose names, this host decides what they mean."""

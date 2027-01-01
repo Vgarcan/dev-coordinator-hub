@@ -4,8 +4,8 @@ from pathlib import Path
 import subprocess
 import sys
 
-from . import __version__, checks, jail, places, projects, providers, setup
-from .config import ConfigError, default_path, load
+from . import __version__, checks, jail, places, programs, projects, providers, setup
+from .config import PROVIDERS, ConfigError, default_path, load
 from .office import Office, OfficeError
 from .worker import run
 
@@ -48,6 +48,39 @@ def login(path, options):
     print('Signed in. Office will show it within a minute.' if providers.signed_in(config, account)
           else 'The account is still signed out.')
     return code
+
+
+def update(path, options):
+    config = load(path)
+    try:
+        config = config.with_web_accounts(Office(config.office_url, config.token).post('hello/', {}).get('accounts'))
+    except OfficeError as error:
+        print(f'Office did not answer, so the accounts added there are not checked: {error}')
+    failed = False
+    for name in [options.program] if options.program else PROVIDERS:
+        title, program = programs.TITLES[name], programs.in_use(config, name)
+        if not program and not options.program:
+            continue
+        try:
+            if options.look:
+                now, newest = programs.version_of(config, name, program) if program else '', programs.latest(name)
+                before = programs.own_copies(config.state_dir, name)[1]
+                print(f'{title}: {now or "not installed"}' + (f' · {newest} is available' if newest != now and not programs.newer(now, newest) else ' · the newest one')
+                      + (f' · {before} is kept to go back' if before else ''))
+            else:
+                programs.update(config, name, options.release)
+        except (programs.UpdateError, OSError) as error:
+            print(f'{title}: {error}', file=sys.stderr)
+            failed = True
+    return int(failed)
+
+
+def back(path, options):
+    try:
+        print(f'The agents use {programs.TITLES[options.program]} {programs.back(load(path), options.program)} from now on.')
+    except programs.UpdateError as error:
+        print(f'Error: {error}', file=sys.stderr)
+        return 1
 
 
 def doctor(path, options):
@@ -116,17 +149,25 @@ def main(argv=None):
     item = commands.add_parser('login', help='signs in to an account, in this terminal')
     item.add_argument('account')
     commands.add_parser('doctor', help='checks this server')
+    item = commands.add_parser('update', help='updates the Claude and Codex programs the agents use')
+    item.add_argument('program', nargs='?', choices=PROVIDERS)
+    item.add_argument('--look', action='store_true', help='only says whether there is a newer one')
+    item.add_argument('--release', metavar='VERSION', help='a version other than the newest one')
+    item = commands.add_parser('back', help='uses again the copy of a program from before the last update')
+    item.add_argument('program', choices=PROVIDERS)
     item = commands.add_parser('run', help='works in this terminal until stopped')
     item.add_argument('--once', action='store_true', help='a single round')
     item = commands.add_parser('service', help='keeps it running as a service of this user')
     item.add_argument('--show', action='store_true', help='shows the unit without installing it')
     options = parser.parse_args(argv)
+    if options.command == 'update' and options.release and not options.program:
+        parser.error('say which program that version is of')
     path = Path(options.config).expanduser().absolute() if options.config else default_path()
     try:
         if options.command == 'run':
             return run(load(path), once=options.once)
         return {'setup': install, 'pair': pair, 'scan': scan, 'allow': allow, 'projects': projects_folder, 'login': login,
-                'doctor': doctor, 'service': service}[options.command](path, options)
+                'doctor': doctor, 'service': service, 'update': update, 'back': back}[options.command](path, options)
     except (ConfigError, OfficeError, jail.JailError) as error:
         print(f'Error: {error}', file=sys.stderr)
         return 1

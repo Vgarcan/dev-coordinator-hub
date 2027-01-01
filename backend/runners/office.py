@@ -110,7 +110,7 @@ def attention(project=None):
     def add(state, title, text, action, url, who='', where=None):
         found.append({'state': state, 'title': title, 'text': text, 'action': action, 'url': url, 'who': who, 'project': where})
 
-    settings_page = reverse('runners:settings')
+    settings_page, updates = reverse('runners:settings'), []
     for runner in Runner.objects.exclude(token_sha256=None):
         if runner.last_seen and not runner.online:
             add('failed', f'{runner.name} is not responding', 'It may be off or without internet. Requests will wait.', 'See server', settings_page + '?tab=servers')
@@ -122,6 +122,7 @@ def attention(project=None):
             # Accounts have their own notice below.
             for check in [item for item in runner.problems if not item['name'].startswith('Account ')][:1]:
                 add('blocked', f'Check {runner.name}', check['name'], 'See server', settings_page + '?tab=servers')
+            updates += [(runner, row) for row in runner.programs if row['newer']]
     summaries, relays, questions = (found[:shown] for found, shown in decisions_pending(project))
     for job in summaries:
         add('review', f'Summary of {job.project.title} ready', 'Read it and decide whether to save it.', 'Review', reverse('runners:job', args=[job.pk]))
@@ -156,6 +157,9 @@ def attention(project=None):
     for job in latest.values():
         if job.state == Job.State.FAILED and not (job.relay_id and job.relay.ended):
             add('failed', f'The request on {job.project.title} failed', FIXES[job.error][0], 'What to do', job.url)
+    for runner, row in updates:  # It can always wait, so it goes last.
+        add('ready', f'{row["title"]} {row["newer"]} is available', f'Agents on {runner.name} use {row["version"]}. Nothing changes until you update it.',
+            'How to update', settings_page + f'?tab=servers#programs-{runner.pk}')
     return found
 
 

@@ -354,7 +354,7 @@ def check_office(browser, address, session):
     expect(page.locator('#project-scope option:checked')).to_have_text('shop')
     page.locator('#project-scope').select_option(index=0)
     expect(work).to_have_attribute('href', '/tasks/')
-    expect(main.locator('#totals')).to_contain_text('7 to look at')
+    expect(main.locator('#totals')).to_contain_text('8 to look at')  # One is a newer Claude, which only the terminal installs.
 
     # Filters, search and the answer in place.
     bottom.get_by_text('Work').click()
@@ -759,7 +759,8 @@ def check_spending(browser, address, session):
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (part, width)
             page.screenshot(path=EVIDENCE / f'spending-{part}-{width}.png', full_page=True)
     page.goto(address + '/runners/spending/')
-    expect(main.locator('#providers')).to_contain_text('ChatGPT')
+    for name in ('personal', 'chat', 'studio'):  # Two of them are ChatGPT, and each one has its own figures.
+        expect(main.locator('#accounts strong').get_by_text(name, exact=True)).to_have_count(1)
     # The subscriptions fit at every width: a table on a computer, cards on a phone. Nothing hides on the right.
     page.goto(address + '/runners/spending/?tab=subscriptions')
     for width in (320, 390, 768, 861, 1024, 1280):

@@ -54,6 +54,8 @@ class Runner(models.Model):
     checks = models.JSONField(default=list, blank=True)
     # The folder where it may start projects, and the names of the ones it could link. Empty when its owner chose none.
     places = models.JSONField(null=True, blank=True)
+    # The program the owner wants to go back to and to which version, or why it could not be.
+    back = models.JSONField(null=True, blank=True)
     sync_wanted = models.BooleanField(default=False)
     last_seen = models.DateTimeField(null=True, blank=True)
     created = models.DateTimeField(auto_now_add=True)
@@ -76,6 +78,22 @@ class Runner(models.Model):
     @property
     def outdated(self):
         return bool(self.version) and not self.at_least(OLDEST_RUNNER)
+
+    @property
+    def programs(self):
+        """The official programs its agents use, whether there is a newer one and whether there is one to go back to."""
+        def order(version):
+            number, _, trial = version.partition('-')
+            return [int(part) if part.isdigit() else 0 for part in number.split('.')], not trial
+        found = []
+        for row in self.providers:
+            latest, before, asked = row.get('latest', ''), row.get('previous', ''), self.back if self.back and self.back['name'] == row['name'] else {}
+            if row.get('version'):
+                found.append({**row, 'title': Provider(row['name']).label if row['name'] in Provider.values else row['name'],
+                              'newer': latest if latest and latest != before and order(latest) > order(row['version']) else '',
+                              'later': bool(before) and order(before) > order(row['version']),
+                              'going': bool(asked) and not asked.get('problem'), 'problem': asked.get('problem', '')})
+        return found
 
     @property
     def relays(self):
@@ -131,6 +149,11 @@ class Account(models.Model):
 
     def __str__(self):
         return f'{self.name} ({self.get_provider_display()}, {self.runner})'
+
+    @property
+    def maker(self):
+        """Its provider in one word."""
+        return {'claude': 'Claude', 'codex': 'ChatGPT'}[self.provider]
 
     @property
     def signing_in(self):
@@ -235,6 +258,14 @@ class Photo(models.Model):
     agent = models.OneToOneField(Agent, related_name='photo', on_delete=models.CASCADE)
     image = models.BinaryField()
     mark = models.CharField(max_length=12)  # Changes with the picture, so browsers ask for the new one.
+
+
+class Logo(models.Model):
+    """What the owner chose to tell an account apart. It stays here: this project does not ship the logos of the providers."""
+
+    account = models.OneToOneField(Account, related_name='logo', on_delete=models.CASCADE)
+    image = models.BinaryField()
+    mark = models.CharField(max_length=12)
 
 
 class Change(models.Model):

@@ -2,7 +2,7 @@
 {% load office l10n %}
 {% block title %}Spending · {{ site_name }}{% endblock %}
 {% block content %}
-<header class="dc-page-head"><div><h1>Spending</h1><p>Where the work of your agents went, in Office dollars.{% why 'dollars' %}</p></div>{% if tab != 'subscriptions' %}{% include 'dashboard/_project_scope.html' %}{% endif %}</header>
+<header class="dc-page-head"><div><h1>Spending</h1><p>Where the work of your agents went, in Office dollars (D$). D$1M is work worth one real dollar. It is not a bill.{% why 'dollars' %}</p></div>{% if tab != 'subscriptions' %}{% include 'dashboard/_project_scope.html' %}{% endif %}</header>
 {% include 'runners/_tabs.html' %}
 <nav class="rn-periods" aria-label="Period">{% for key, label in periods %}<a class="dc-button" href="{% querystring period=key %}" {% if key == period %}aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</nav>
 <div class="dc-stack">
@@ -32,12 +32,13 @@
           <span class="rn-read"><strong>{{ column.total|dollars }}</strong> <em>{{ column.when }}</em>{% for part in column.parts %}<span><i class="rn-hue{{ part.family }}"></i>{{ part.cost|dollars }} {{ part.name }}</span>{% endfor %}</span></li>{% endfor %}</ol></div></div>
     <details class="rn-more"><summary>See it as a table</summary><div class="rn-scroll"><table class="rn-table"><thead><tr><th>{% if period == '90' %}Week{% else %}Day{% endif %}</th>{% for item in report.chart.legend %}<th>{{ item.name }}</th>{% endfor %}<th>Total</th></tr></thead>
       <tbody>{% for column in report.chart.columns reversed %}{% if column.total %}<tr><th>{{ column.when }}</th>{% for item in report.chart.legend %}<td>{% for part in column.parts %}{% if part.family == item.family %}{{ part.cost|dollars }}{% endif %}{% endfor %}</td>{% endfor %}<td>{{ column.total|dollars }}</td></tr>{% endif %}{% endfor %}</tbody></table></div></details></section>
-  <section class="dc-panel" id="providers"><header class="dc-panel-head"><h2>By provider</h2></header><div class="rn-providers">
-    {% for row in report.by_provider %}<div class="rn-bar"><span><span class="rn-copy"><strong>{{ row.name }}</strong><small>{{ row.share }}% of the total · {{ row.steps }} step{{ row.steps|pluralize }}</small></span><b>{{ row.cost|dollars }}</b></span>
+  <section class="dc-panel" id="accounts"><header class="dc-panel-head"><h2>By account</h2><a href="{% url 'runners:spending' %}?tab=subscriptions">See what each one gives →</a></header><div class="rn-weeks">
+    {% for row in report.by_account %}<div class="rn-block"><div class="rn-between">{% brand row.account row.provider %}<span class="rn-copy"><strong>{{ row.name }}</strong><small>{{ row.provider }}{% if row.server %} · {{ row.server }}{% endif %}</small></span><b>{{ row.cost|dollars }}</b></div>
       <svg width="100%" height="10" aria-hidden="true"><rect class="rn-fill" x="-4" width="{{ row.share }}%" height="10" rx="4"/></svg>
-      <dl class="rn-now">{% if row.average is not None %}<div><dt>Each request</dt><dd>{{ row.average|dollars }}</dd></div>{% endif %}<div><dt>Each useful answer</dt><dd>{% if row.each is not None %}{{ row.each|dollars }}{% else %}–{% endif %}</dd></div>
+      {% if row.steps %}<p class="rn-help">{{ row.share }}% of the total · {{ row.steps }} step{{ row.steps|pluralize }}</p>
+      <dl class="rn-now"><div><dt>Each request</dt><dd>{% if row.average is not None %}{{ row.average|dollars }}{% else %}–{% endif %}</dd></div><div><dt>Each useful answer</dt><dd>{% if row.each is not None %}{{ row.each|dollars }}{% else %}–{% endif %}</dd></div>
         <div><dt>Useful</dt><dd>{% if row.marked %}{{ row.useful }} of {{ row.marked }}{% else %}None marked{% endif %}</dd></div></dl>
-      <p class="rn-help">{% if row.accounts|length > 1 %}Accounts{% else %}Account{% endif %}: {% for account in row.accounts %}{{ account.name }} {{ account.cost|dollars }}{% if not forloop.last %} · {% endif %}{% endfor %}</p></div>{% endfor %}</div></section>
+      <p class="rn-help">{% for model in row.models %}{{ model.name }} {{ model.cost|dollars }}{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% else %}<p class="rn-help">Nothing in this period.</p>{% endif %}</div>{% endfor %}</div></section>
   <div class="rn-even"><div class="dc-stack">
     {% if not selected_project %}<section class="dc-panel" id="projects"><header class="dc-panel-head"><h2>By project</h2></header>{% include 'runners/_bars.html' with rows=report.by_project %}</section>{% endif %}
     <section class="dc-panel" id="kinds"><header class="dc-panel-head"><h2>What it was spent on</h2></header>

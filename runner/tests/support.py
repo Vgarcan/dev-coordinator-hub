@@ -3,12 +3,15 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+from unittest.mock import patch
+from urllib.error import URLError
 
-from dch_runner import config, jail
+from dch_runner import config, jail, programs
 
 FAKE = Path(__file__).with_name('fake_claude.sh')
 FAKE_CODEX = Path(__file__).with_name('fake_codex.sh')
 TOKEN = 't' * 43
+patch.object(programs, 'urlopen', side_effect=URLError('no internet in the tests')).start()
 
 
 def git(folder, *args):

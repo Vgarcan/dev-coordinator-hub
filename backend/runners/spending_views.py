@@ -4,7 +4,7 @@ from django.shortcuts import get_object_or_404, render
 from django.views.decorators.http import require_POST
 
 from . import budgets, prices, spending, tabs
-from .models import Job
+from .models import Account, Job
 from .office import active_projects, scoped, selected
 from .views import back
 
@@ -16,7 +16,8 @@ TABS = {'overview': 'Where it went', 'models': 'Compare', 'subscriptions': 'Subs
 def index(request):
     project, period, tab = selected(request), request.GET.get('period', ''), tabs.chosen(request, TABS)
     period = period if period in spending.PERIODS else '30'
-    found = {'subscriptions': spending.subscriptions(period)} if tab == 'subscriptions' else {'report': spending.report(scoped(project), period)}
+    found = {'subscriptions': spending.subscriptions(period)} if tab == 'subscriptions' else {
+        'report': spending.report(scoped(project), period, Account.objects.select_related('runner'), idle=not project)}
     if tab == 'overview':
         weeks = budgets.of([project] if project else active_projects()).values()
         found['weeks'] = sorted((row for row in weeks if row['top'] or row['spent']), key=lambda row: (-row['percent'], -row['spent']))

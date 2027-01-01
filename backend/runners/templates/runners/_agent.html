@@ -1,6 +1,7 @@
 {% load office %}<a class="dc-event dc-act" href="{% url 'runners:agent' agent.pk %}">
     {% face agent.name agent.project_id 'dc-record-icon' %}
     <span class="dc-record-copy"><strong>{{ agent.name }}</strong>
-      <small>{{ agent.effective_model|default:"provider's model" }}{% if agent.effort %} · {{ agent.get_effort_display|lower }} effort{% endif %} · {{ agent.account.name }} account{% if agent.week.requests %} · {% if agent.week|spent %}{{ agent.week|spent }} in {% endif %}{{ agent.week.requests }} request{{ agent.week.requests|pluralize }}{% endif %}</small>
+      <span class="rn-by">{% brand agent.account %}{{ agent.account.maker }} · {{ agent.account.name }}</span>
+      <small>{{ agent.effective_model|default:"provider's model" }}{% if agent.effort %} · {{ agent.get_effort_display|lower }} effort{% endif %}{% if agent.week.requests %} · {% if agent.week|spent %}{{ agent.week|spent }} in {% endif %}{{ agent.week.requests }} request{{ agent.week.requests|pluralize }}{% endif %}</small>
       {% if agent.purpose %}<small>{{ agent.purpose|truncatechars:120 }}</small>{% elif agent.post == 'manager' %}<small>Talks with you and passes the work to the departments.</small>{% elif agent.instructions %}<small>{{ agent.instructions|truncatechars:80 }}</small>{% endif %}</span>
     <span class="dc-tag dc-state-{% if agent.week.running %}review{% elif agent.account.ready %}ready{% else %}blocked{% endif %}">{% if agent.week.running %}Working{% elif agent.account.ready %}Ready{% else %}Account not connected{% endif %}</span></a>

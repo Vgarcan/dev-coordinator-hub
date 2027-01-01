@@ -1,11 +1,11 @@
-"""The photo of each agent, shown wherever that agent speaks. What is kept is a small square made here, never the file sent."""
+"""The photo of each agent and the logo of each account. What is kept is a small square made here, never the file sent."""
 from hashlib import sha256
 from io import BytesIO
 import warnings
 
 from PIL import Image, ImageOps
 
-from .models import Photo
+from .models import Logo, Photo
 
 SIDE = 192
 MOST_BYTES, MOST_PIXELS = 15_000_000, 60_000_000
@@ -16,8 +16,11 @@ class PhotoError(Exception):
     """In the owner's words."""
 
 
-def square(upload):
-    """Read the picture, turn it the right way up and cut a small square. Its place, date and other data are left behind."""
+def square(upload, whole=False):
+    """Read the picture, turn it the right way up and cut a small square. Its place, date and other data are left behind.
+
+    A logo is kept whole, on white. A photo is cut around the face.
+    """
     if getattr(upload, 'size', 0) > MOST_BYTES:
         raise PhotoError('That picture is too big. Choose one under 15 MB.')
     try:
@@ -28,7 +31,7 @@ def square(upload):
                 raise PhotoError('That picture has too many pixels. Choose a smaller one.')
             picture.draft('RGB', (SIDE * 2, SIDE * 2))  # A JPEG is then read at a fraction of its size.
             picture = ImageOps.exif_transpose(picture).convert('RGBA')
-            picture = ImageOps.fit(picture, (SIDE, SIDE), centering=(.5, .4))
+            picture = ImageOps.pad(picture, (SIDE, SIDE), color=(255, 255, 255, 0)) if whole else ImageOps.fit(picture, (SIDE, SIDE), centering=(.5, .4))
     except PhotoError:
         raise
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError, Image.DecompressionBombWarning):
@@ -43,6 +46,11 @@ def square(upload):
 def save(agent, upload):
     data = square(upload)
     Photo.objects.update_or_create(agent=agent, defaults={'image': data, 'mark': sha256(data).hexdigest()[:12]})
+
+
+def save_logo(account, upload):
+    data = square(upload, whole=True)
+    Logo.objects.update_or_create(account=account, defaults={'image': data, 'mark': sha256(data).hexdigest()[:12]})
 
 
 def known():

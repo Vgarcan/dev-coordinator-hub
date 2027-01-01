@@ -247,11 +247,14 @@ def sync(runner, body):
         'providers': [{
             'name': text(row, 'name', 20), 'version': text(row, 'version', 40, required=False),
             'models': [text({'model': item}, 'model', 80) for item in rows(row, 'models', 40)],
-            'sign_in': row.get('sign_in') is True,
+            'sign_in': row.get('sign_in') is True, 'own': row.get('own') is True,
+            **{name: text(row, name, 40, required=False) for name in ('latest', 'previous')},
         } for row in rows(body, 'providers', 10)] if 'providers' in body else [],
         'checks': [{'name': text(row, 'name', 120), 'problem': text(row, 'problem', 300, required=False)}
                    for row in rows(body, 'checks', 200)] if 'checks' in body else [],
     }
+    if runner.back and any(row['name'] == runner.back['name'] and row['version'] == runner.back['to'] for row in state['providers']):
+        state['back'] = None  # It is already there, even if its answer was lost.
     with transaction.atomic():
         if any(getattr(runner, name) != value for name, value in state.items()):
             Runner.objects.filter(pk=runner.pk).update(**state)
@@ -322,6 +325,26 @@ def wanted_start(runner):
     return None
 
 
+def wanted_back(runner):
+    """Hand over the version of a program to go back to. It names one the server said it has, so asking twice is harmless."""
+    asked = runner.back
+    return {'name': asked['name'], 'to': asked['to']} if asked and not asked.get('problem') else None
+
+
+def errands(runner):
+    """What the server does beside any job."""
+    return {'sign_in': wanted_sign_in(runner), 'folder': wanted_start(runner), 'back': wanted_back(runner)}
+
+
+@runner_view
+def programs(runner, body):
+    """Whether going back to the earlier copy of a program worked."""
+    name, version, problem = text(body, 'name', 20), text(body, 'to', 40), text(body, 'error', 200, required=False)
+    if runner.back and (runner.back['name'], runner.back['to']) == (name, version):
+        Runner.objects.filter(pk=runner.pk).update(back={**runner.back, 'problem': problem} if problem else None)
+    return JsonResponse({'ok': True})
+
+
 @runner_view
 def folders(runner, body):
     """Why a requested project could not be started or linked. When it works, the project appears by itself."""
@@ -358,7 +381,7 @@ def sign_in(runner, body):
 @runner_view
 def claim(runner, body):
     """Hand over the oldest queued job. A runner works on one job at a time."""
-    reply = {'job': None, 'sync': runner.sync_wanted, 'sign_in': wanted_sign_in(runner), 'folder': wanted_start(runner)}
+    reply = {'job': None, 'sync': runner.sync_wanted, **errands(runner)}
     mine = Job.objects.filter(project__runner=runner)
     desk.wake(runner)
     if not mine.filter(state__in=Job.OPEN).exists():
@@ -411,7 +434,7 @@ def events(runner, body, key):
         entries.append(JobEvent(job=job, seq=seq, text=text(row, 'text', 500)))
     if entries:
         JobEvent.objects.bulk_create(entries, ignore_conflicts=True)
-    return JsonResponse({'cancel': job.cancel_requested, 'sign_in': wanted_sign_in(runner), 'folder': wanted_start(runner)})
+    return JsonResponse({'cancel': job.cancel_requested, **errands(runner)})
 
 
 @runner_view

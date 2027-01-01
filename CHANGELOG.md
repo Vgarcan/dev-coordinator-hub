@@ -4,6 +4,19 @@ Every version that has been in use, newest first. Office and its runner share on
 be the [MVP](docs/ROADMAP.md), the second number grows with new features and the third with corrections.
 Each version has a Git tag, such as `v0.9.0`, so it can be looked at or put back.
 
+## 0.13.0 · 2027-01-01
+
+- The agents can have their own copies of Claude and Codex, apart from the ones in the terminal. Office says when there
+  is a newer one, `dch-runner update` brings it and checks it before any agent uses it, and the copy from before can be
+  put back from Settings with the phone code. Nothing can be installed from the web.
+- Spending by account in place of by provider: each subscription has its own figures, also when several are from the
+  same provider.
+- Each agent shows which account it uses, with a mark of its provider. An account can have its own logo: choose it in
+  Settings, under Accounts.
+- Spending says what an Office dollar is without opening the help.
+
+Database changes: `0018`, the version of a program to go back to, and `0019`, the logo of an account.
+
 ## 0.12.0 · 2026-12-31
 
 - A weekly budget for each project, in Office dollars. It starts again every Monday, and you can add to it for one week

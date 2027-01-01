@@ -41,6 +41,7 @@ Manual sign-in happens in a trusted SSH session as the same non-root OS account 
 - Separate coordinator credentials from model execution environments. Agents must not be able to read the coordinator's GitHub control token.
 - Clone only approved repository origins, verify expected refs, and never execute unchecked installation hooks on import.
 - Use separate worktrees/sandboxes, bounded CPU/memory/time, limited disk access and restricted network egress appropriate to the task.
+- Updates of the official provider programs are installed only from the host's terminal, never by the site or by an agent. The site may only ask for the copy that the host already has, after reauthentication (D-048).
 - No automatic destructive commands, pushing to protected branches, merge to main, production deploy or privileged package install.
 
 ## GitHub and prompt injection

@@ -123,6 +123,8 @@ Everything else is done in Office. These commands remain for specific cases:
 | `dch-runner login ACCOUNT` | Sign in to Claude |
 | `dch-runner pair` | Connect a revoked server again |
 | `dch-runner doctor` | Check everything from the terminal |
+| `dch-runner update` | Update the Claude and Codex programs the agents use. See [Updates](#updates-of-claude-and-codex) |
+| `dch-runner back PROGRAM` | Use again the copy of `claude` or `codex` from before its last update |
 | `dch-runner scan` | List the user's repositories |
 | `dch-runner service` | Create the service again |
 
@@ -130,6 +132,35 @@ Without systemd, use `dch-runner run` with the process manager you prefer.
 
 Away from home, connect over SSH through a private network such as Tailscale. Do not publish the SSH
 port or add a terminal to Office.
+
+### Updates of Claude and Codex
+
+The agents can have their own copy of each program, apart from the one in your terminal. Until the first
+`dch-runner update` they share it, so an update in the terminal reaches them without any check.
+
+```bash
+dch-runner update --look              # only says whether there is a newer one
+dch-runner update                     # both programs
+dch-runner update claude              # one of them
+dch-runner update claude --release 2.1.358
+dch-runner back claude                # the copy from before
+```
+
+- **Only this terminal installs.** Office says when there is a newer one, in the cockpit and in Settings, under
+  Servers. It has no button and no address to install anything, and no model takes part.
+- The server asks each provider once a day which version is the newest. For Claude it is the stable channel. A model
+  that has just come out may need a later one: bring it with `--release`.
+- Programs come from `downloads.claude.ai` and `releases.openai.com`, the addresses their own installers use, and must
+  have the SHA-256 that the provider publishes there. This detects a broken download, not a provider that has been
+  attacked.
+- Before any agent uses it, the new one is tried in the sandbox: it starts, still has the options Office needs, lists
+  its models, and each account is still signed in and says how much is used. None of this calls a model. If something
+  fails, the agents keep the one they had. It cannot tell whether the answers are as good as before.
+- An agent at work ends with the program it began with.
+- The copy from before is kept, about 300 MB each. **Go back** in Settings uses it again and asks for the phone code.
+  Office may only name the copy the server already has. Going back may ask you to sign in again, if the newer program
+  changed how it keeps the session.
+- Copies live in `programs`, inside `state_dir`. Delete that folder to share the program of the terminal again.
 
 ### Provider programs
 
@@ -235,6 +266,13 @@ Open an agent and choose a picture under **Photo**: JPEG, PNG or WebP, up to 15 
 agent works or writes to you, and in its notices. Office cuts a square of 192 pixels, keeps only that and
 forgets the original, with its place and date. An agent without a photo shows its initial.
 
+### Logos of the accounts
+
+Each agent shows the account it uses, with a plain mark: **C** for Claude and **G** for ChatGPT. To tell several accounts
+apart, give each one a logo in Settings, Accounts, **Logo**: JPEG, PNG or WebP, kept whole on white. This repository does
+not include the logos of the providers, because both ask for permission to use them. What you choose stays in your
+database.
+
 ### Usage and limits
 
 Settings and the cockpit show how much of each plan is used, in its 5-hour and weekly counters. The
@@ -257,7 +295,7 @@ you want to use it.
 
 #### Spending
 
-**Spending** shows where the work went by day, provider, project, agent and model. Office works it out from what each
+**Spending** shows where the work went by day, account, project, agent and model. Office works it out from what each
 step reported, so opening it uses no tokens. **Compare** puts the models side by side.
 
 - Amounts are in **Office dollars (D$)**: one million is one real dollar at the provider's public price. You are

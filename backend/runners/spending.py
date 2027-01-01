@@ -87,8 +87,8 @@ def group(rows):
     found = {}
     for job in rows:
         found.setdefault(job.relay_id or job.pk, []).append(job)
-    return [{'last': jobs[-1], 'cost': sum(job.cost or 0 for job in jobs), 'model': max(jobs, key=lambda job: job.cost or 0).ran_on,
-             'seconds': sum((job.finished - job.started).total_seconds() for job in jobs), 'useful': jobs[-1].accepted} for jobs in found.values()]
+    return [{'last': jobs[-1], 'cost': sum(job.cost or 0 for job in jobs), 'model': (most := max(jobs, key=lambda job: job.cost or 0)).ran_on,
+             'account': (most.project.runner_id, most.account), 'seconds': sum((job.finished - job.started).total_seconds() for job in jobs), 'useful': jobs[-1].accepted} for jobs in found.values()]
 
 
 def worth(requests):
@@ -98,16 +98,25 @@ def worth(requests):
     return {'marked': len(marked), 'useful': useful, 'each': round(sum(item['cost'] for item in marked) / useful) if useful else None}
 
 
-def providers(rows, requests):
-    """Claude against ChatGPT: what each took, with which accounts, and what its answers cost."""
-    found = spread(rows, lambda job: prices.provider(job.ran_on))
-    total = sum(row['cost'] for row in found)
-    for row in found:
-        own = [item for item in requests if prices.provider(item['model']) == row['name']]
-        row.update(worth(own), share=round(100 * row['cost'] / total), requests=len(own),
-                   average=round(sum(item['cost'] for item in own) / len(own)) if own else None,
-                   accounts=spread([job for job in rows if prices.provider(job.ran_on) == row['name']], lambda job: job.account))
-    return found
+def accounts(rows, requests, known, idle):
+    """What each account took and what its answers cost. With `idle`, accounts without work are there too, so that none is forgotten."""
+    def whose(job):
+        return job.project.runner_id, job.account
+    names = {(item.runner_id, item.name): item for item in known}
+    several = len({runner for runner, _ in names} | {job.project.runner_id for job in rows}) > 1
+    found = {whose(job): [] for job in rows} | {key: [] for key in names if idle and key not in {whose(job) for job in rows}}
+    for job in rows:
+        found[whose(job)].append(job)
+    total, shown = sum(job.cost or 0 for job in rows), []
+    for key, jobs in found.items():
+        own, cost = [item for item in requests if item['account'] == key], sum(job.cost or 0 for job in jobs)
+        shown.append({
+            **worth(own), 'name': key[1], 'account': names.get(key), 'cost': cost, 'steps': len(jobs), 'share': round(100 * cost / total) if total else 0,
+            'provider': names[key].maker if key in names else prices.provider(jobs[0].ran_on),
+            'server': (names[key].runner.name if key in names else jobs[0].project.runner.name) if several else '',
+            'average': round(sum(item['cost'] for item in own) / len(own)) if own else None,
+            'models': spread(jobs, lambda job: prices.label(job.ran_on))})
+    return sorted(shown, key=lambda row: (-row['cost'], row['name'].lower()))
 
 
 def models(requests):
@@ -191,12 +200,12 @@ def subscriptions(period):
     return found
 
 
-def report(jobs, period):
+def report(jobs, period, known=(), idle=True):
     """Everything the page shows for one period."""
     today, weekly = timezone.localdate(), period == '90'
     first = today - timedelta(days=int(period) - 1)
     first -= timedelta(days=first.weekday() if weekly else 0)
-    rows = list(ran(jobs, timezone.make_aware(datetime.combine(first, time.min))).select_related('project').defer('result', 'instructions'))
+    rows = list(ran(jobs, timezone.make_aware(datetime.combine(first, time.min))).select_related('project__runner').defer('result', 'instructions'))
     requests, kinds = group(rows), [0, 0, 0]
     priced = [item for item in requests if item['cost']]  # The rest would only make the averages look low.
     for job in rows:
@@ -208,7 +217,7 @@ def report(jobs, period):
     return {
         'total': total, 'steps': len(rows), 'requests': len(requests), 'average': round(total / len(priced)) if priced else None,
         'worth': worth(priced), 'chart': chart(rows, first, today, weekly) if total else None,
-        'by_provider': providers(rows, priced),
+        'by_account': accounts(rows, priced, known, idle),
         'by_project': spread(rows, lambda job: job.project_id, lambda job: job.project.title),
         'by_agent': spread(rows, lambda job: (job.project_id, job.agent), lambda job: job.agent or 'No agent'),
         'by_model': spread(rows, lambda job: prices.label(job.ran_on)),

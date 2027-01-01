@@ -7,15 +7,16 @@ from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from . import copies, lists, tabs
+from . import copies, faces, lists, tabs
 from .api import PAIRING, PAIRING_SECONDS
 from .confirm import SECONDS, needs_code, unlock, unlocked
-from .models import Account, Change, Job, Project, Provider, Runner
+from .models import Account, Change, Job, Logo, Project, Provider, Runner
 from .templatetags.office import ago
 
 NAME = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}')
@@ -51,7 +52,7 @@ def model_choices():
 
 @staff_member_required
 def index(request):
-    runners = list(Runner.objects.prefetch_related('projects', 'accounts__agents__project'))
+    runners = list(Runner.objects.prefetch_related('projects', 'accounts__agents__project', 'accounts__logo'))
     accounts = [account for runner in runners for account in runner.accounts.all()]
     for account in accounts:
         account.suggestions = account.program.get('models', [])
@@ -148,6 +149,21 @@ def update_runner(request, pk):
 
 @staff_member_required
 @require_POST
+@needs_code
+def go_back(request, pk):
+    """Use again the copy of a program from before its last update. It is already on the server, so nothing is installed."""
+    runner = get_object_or_404(Runner, pk=pk)
+    row = next((row for row in runner.programs if row['name'] == request.POST.get('program') and row.get('previous')), None)
+    if not row or row['previous'] != request.POST.get('to') or not runner.token_sha256:
+        messages.error(request, 'That copy is not on the server any more.')
+    else:
+        Runner.objects.filter(pk=pk).update(back={'name': row['name'], 'to': row['previous']})
+        note(request, f'{runner.name}: the agents go from {row["title"]} {row["version"]} to {row["previous"]}.')
+    return back('servers')
+
+
+@staff_member_required
+@require_POST
 def revoke(request, pk):
     """Closing access never needs the phone code."""
     runner = get_object_or_404(Runner, pk=pk)
@@ -218,6 +234,26 @@ def update_account(request, pk):
     limits = [f'{words} {value}%' for words, value in (('5 hours', session), ('week', week)) if value]
     note(request, f'Account {account.name}: default model is {model or "the provider's"}, '
                   f'maximum: {", ".join(limits) or "none"}.')
+    return back('accounts')
+
+
+@staff_member_required
+def logo(request, pk):
+    """The logo of an account. Sending the form changes it or takes it away. Like a photo, it changes nothing that agents do."""
+    account = get_object_or_404(Account, pk=pk)
+    if request.method != 'POST':
+        return HttpResponse(bytes(get_object_or_404(Logo, account=account).image), content_type='image/jpeg')
+    if 'remove' in request.POST:
+        Logo.objects.filter(account=account).delete()
+        note(request, f'Logo of the {account.name} account removed.')
+    elif 'logo' not in request.FILES:
+        messages.error(request, 'Choose a picture first.')
+    else:
+        try:
+            faces.save_logo(account, request.FILES['logo'])
+            note(request, f'Logo of the {account.name} account changed.')
+        except faces.PhotoError as error:
+            messages.error(request, str(error))
     return back('accounts')
 
 

@@ -97,6 +97,19 @@ def default_path():
     return Path(base).expanduser() / 'dch-runner/config.toml'
 
 
+def own_copies(state_dir, name):
+    """The versions the agents have for themselves: the one in use and the one from before. See programs.py."""
+    folder = state_dir / 'programs' / name
+
+    def version(link):
+        try:
+            found = os.readlink(folder / link)
+        except OSError:
+            return ''
+        return found if '/' not in found and (folder / found / name).is_file() else ''
+    return version('current'), version('previous')
+
+
 def _table(data, where, allowed):
     if not isinstance(data, dict):
         raise ConfigError(f'{where}: expected a table.')
@@ -195,6 +208,10 @@ def load(path=None):
     programs = _table(data.get('programs', {}), '[programs]', PROVIDERS)
     for provider in programs:
         _get(programs, '[programs]', provider, str)
+    # Once the agents have their own copy, it wins over the program of the terminal.
+    own = {provider: str(state_dir / 'programs' / provider / version / provider)
+           for provider in PROVIDERS if (version := own_copies(state_dir, provider)[0])}
+    programs = {**programs, **own}
 
     accounts = []
     for number, row in enumerate(_get(data, 'Configuration', 'accounts', list, []), 1):
@@ -207,7 +224,7 @@ def load(path=None):
         accounts.append(Account(
             name=name, provider=provider,
             home=_path(_get(row, where, 'home', str, f'~/.config/{provider}-profiles/{name}'), base),
-            program=_get(row, where, 'program', str, programs.get(provider, provider)),
+            program=own.get(provider) or _get(row, where, 'program', str, programs.get(provider, provider)),
             model=_get(row, where, 'model', str, ''),
         ))
 

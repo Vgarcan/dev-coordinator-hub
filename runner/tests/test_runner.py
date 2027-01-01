@@ -1,19 +1,22 @@
 import contextlib
 import dataclasses
+import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import subprocess
+import tarfile
 import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from dch_runner import agent, claude, cli, codex, history, jail, places, projects, providers, setup, signin, worker
-from dch_runner.config import ConfigError, check_folder
+from dch_runner import agent, claude, cli, codex, history, jail, places, programs, projects, providers, setup, signin, worker
+from dch_runner.config import ConfigError, check_folder, own_copies
 from dch_runner.office import Office, OfficeError
 
-from .support import Installation, git, jail_works, repository
+from .support import FAKE, FAKE_CODEX, Installation, git, jail_works, repository
 
 JAIL = jail_works()
 
@@ -697,6 +700,187 @@ class JailTests(Case):
     def test_missing_program(self):
         with self.assertRaises(jail.JailError):
             jail.command(self.setup.load(), 'no-such-program', [], account_home=self.setup.account)
+
+
+class DownloadTests(unittest.TestCase):
+    """What the providers answer, without calling them."""
+
+    def answer(self, *bodies, url='https://x.example/file'):
+        def reply(body):
+            found = io.BytesIO(body if isinstance(body, bytes) else json.dumps(body).encode())
+            found.url = url
+            return found
+        return patch.object(programs, 'urlopen', side_effect=[reply(body) for body in bodies])
+
+    def test_the_newest_version(self):
+        with self.answer(b'2.1.352\n'):
+            self.assertEqual(programs.latest('claude'), '2.1.352')
+        with self.answer({'tag_name': 'rust-v0.180.0'}):
+            self.assertEqual(programs.latest('codex'), '0.180.0')
+        for name, wrong in (('claude', b'<html>'), ('claude', b'../../x'), ('codex', {'tag_name': None}), ('codex', b'no'), ('codex', [])):
+            with self.subTest(wrong=wrong), self.answer(wrong), self.assertRaises(programs.UpdateError):
+                programs.latest(name)
+        with self.assertRaisesRegex(programs.UpdateError, 'no internet'):
+            programs.latest('claude')
+
+    def test_which_one_is_newer(self):
+        for version, than in (('2.1.10', '2.1.9'), ('0.181.0', '0.181.0-alpha.1'), ('3.0.0', '2.9.9')):
+            self.assertTrue(programs.newer(version, than))
+            self.assertFalse(programs.newer(than, version))
+        self.assertFalse(programs.newer('1.0.0', '1.0.0') or programs.newer('', '1.0.0') or programs.newer('1.0.0', ''))
+
+    def test_it_only_brings_what_can_be_checked(self):
+        with patch.object(programs, 'machine', return_value=('x64', 'x86_64')):
+            with self.answer({'platforms': {'linux-x64': {'checksum': 'a' * 64}, 'linux-x64-musl': {'checksum': 'a' * 64}}}):
+                url, digest = programs.source('claude', '2.1.352')
+                self.assertTrue(url.startswith('https://downloads.claude.ai/claude-code-releases/2.1.352/linux-x64') and digest == 'a' * 64)
+            name = 'codex-x86_64-unknown-linux-musl.tar.gz'
+            with self.answer({'assets': [{'name': 'other', 'digest': 'sha256:' + 'b' * 64}, {'name': name, 'digest': 'sha256:' + 'c' * 64, 'browser_download_url': 'https://evil.example/x'}]}):
+                self.assertEqual(programs.source('codex', '0.180.0'), (f'https://releases.openai.com/codex/releases/0.180.0/{name}', 'c' * 64))
+            for program, wrong in (('claude', {}), ('claude', {'platforms': {'linux-x64': {}}}), ('codex', {'assets': [{'name': name, 'digest': 'md5:1'}]}), ('codex', {'assets': None})):
+                with self.subTest(wrong=wrong), self.answer(wrong), self.assertRaises(programs.UpdateError):
+                    programs.source(program, '1.0.0')
+
+    def test_a_download_has_a_size_and_a_safe_address(self):
+        with self.answer(b'x' * 11), self.assertRaisesRegex(programs.UpdateError, 'larger'):
+            programs.download('https://x.example/file', 10)
+        with self.answer(b'x', url='http://x.example/file'), self.assertRaisesRegex(programs.UpdateError, 'not safe'):
+            programs.download('https://x.example/file', 10)
+
+
+@unittest.skipUnless(JAIL, 'bubblewrap is not available')
+class ProgramTests(Case):
+    """The agents' own copies: brought, tried, used and put back."""
+
+    def setUp(self):
+        super().setUp()
+        self.config = self.setup.load()
+        self.folder = self.config.state_dir / 'programs'
+        self.said = []
+        (self.setup.account / 'used').write_text('10 20')
+
+    def provider(self, name='claude', version='2.0.1', change=lambda text: text, digest=None, packed=None):
+        """Stand in for its download site."""
+        body = change((FAKE if name == 'claude' else FAKE_CODEX).read_text().replace('2.0.0' if name == 'claude' else '9.9.9', version)).encode()
+        if name == 'codex':
+            out = io.BytesIO()
+            with tarfile.open(fileobj=out, mode='w:gz') as archive:
+                entry = tarfile.TarInfo(packed or 'codex-x86_64-unknown-linux-musl')
+                entry.size = len(body)
+                archive.addfile(entry, io.BytesIO(body))
+            body = out.getvalue()
+
+        def download(url, limit, to=None):
+            to.write(body)
+            return hashlib.sha256(body).hexdigest()
+        return patch.multiple(programs, latest=lambda _: version, download=download,
+                              source=lambda *_: ('https://x.example', digest or hashlib.sha256(body).hexdigest()))
+
+    def update(self, name='claude', wanted=None, **values):
+        with self.provider(name, **{'version': wanted, **values} if wanted else values):
+            return programs.update(self.setup.load(), name, wanted, self.said.append)
+
+    def own(self, name='claude'):
+        return own_copies(self.config.state_dir, name)
+
+    def test_the_agents_get_their_own_copy_and_can_go_back(self):
+        self.assertEqual(self.own(), ('', ''))
+        self.assertTrue(self.update())
+        self.assertEqual(self.own(), ('2.0.1', '2.0.0'))
+        config = self.setup.load()
+        for program in (config.accounts[0].program, config.program('claude'), config.with_web_accounts([{'name': 'b', 'provider': 'claude'}]).accounts[1].program):
+            self.assertEqual(program, str(self.folder / 'claude/2.0.1/claude'))
+        self.assertEqual(config.program('codex'), str(FAKE_CODEX))
+        self.assertEqual({row['name']: row['version'] for row in providers.describe(config)}, {'claude': '2.0.1', 'codex': '9.9.9'})
+        self.assertTrue(any('is signed in' in line for line in self.said) and any('how much is used' in line for line in self.said))
+        self.assertEqual(programs.back(config, 'claude', '2.0.0'), '2.0.0')
+        self.assertEqual(self.own(), ('2.0.0', '2.0.1'))
+        # Asking twice for the same does not undo it.
+        self.assertEqual(programs.back(config, 'claude', '2.0.0'), '2.0.0')
+        self.assertEqual(self.own(), ('2.0.0', '2.0.1'))
+        for wrong in ('1.0.0', '../../x'):
+            with self.assertRaises(programs.UpdateError):
+                programs.back(config, 'claude', wrong)
+        with patch.object(programs, 'fetch', side_effect=AssertionError('it is already here')):
+            self.assertTrue(self.update())
+        self.assertEqual(self.own(), ('2.0.1', '2.0.0'))
+
+    def test_only_two_copies_stay(self):
+        for version in ('2.0.1', '2.0.2', '2.0.3'):
+            self.update(version=version)
+        self.assertEqual(self.own(), ('2.0.3', '2.0.2'))
+        self.assertEqual(sorted(item.name for item in (self.folder / 'claude').iterdir()), ['.lock', '2.0.2', '2.0.3', 'current', 'previous'])
+
+    def test_without_a_newer_one_it_only_sets_the_copy_apart(self):
+        self.assertFalse(self.update(version='2.0.0'))
+        self.assertEqual(self.own(), ('2.0.0', ''))
+        self.assertFalse(self.update(version='1.9.9'))
+        self.assertTrue(self.update(wanted='1.9.9'))
+        self.assertEqual(self.own(), ('1.9.9', '2.0.0'))
+        with self.assertRaisesRegex(programs.UpdateError, 'looks like'):
+            self.update(wanted='../x')
+
+    def test_a_bad_one_is_never_used(self):
+        used = 'limits="{'
+        cases = {'did not arrive': {'digest': '0' * 64}, 'it says it is version': {'change': lambda text: text.replace('2.0.1 (', '3.0.0 (')},
+                 'it is not': {'change': lambda text: text.replace('"loggedIn": true', '"loggedIn": false')},
+                 'does not any more': {'change': lambda text: text.replace(used, 'limits=null; other="{')},
+                 'would use a model': {'change': lambda text: text.replace('"num_turns":0', '"num_turns":1')}}
+        for words, values in cases.items():
+            with self.subTest(words=words), self.assertRaises(programs.UpdateError) as raised:
+                self.said.clear()
+                self.update(**values)
+            self.assertIn(words, ' '.join([*self.said, str(raised.exception)]))
+            self.assertEqual(self.own(), ('2.0.0', ''))
+            self.assertEqual([item.name for item in (self.folder / 'claude').iterdir() if item.name.startswith('.new')], [])
+
+    def test_a_lost_option_is_noticed(self):
+        self.config.state_dir.joinpath('probe').mkdir(parents=True, exist_ok=True)
+        with patch.object(programs, 'options', side_effect=lambda _, name, program: {'--tools', '--effort', '--other'} if '/2.0.0/' in str(program) else {'--tools', '--fresh'}):
+            with self.assertRaisesRegex(programs.UpdateError, 'was not installed'):
+                self.update()
+        self.assertIn('  ✘ It understands what the agents need: it does not have --effort', self.said)
+        self.assertIn('--permission-prompts', programs.used_options('claude'))
+        self.assertIn('--output-schema', programs.used_options('codex'))
+
+    def test_codex_comes_in_an_archive(self):
+        self.assertTrue(self.update('codex', version='9.9.10', packed='../../codex-escaped'))
+        self.assertEqual(self.own('codex'), ('9.9.10', '9.9.9'))
+        self.assertEqual([item.name for item in (self.folder / 'codex/9.9.10').iterdir()], ['codex'])
+        with self.assertRaisesRegex(programs.UpdateError, 'did not come with'):
+            self.update('codex', version='9.9.11', packed='README')
+
+    def test_from_the_terminal(self):
+        def run(*words):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(['--config', str(self.setup.file), *words])
+            return code, out.getvalue() + err.getvalue()
+        with patch.object(cli.Office, 'post', side_effect=OfficeError('off')), self.provider():
+            self.assertIn('Claude: 2.0.0 · 2.0.1 is available', run('update', '--look')[1])
+            self.assertEqual(self.own(), ('', ''))
+            code, words = run('update', 'claude')
+            self.assertEqual((code, self.own()), (0, ('2.0.1', '2.0.0')))
+            self.assertIn('dch-runner back claude', words)
+            self.assertIn('2.0.0 is kept to go back', run('update', 'claude', '--look')[1])
+        self.assertEqual(run('back', 'claude')[1], 'The agents use Claude 2.0.0 from now on.\n')
+        self.assertEqual(run('back', 'codex')[0], 1)
+
+    def test_office_only_asks_for_the_copy_from_before(self):
+        self.update()
+        runner = worker.Worker(self.setup.load())
+        with patch.object(Office, 'post', return_value={}) as post, patch.object(worker, 'say'):
+            runner.attend({'back': {'name': 'claude', 'to': '1.2.3'}})
+            self.assertIn('no earlier copy', post.call_args.args[1]['error'])
+            runner.attend({'back': {'name': 'sh', 'to': '2.0.0'}})
+            self.assertEqual(post.call_count, 1)
+            runner.attend({'back': {'name': 'claude', 'to': '2.0.0'}})
+            self.assertEqual(post.call_args.args, ('programs/', {'name': 'claude', 'to': '2.0.0', 'error': ''}))
+            self.assertEqual(self.own(), ('2.0.0', '2.0.1'))
+            with patch.object(programs, 'latest', return_value='2.0.5'):
+                runner.sync()
+        self.assertEqual({key: runner.providers[0][key] for key in ('version', 'own', 'previous', 'latest')},
+                         {'version': '2.0.0', 'own': True, 'previous': '2.0.1', 'latest': '2.0.5'})
 
 
 class OfficeTests(Case):
