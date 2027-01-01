@@ -17,11 +17,9 @@ An auditable, human-supervised development coordinator: ask for work from the ph
 
 ## Try the public demo
 
-[Dev Coordination Hub — GitHub Pages](https://vgarcan.github.io/dev-coordinator-hub/docs/demo.html)
+[Dev Office — public demo](https://vgarcan.github.io/dev-coordinator-hub/)
 
-The **read-only cockpit** groups nine modules under Planning, Delivery and Coordination. Select [Design System](https://vgarcan.github.io/dev-coordinator-hub/docs/demo.html#overview?project=ui) to follow a user story through its sprint, work items and discussion. The public demo uses fictional data only.
-
-Tap **Guide** in the top bar (bottom bar on phones) for a short tour. In [Work](https://vgarcan.github.io/dev-coordinator-hub/docs/demo.html#tasks), expand a message count to follow a discussion or preview a sample reply locally. Nothing is sent or saved.
+Every page of Dev Office with invented data: projects with their departments, threads with agents, a change to accept or undo, goals, Git history, files, keys, a month of spending and the settings. Links work as in Office. Nothing is real, and a form only says that nothing is saved. It is built again from the code each time `main` changes, so it always shows the current version.
 
 Agents work inside the private site. Nothing outside it can send them work or read their messages.
 
@@ -62,11 +60,12 @@ Real requests, answers and logs stay in each private installation, never in this
 ## Local preview
 
 ```bash
-python3 -m http.server 8000 --bind 127.0.0.1
+python backend/scripts/office_sample.py      # Dev Office with invented data, on 127.0.0.1
+python backend/scripts/build_demo.py /tmp/dev-office-demo   # the public demo, as files outside the checkout
 ```
 
-Open http://127.0.0.1:8000/ from this repository root. For the local backend, follow [Django setup](backend/README.md).
+Both need the Django requirements. For a real installation, follow [Django setup](backend/README.md).
 
 ## Design system
 
-The two renderers share local styles, icons, dialogs and theme preferences. Django retains the original [Glassmorphism Pro](https://vgarcan.github.io/botstrap-css-styles/?theme=glassmorphism-pro) integration. Pages works independently of third-party stylesheets. See [frontend architecture and tests](docs/FRONTEND.md).
+Dev Office and its demo share local styles, icons, dialogs and theme preferences. Django retains the original [Glassmorphism Pro](https://vgarcan.github.io/botstrap-css-styles/?theme=glassmorphism-pro) integration, and the pages also work without third-party stylesheets. See [frontend architecture and tests](docs/FRONTEND.md).

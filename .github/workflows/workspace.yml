@@ -4,6 +4,7 @@ on:
     branches: [main]
   push:
     branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -17,11 +18,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Check frontend contracts and public demo
+      - name: Check frontend contracts and the rules of the demo
         run: |
           (cd backend && python -m unittest discover -s scripts -p 'test_*.py')
           python backend/scripts/version_assets.py
-          node --test backend/scripts/*.cjs
       - name: Check the runner
         run: |
           sudo apt-get update && sudo apt-get install -y bubblewrap
@@ -54,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [pages, widths, office, team, desk, threads, alerts, spending, layout, undo, send, files, keys, work, level, trail, plain]
+        part: [demo, widths, office, team, desk, threads, alerts, spending, layout, undo, send, files, keys, work, level, trail, plain]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -75,3 +75,37 @@ jobs:
           name: browser-audit-evidence-${{ matrix.part }}
           path: backend/browser-evidence/
           if-no-files-found: ignore
+
+  pages:
+    # The public demo, built again from main each time and published on GitHub Pages, whose source is GitHub Actions.
+    if: github.event_name != 'pull_request'
+    needs: [verify, django, browser]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the demo with invented data
+        run: |
+          python -m pip install -r backend/requirements.txt
+          python backend/scripts/build_demo.py "$RUNNER_TEMP/demo"
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/demo
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,8 +1,8 @@
 # Private access to Django
 
 Run the commands from the root of the repository as the service user. Keep the code, SQLite, Git and
-the virtual environment outside the paths served by the file server. The demo lives in
-`docs/demo.html`.
+the virtual environment outside the paths served by the file server. The public demo is built on
+GitHub and never lives in the checkout.
 
 ## Configuration
 

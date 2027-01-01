@@ -156,7 +156,7 @@ def screenshot():
     return out.getvalue()
 
 
-def fill(empty, month=False, seal=''):
+def fill(empty, month=False, seal='', demo=False):
     """Runs inside the sample's own process and database."""
     import django
     django.setup()
@@ -165,7 +165,7 @@ def fill(empty, month=False, seal=''):
     from django.contrib.sessions.backends.db import SessionStore
     from django.utils import timezone
     from runners import budgets, prices
-    from runners.models import Account, Agent, Change, Criterion, Entry, FileNote, Goal, History, Job, JobEvent, Photo, Project, Relay, Runner, Undo, Work
+    from runners.models import Account, Agent, Change, Criterion, Entry, FileNote, Goal, History, Job, JobEvent, Photo, Project, Relay, Runner, Trial, Undo, Variable, Work
     from runners.faces import square
     from runners.pictures import clean
     from runners.relays import snapshot
@@ -341,6 +341,14 @@ def fill(empty, month=False, seal=''):
         for number, text in enumerate(('Copy ready (a1b2c3d)', 'Reads README.md', 'Reads shop/permissions.py')):
             JobEvent.objects.create(job=running, seq=number, text=text)
         Change.objects.create(user='sample', text='Project code/shop enabled.')
+        if demo:  # The public demo also shows keys: invented ones, of course.
+            Project.objects.filter(pk=blog.pk).update(held={'PAYMENTS_KEY': ['api.example.com'], 'MAIL_PASSWORD': ['mail.example.com:465']})
+            tests = {'PAYMENTS_KEY': 'sandbox', 'MAIL_PASSWORD': '', 'SEND_EMAILS': 'no'}  # Without a test value, agents only know the name.
+            for name, test in tests.items():
+                Variable.objects.create(project=blog, name=name, test=test, moved=now)
+            Trial.objects.create(project=blog, branch=f'agents/{made.number}', commit='b' * 40, title='Show how long each recipe takes', command='python manage.py test',
+                                 given={name: test for name, test in sorted(tests.items()) if test}, state='done', ok=True, user='sample', moved=now,
+                                 said={'seconds': 16, 'tail': 'Found 24 tests.\n........................\nRan 24 tests in 12.118s\n\nOK', 'hosts': ['api.example.com'], 'refused': ['tracker.example.net']})
         if month:
             chance = random.Random(4)  # Always the same month.
             for number in range(190):  # The last 120 are older, from when each plan gave more. Only the trend shows them.
@@ -372,22 +380,22 @@ def fill(empty, month=False, seal=''):
 
 
 @contextmanager
-def office(port=0, empty=False, month=False, seal=''):
-    """Yield the address and the session cookie of a disposable Dev Office."""
+def office(port=0, empty=False, month=False, seal='', demo=False, folder=False):
+    """Yield the address and the session cookie of a disposable Dev Office, and with folder also where it keeps its database."""
     if not port:
         import socket
         with socket.socket() as probe:
             probe.bind(('127.0.0.1', 0))
             port = probe.getsockname()[1]
-    with TemporaryDirectory() as folder:
-        Path(folder, 'sample_settings.py').write_text(SETTINGS)
-        env = {'PATH': os.environ['PATH'], 'PYTHONPATH': f'{folder}{os.pathsep}{BACKEND}', 'DJANGO_SETTINGS_MODULE': 'sample_settings',
+    with TemporaryDirectory() as place:
+        Path(place, 'sample_settings.py').write_text(SETTINGS)
+        env = {'PATH': os.environ['PATH'], 'PYTHONPATH': f'{place}{os.pathsep}{BACKEND}', 'DJANGO_SETTINGS_MODULE': 'sample_settings',
                'DJANGO_SECRET_KEY': secrets.token_urlsafe(48), 'DJANGO_DEBUG': '1', 'DJANGO_ALLOWED_HOSTS': '127.0.0.1'}
 
         def run(*command):
             return subprocess.run([sys.executable, *command], cwd=BACKEND, env=env, check=True, capture_output=True, text=True).stdout
         run('manage.py', 'migrate', '--noinput')
-        session = run(__file__, '--fill', *(['--empty'] if empty else []), *(['--month'] if month else []), *(['--seal', seal] if seal else [])).split('SESSION ')[1].strip()
+        session = run(__file__, '--fill', *(['--empty'] if empty else []), *(['--month'] if month else []), *(['--seal', seal] if seal else []), *(['--demo'] if demo else [])).split('SESSION ')[1].strip()
         server = subprocess.Popen([sys.executable, 'manage.py', 'runserver', f'127.0.0.1:{port}', '--noreload'],
                                   cwd=BACKEND, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         address = f'http://127.0.0.1:{port}'
@@ -402,7 +410,7 @@ def office(port=0, empty=False, month=False, seal=''):
                     if server.poll() is not None:
                         raise RuntimeError('The sample server did not start')
                     time.sleep(.1)
-            yield address, session
+            yield (address, session, Path(place) / 'sample.sqlite3') if folder else (address, session)
         finally:
             server.terminate()
             server.wait(10)
@@ -413,11 +421,12 @@ if __name__ == '__main__':
     parser.add_argument('--empty', action='store_true', help='as a new installation')
     parser.add_argument('--month', action='store_true', help='after a month of work')
     parser.add_argument('--seal', default='', help='what closes a key for its server')
+    parser.add_argument('--demo', action='store_true', help='with what only the public demo shows')
     parser.add_argument('--port', type=int, default=8790)
     parser.add_argument('--fill', action='store_true', help=argparse.SUPPRESS)
     options = parser.parse_args()
     if options.fill:
-        fill(options.empty, options.month, options.seal)
+        fill(options.empty, options.month, options.seal, options.demo)
     else:
         with office(options.port, options.empty, options.month) as (address, session):
             print(f'{address}\nCookie: sessionid={session}\nCtrl+C to stop')
