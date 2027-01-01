@@ -1049,7 +1049,7 @@ def check_level(browser, address, session):
     main.locator('#limits').get_by_role('button', name='Save').click()
     main.locator('#departments').get_by_role('link', name='Development').click()
     level = main.locator('#level')
-    page.wait_for_function('window.late')
+    page.wait_for_function('() => window.late')
     page.wait_for_timeout(300)
     expect(level).to_be_visible()
     assert '/agents/' in page.url, page.url
