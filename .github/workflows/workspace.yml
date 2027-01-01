@@ -25,6 +25,8 @@ jobs:
       - name: Check the runner
         run: |
           sudo apt-get update && sudo apt-get install -y bubblewrap
+          # Ubuntu 24.04 stops unprivileged namespaces, and closed zones need them.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           cd runner && python -m unittest discover -t . -s tests
 
   django:
