@@ -17,20 +17,11 @@ def digest(path):
 
 
 def updates():
-    demo = STATIC / 'js/demo.js'
-    source = demo.read_text()
-    revised = re.sub(r"(fetch\('\.\./backend/dashboard/static/dashboard/data/workspace.json)(?:\?v=[a-f0-9]+)?(')",
-                     lambda match: match[1] + '?v=' + digest(STATIC / 'data/workspace.json') + match[2], source)
-    yield demo, source, revised
-    # The JS digest must use the revised JSON reference during a write pass.
-    for path in (ROOT / 'docs/demo.html', ROOT / 'backend/templates/base.html'):
-        source = path.read_text()
-        def version(match):
-            asset = STATIC / match['asset']
-            content = revised.encode() if asset == demo else asset.read_bytes()
-            return match['prefix'] + '?v=' + hashlib.sha256(content).hexdigest()[:12]
-        pattern = r"(?P<prefix>(?:backend/dashboard/static/dashboard/|\{% static 'dashboard/)(?P<asset>(?:css|js)/[\w.-]+\.(?:css|js))(?:' %\})?)(?:\?v=[a-f0-9]+)?"
-        yield path, source, re.sub(pattern, version, source)
+    """The private site's pages name the shared styles and scripts with their content."""
+    path = ROOT / 'backend/templates/base.html'
+    source = path.read_text()
+    pattern = r"(?P<prefix>\{% static 'dashboard/(?P<asset>(?:css|js)/[\w.-]+\.(?:css|js))' %\})(?:\?v=[a-f0-9]+)?"
+    yield path, source, re.sub(pattern, lambda match: match['prefix'] + '?v=' + digest(STATIC / match['asset']), source)
 
 
 def runner_updates():

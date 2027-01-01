@@ -1,32 +1,15 @@
-# Project cockpit
+# Pages of Dev Office
 
-The same design has two renderers. **Dev Office** is the private Django site and shows real work. The **public demo** on GitHub Pages shows invented records and runs nothing. Everything is in English.
+**Dev Office** is the private Django site and shows real work. The **public demo** on GitHub Pages is a copy of its pages with invented data, and runs nothing. Everything is in English.
 
 ## Table of contents
 
-1. [Workspace](#workspace)
-2. [Private site](#private-site)
-3. [Work feed and guide](#work-feed-and-guide)
-4. [Rendering and navigation](#rendering-and-navigation)
-5. [Responsive behaviour](#responsive-behaviour)
-6. [Trust boundaries](#trust-boundaries)
-7. [Verification](#verification)
-
-## Workspace
-
-The cockpit opens nine destinations from a shared project selector. The two panels below surface what needs attention and recent activity. The top bar offers workspace search (Ctrl/Cmd + K), theme selection and a menu with all destinations.
-
-| Area | Destinations | Use |
-| --- | --- | --- |
-| Planning | User stories, Sprints, Timeline | Choose a project, read acceptance criteria and inspect sprint progress or the unassigned backlog |
-| Delivery | Work items, Board, Repositories (Projects in Dev Office) | Search and filter work, switch between list and board, inspect repository context |
-| Coordination | Threads, Agents, Decisions | Follow task discussions, explore proposed roles and read what was agreed |
-
-A story has one project and at most one sprint within that project. A sprint counts a story as complete when it has at least one work item and all its work items are done. The board counts individual items. The attention panel groups reviews, blocked work, authentication, approval waits and failures.
-
-Try [Design System](https://vgarcan.github.io/dev-coordinator-hub/docs/demo.html#overview?project=ui) → User stories → US-124 → View sprint → US-124 → DEMO-003 → Related conversations. Select Backlog in User stories for US-127. These are synthetic examples.
-
-The project selector scopes Timeline to one project. Each bar spans the inclusive sprint dates. Open a bar to inspect its stories. The project directory remains under Workspace in the menu.
+1. [Private site](#private-site)
+2. [Public demo](#public-demo)
+3. [Rendering](#rendering)
+4. [Responsive behaviour](#responsive-behaviour)
+5. [Trust boundaries](#trust-boundaries)
+6. [Verification](#verification)
 
 ## Private site
 
@@ -78,34 +61,28 @@ the database once for each row.
 
 To look at it with invented data, run `python backend/scripts/office_sample.py`. It uses a temporary database and listens only on 127.0.0.1.
 
-## Work feed and guide
+## Public demo
 
-This section describes the public demo.
+[The demo](https://vgarcan.github.io/dev-coordinator-hub/) shows every page of Dev Office that a link reaches, with the invented data of `office_sample.py`: projects, departments with photos, threads, a change to accept, goals, history, files, keys, a month of spending and the settings. Each page says that it is a demo. Links work as in Office, and a form only says that nothing is saved.
 
-Open [Work](https://vgarcan.github.io/dev-coordinator-hub/docs/demo.html#tasks) from the mobile bar or use Work items on the cockpit. Posts with discussions appear first, ordered by the last example message time within the sample day. Tap a title to inspect details, the message count to expand a discussion, or a story code to see its acceptance criteria. Only posts with linked sample conversations offer message previews.
+`python backend/scripts/build_demo.py FOLDER` builds it. It starts the sample Office, answers for its server where a page needs it, visits every page and tab that a link reaches and writes each one as a file, all in one folder. Every page is seen from the same moment, because opening a thread would mark it as read. Other filters and later pages of a list lead to a page that says they are not in the demo. The build stops if a page would show anything of the machine that made it.
 
-Search by title, work ID, story ID, repository or agent. Quick filters change the status while retaining project and search. Filters opens the full status and project selectors. Switching between Feed and Board carries your filters across. Reset all clears the scope as well.
+After each change to main, the Workspace checks workflow builds the demo again and publishes it on GitHub Pages, whose source is GitHub Actions. Nothing of it is kept in the repository. The server that runs Office from a checkout hands out the HTML files of that checkout, so the repository has no page of its own to publish.
 
-Press **Guide** in the desktop header or mobile bottom bar for the ten-step walkthrough. Tap the highlighted area or Next to advance. Back goes back. Escape, the close button and Finish return to the previous workspace. The native dialog uses isolated, inert copies of the real Design System examples and leaves the underlying page in place. The guide needs JavaScript.
+## Rendering
 
-**Practice a reply** offers a local, unsent preview inside an expanded Work discussion or a Threads dialog. The field is outside all forms. The preview uses plain text, has no network or browser storage path and disappears when its view is replaced. Use only fictional text. The guide uses a prewritten sample.
-
-## Rendering and navigation
-
-- The shared catalogue in `backend/dashboard/static/dashboard/data/workspace.json` supplies the demo's examples. Django does not read it. Keep every story, sprint, task and thread identifier unique in its collection.
 - Django uses `backend/templates/base.html`, shared partials and app templates. The server renders GET routes, filters, details and links even with JavaScript disabled. Bootstrap and the upstream Glassmorphism Pro stylesheet load before the local styles. No upstream theme files are copied.
-- Pages serves `docs/demo.html` from the main branch, at `/docs/demo.html`, with `demo.js` and assets found relative to it. There is no page at the root, because the server that runs Office from a checkout hands out its HTML files. A single GET loads the JSON catalogue. Hash routes preserve project scope and filters under the GitHub Pages repository prefix, including on refresh. Serve over HTTP for local preview.
-- Both use `app.css`, the SVGs in `icons.js`, the Work styles in `feed.css` and the shared `workspace.js` behaviour for dialogs, keyboard control, search, the decorative contour drawing and local theme preference. Dev Office adds `runners/runners.css`. The demo adds `guide.js`, `evidence.js` and `content.js`.
+- Pages use `app.css`, the SVGs in `icons.js`, the Work styles in `feed.css`, the shared `workspace.js` behaviour for dialogs, keyboard control, search and local theme preference, and `runners/runners.css`. The demo adds `demo.css` and `demo.js` from `backend/scripts/demo`.
 
 ## Responsive behaviour
 
-Wide layouts show three columns of labelled buttons with contextual counts. At 860 px and below, the demo's bottom bar provides Cockpit, Work, Threads and Agents links plus the Guide button. Dev Office shows Cockpit, Work, Projects, Agents and Settings. At 720 px and below each group wraps its buttons according to the available width. At 520 px and below details open as a bottom sheet. The board reflows from four columns to two and then one.
+Wide layouts show three columns of labelled buttons with contextual counts. At 860 px and below the bottom bar shows Dashboard, Work, Projects, Agents and Settings. At 720 px and below each group wraps its buttons according to the available width. At 520 px and below details open as a bottom sheet. The board reflows from four columns to two and then one.
 
 The default light theme uses a navy header, white surfaces and cobalt actions on a cool grey background. The alternate dark palette follows the same grouping. Labels identify destinations independently of icon or colour. Native dialogs support Escape and restore focus. Motion follows the reduced-motion preference.
 
 ## Trust boundaries
 
-All public records are fictional. Every private screen checks staff permission on the server, behind the site-wide [access gate](../backend/ACCESS.md). Text written by agents is escaped before it is formatted. No screen sends a command or a path to a server. Only paired runners can connect from outside, each with its own token (D-021).
+Everything in the demo is invented. Every private screen checks staff permission on the server, behind the site-wide [access gate](../backend/ACCESS.md). Text written by agents is escaped before it is formatted. No screen sends a command or a path to a server. Only paired runners can connect from outside, each with its own token (D-021).
 
 Related work includes #6, #12, #13, NFR-UX-01 and NFR-UX-02. The UI and messaging prototype explore part of FR-11 and D-010. A live private forum, authenticated audit viewer and worker remain future work.
 
@@ -117,16 +94,10 @@ Run from the repository root in a disposable environment with Python, Node and G
 python -m pip install -r backend/requirements.txt
 python -m pip install playwright
 (cd backend && python -m unittest discover -s scripts -p 'test_*.py')
-node --test backend/scripts/*.cjs
 python backend/scripts/verify.py --full
 python backend/scripts/check_browser.py
 ```
 
-The Workspace checks workflow runs these commands on pull requests and main, with each browser part in its own job so they run side by side. Browser checks use loopback servers for the Pages project prefix and for Dev Office with invented data, with third-party CSS blocked. The demo half covers navigation, dialogs, theme, previews, guide, history and search. The Dev Office half covers every width from 320 px, filters, saving, stopping, drafts, live updates, a lost connection, agents in turns, an expired session and the site without JavaScript. `DCH_ONLY` runs one part. These checks cover Chrome emulation. Physical-device, assistive-technology and other browser validation remain separate.
+The Workspace checks workflow runs these commands on pull requests and main, with each browser part in its own job so they run side by side. Browser checks use loopback servers for Dev Office with invented data and for the demo under the Pages project prefix, with third-party CSS blocked. The demo part builds it, checks that every link leads to one of its files, moves between pages without reloading and sends a form that saves nothing. The Dev Office parts cover every width from 320 px, filters, saving, stopping, drafts, live updates, a lost connection, agents in turns, an expired session and the site without JavaScript. `DCH_ONLY` runs one part. These checks cover Chrome emulation. Physical-device, assistive-technology and other browser validation remain separate.
 
-
-## Timeline and screenshot evidence
-
-Local JS, CSS and catalogue references include content digests to avoid mixing releases in browser caches. Run `python backend/scripts/version_assets.py --write` after asset changes. CI checks that references match the committed content. An unknown module from a newer catalogue displays reload guidance.
-
-In the demo, Timeline derives warning counts from work statuses. Inspect flagged work items opens the affected tasks and shows their next steps. Story and thread details display image galleries. Add screenshots offers a bounded local preview with removal controls. Nothing is uploaded.
+Local JS and CSS references include content digests to avoid mixing releases in browser caches. Run `python backend/scripts/version_assets.py --write` after asset changes. CI checks that references match the committed content.

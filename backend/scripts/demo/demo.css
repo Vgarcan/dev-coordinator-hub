@@ -1,0 +1,6 @@
+/* Only in the public demo: a line that says what it is, and a short answer where something would be saved. */
+.dc-demo-bar { padding: 7px var(--dc-margin); background: var(--dc-raised); border-bottom: 1px solid var(--dc-line); color: var(--dc-muted); font-size: 13px; text-align: center; }
+.dc-demo-bar strong { color: var(--dc-text); }
+.dc-demo-bar a { color: var(--dc-accent); }
+.dc-demo-said { position: fixed; left: 50%; bottom: 92px; transform: translateX(-50%); z-index: 60; width: max-content; max-width: min(92vw, 440px); padding: 10px 14px;
+  border: 1px solid var(--dc-line); border-radius: 9px; background: var(--dc-surface); color: var(--dc-text); box-shadow: 0 6px 20px #0003; font-size: 13px; }

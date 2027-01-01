@@ -1,5 +1,4 @@
 """Source-level workspace contracts; no Django or browser is needed here."""
-import json
 from pathlib import Path
 import unittest
 
@@ -50,46 +49,12 @@ class WorkspaceSourceTests(unittest.TestCase):
                     self.assertNotIn("<script>", markup)
                 self.assertNotRegex(markup, r"\son[a-z]+=")
 
-    def test_fixture_relationships_and_provider_labels(self):
-        fixture = json.loads(source(STATIC / "data/workspace.json"))
-        task_ids = {task["id"] for task in fixture["tasks"]}
-        projects = {project["id"] for project in fixture["projects"]}
-        stories = {story["id"]: story for story in fixture["stories"]}
-        sprints = {sprint["id"]: sprint for sprint in fixture["sprints"]}
-        self.assertEqual(len(stories), len(fixture["stories"]))
-        self.assertEqual(len(sprints), len(fixture["sprints"]))
-        for story in stories.values():
-            self.assertIn(story["project"], projects)
-            if story["sprint"]:
-                self.assertEqual(story["project"], sprints[story["sprint"]]["project"])
-        statuses = dict(fixture["statuses"])
-        self.assertEqual(len(task_ids), len(fixture["tasks"]))
-        for task in fixture["tasks"]:
-            self.assertEqual(task["project"], stories[task["story"]]["project"])
-            self.assertEqual(task["status_label"], statuses[task["status"]])
-        for item in fixture["threads"] + fixture["events"]:
-            self.assertIn(item["task"], task_ids)
-            task = next(t for t in fixture["tasks"] if t["id"] == item["task"])
-            self.assertEqual(item["project"], task["project"])
-        self.assertEqual(
-            {t["auth_provider"] for t in fixture["tasks"] if t["status"] == "auth_required"},
-            {"codex", "claude"},
-        )
-
     def test_navigation_only_inserts_pages_of_this_site(self):
         js = source(STATIC / "js/navigation.js")
         for token in ("url.origin !== location.origin", "credentials: 'same-origin'", "hasAttribute('data-dc-django')",
                       "script,iframe,object,embed", "location.assign(", "AbortController", "popstate", "history.pushState"):
             self.assertIn(token, js)
         self.assertNotIn("innerHTML", js)
-
-    def test_pages_uses_same_shared_assets_and_fictional_fixture(self):
-        html = source(BACKEND.parent / "docs/demo.html")
-        self.assertIn("dashboard/css/app.css", html)
-        self.assertIn("dashboard/js/workspace.js", html)
-        self.assertIn("dashboard/js/demo.js", html)
-        self.assertIn("Public demo", html)
-        self.assertIn("fetch('../backend/dashboard/static/dashboard/data/workspace.json?v=", source(STATIC / "js/demo.js"))
 
 
 if __name__ == "__main__":
