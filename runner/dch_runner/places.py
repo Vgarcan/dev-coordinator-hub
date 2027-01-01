@@ -94,7 +94,7 @@ def create(config, name, about):
     """A folder with a README and its first commit, so that agents can work on it at once."""
     place = target(config, name)
     try:
-        place.mkdir()
+        place.mkdir(0o700)  # Other people may use this computer.
     except OSError as error:
         raise PlaceError(f'The folder could not be created: {error.strerror}.') from None
     try:

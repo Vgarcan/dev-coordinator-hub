@@ -4,6 +4,11 @@ Every version that has been in use, newest first. Office and its runner share on
 be the [MVP](docs/ROADMAP.md), the second number grows with new features and the third with corrections.
 Each version has a Git tag, such as `v0.9.0`, so it can be looked at or put back.
 
+## 0.18.1 · 2027-01-01
+
+- Projects that Office starts or brings can only be opened by your user. Before, other users of the same computer could read them.
+  Folders made with 0.18.0 or earlier stay as they were: close one with `chmod 700 FOLDER`.
+
 ## 0.18.0 · 2027-01-01
 
 - Bring your projects of GitHub. **New project** has a third way: choose one of your repositories and the server copies it, with

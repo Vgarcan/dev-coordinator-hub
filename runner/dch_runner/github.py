@@ -220,6 +220,7 @@ def bring(config, offered, name, repo):
             raise GitHubError('This server does not accept some of its files, so it was not brought.') from None
         if os.path.lexists(target):
             raise GitHubError(f'There is already something called {name} in the projects folder.')
+        (temporary / 'copy').chmod(0o700)  # It may be private there, and other people may use this computer.
         (temporary / 'copy').rename(target)
     except OSError as error:
         raise GitHubError(f'The folder could not be created: {error.strerror}.') from None

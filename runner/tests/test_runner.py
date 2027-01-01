@@ -590,6 +590,7 @@ class PlacesTests(Case):
         found = places.discover(self.config)['mine/shop']
         self.assertEqual((found.branch, bool(found.commit), found.dirty), ('main', True, False))
         self.assertIn('Sells things', (self.home / 'shop/README.md').read_text())
+        self.assertEqual((self.home / 'shop').stat().st_mode & 0o777, 0o700)
         self.assertIn('already something called shop', self.order())
 
     def test_names_that_are_not_names(self):

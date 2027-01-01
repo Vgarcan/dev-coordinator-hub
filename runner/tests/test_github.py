@@ -131,6 +131,7 @@ class BringTests(Case):
         self.assertEqual(told(folder, 'rev-parse', 'HEAD'), told(self.there, 'rev-parse', 'main'))
         self.assertEqual(told(folder, 'remote', 'get-url', 'origin'), f'{self.hub.url}/me/shop.git')
         self.assertEqual([item.name for item in self.home.iterdir()], ['shop'])
+        self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
         for path in (folder / '.git').rglob('*'):
             self.assertFalse(path.is_file() and KEY.encode() in path.read_bytes(), path)
         self.assertEqual(self.project().branch, 'main')
