@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from runners.glossary import TERMS
-from runners.models import Account, Agent, Change, Entry, Goal, History, Job, JobEvent, Project, Relay, Runner
+from runners.models import Account, Agent, Change, Entry, Goal, History, Job, JobEvent, Project, Reading, Relay, Runner
 from runners.urls import urlpatterns
 from runners.tests import CARD, Base as RunnerBase
 from runners.templatetags.office import plain, rich
@@ -64,9 +64,10 @@ class WorkspaceTests(RunnerBase):
         Entry.objects.create(project=managed, relay=relay, kind='question', author='head', text='Which?')
         History.objects.create(project=managed, mark='m', seen=timezone.now(), data={
             'branch': 'x', 'base': 'main', 'base_commit': '', 'remote': '', 'changed': 0, 'more': False, 'branches': [], 'commits': []})
-        Runner.objects.update(places={'folder': 'mine', 'existing': ['site']})
-        type(managed).objects.filter(pk=managed.pk).update(changeable=True)
-        for path in (*SCREENS, '/runners/projects/new/', f'/runners/projects/{self.project.pk}/', f'/runners/projects/{managed.pk}/', f'/runners/projects/{managed.pk}/?tab=team', f'/runners/projects/{managed.pk}/?tab=knowledge', f'/runners/projects/{managed.pk}/history/', f'/runners/relays/{relay.pk}/',
+        Runner.objects.update(places={'folder': 'mine', 'existing': ['site']}, version='0.19.0')
+        type(managed).objects.filter(pk=managed.pk).update(changeable=True, commit='a' * 40)
+        Reading.objects.create(project=managed, state='done', known='a' * 40, data={'files': [['a.txt', 1, '']], 'left': 0}, moved=timezone.now())
+        for path in (*SCREENS, '/runners/projects/new/', f'/runners/projects/{self.project.pk}/', f'/runners/projects/{managed.pk}/', f'/runners/projects/{managed.pk}/?tab=team', f'/runners/projects/{managed.pk}/files/', f'/runners/projects/{managed.pk}/?tab=knowledge', f'/runners/projects/{managed.pk}/history/', f'/runners/relays/{relay.pk}/',
                      f'/runners/jobs/{job.pk}/', f'/runners/agents/{self.agent.pk}/'):
             html = self.client.get(path).content.decode()
             ids = re.findall(r'\sid="([^"]+)"', html)

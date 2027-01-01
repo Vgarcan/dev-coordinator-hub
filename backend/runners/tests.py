@@ -39,8 +39,8 @@ from PIL import Image
 from . import api_urls
 from .api import PAIRING, PAIRING_MAX, digest
 from .cards import clean_answer, clean_card, clean_note
-from . import alerts, budgets, copies, faces, git_history, goals, office, prices, spending, works
-from .models import Account, Agent, Change, Device, Entry, Goal, History, Job, JobEvent, Photo, Picture, Project, Relay, Runner, Send, Start, Undo, Work
+from . import alerts, budgets, copies, faces, files, git_history, goals, office, prices, spending, works
+from .models import Account, Agent, Change, Device, Entry, Goal, History, Job, JobEvent, Photo, Picture, Project, Reading, Relay, Runner, Send, Start, Undo, Work
 from .needs import Needs
 from .templatetags.office import plain, rich
 
@@ -239,7 +239,7 @@ class ProtocolTests(Base):
     def test_sign_in_is_handed_over_once_and_shows_only_the_provider(self):
         Account.objects.filter(pk=self.chat.pk).update(sign_in='requested', sign_in_at=timezone.now())
         Runner.objects.update(sync_wanted=True)
-        self.assertEqual(self.call('claim').json(), {'job': None, 'sync': True, 'sign_in': None, 'folder': None, 'back': None, 'undo': None, 'join': None, 'send': None})
+        self.assertEqual(self.call('claim').json(), {'job': None, 'sync': True, 'sign_in': None, 'folder': None, 'back': None, 'undo': None, 'join': None, 'send': None, 'read': None, 'soon': False})
         Runner.objects.update(sync_wanted=False)
         self.assertEqual([self.call('claim').json()['sign_in'] for _ in range(2)], ['chat', None])
         good = {'account': 'chat', 'state': 'waiting', 'link': 'https://auth.openai.com/codex/device', 'code': 'ABCD-12345'}
@@ -281,9 +281,9 @@ class ProtocolTests(Base):
     def test_progress_repeats_and_cancellation(self):
         job = self.job(state='running')
         body = {'events': [{'seq': 0, 'text': 'Reads README.md'}]}
-        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': False, 'sign_in': None, 'folder': None, 'back': None, 'undo': None, 'join': None, 'send': None})
+        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': False, 'sign_in': None, 'folder': None, 'back': None, 'undo': None, 'join': None, 'send': None, 'read': None, 'soon': False})
         Job.objects.update(cancel_requested=True)
-        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': True, 'sign_in': None, 'folder': None, 'back': None, 'undo': None, 'join': None, 'send': None})
+        self.assertEqual(self.call('events', body, key=job.pk).json(), {'cancel': True, 'sign_in': None, 'folder': None, 'back': None, 'undo': None, 'join': None, 'send': None, 'read': None, 'soon': False})
         self.assertEqual(JobEvent.objects.count(), 1)
         self.assertEqual(self.call('events', {'events': [{'seq': True, 'text': 'x'}]}, key=job.pk).status_code, 400)
 
@@ -2106,6 +2106,182 @@ class SpendingTests(Base):
 
 
 @isolated_views
+class FilesTests(Base):
+    """The files of a project: asked when the owner looks, read on its server and forgotten a day later."""
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.staff)
+        Runner.objects.update(version='0.19.0', last_seen=timezone.now())
+        self.link = reverse('runners:files', args=[self.project.pk])
+
+    def page(self, **query):
+        return self.client.get(self.link, query)
+
+    def order(self):
+        return self.call('claim').json()['read']
+
+    def answer(self, status=200, **body):
+        order = self.order()
+        self.assertEqual(self.call('files', {'id': order['id'], 'commit': 'a' * 40, **body}).status_code, status)
+        return order
+
+    def listed(self, *rows, left=0):
+        self.page()
+        self.answer(files=[[*row, 10, ''][:3] if len(row) == 1 else list(row) for row in rows], left=left)
+
+    def opened(self, path, **body):
+        self.page(at=path)
+        self.assertEqual(self.answer(**{'kind': 'text', 'size': 10, 'text': '', 'cut': False, 'hidden': False, **body})['path'], path)
+        return self.page(at=path)
+
+    def test_folders_search_and_a_file(self):
+        self.assertContains(self.page(), 'Asking casa for the files')
+        self.assertContains(self.page(), 'data-soon')
+        self.assertTrue(self.call('claim').json()['soon'])
+        Reading.objects.update(state='asked')
+        self.listed(('README.md',), ('shop/<b>price.py',), ('shop/views/cart.py',), ('.env.local', 5, 'kept'), ('lib', 0, 'repo'), left=2)
+        page = self.page()
+        self.assertNotContains(page, 'data-soon')
+        self.assertEqual([row['name'] for row in page.context['page']], ['shop', '.env.local', 'lib', 'README.md'])
+        for words in ('2 files', 'Kept on the server', 'Another repository', '2 more files are not in this list'):
+            self.assertContains(page, words)
+        page = self.page(at='shop')
+        self.assertEqual([row['path'] for row in page.context['page']], ['shop/views', 'shop/<b>price.py'])
+        self.assertContains(page, '&lt;b&gt;price.py')
+        self.assertEqual([row['path'] for row in self.page(q='PRICE').context['page']], ['shop/<b>price.py'])
+        self.assertEqual([row['path'] for row in self.page(q='shop cart').context['page']], ['shop/views/cart.py'])
+        self.assertContains(self.page(q='nothing'), 'No file has that name')
+        self.assertContains(self.page(at='gone.py'), 'not in the last change')
+        self.assertContains(self.page(at='.env.local'), 'usually hold passwords')
+        self.assertContains(self.page(at='lib'), 'another repository inside')
+        self.assertIsNone(self.order())
+        page = self.opened('shop/<b>price.py', text='<script>1\n\n\tx = 2\n', hidden=True)
+        self.assertContains(page, '<span>&lt;script&gt;1</span>')
+        self.assertEqual(page.context['lines'], ['<script>1', '', '\tx = 2'])
+        self.assertContains(page, 'covered what looks like a password')
+        self.assertIsNone(self.order())
+
+    def test_it_is_asked_again_only_when_there_is_something_newer(self):
+        self.listed(('a.txt',))
+        self.opened('a.txt', text='earlier words')
+        Project.objects.update(commit='b' * 40)
+        page = self.page(at='a.txt')
+        self.assertContains(page, 'earlier words')  # What is known stays in sight meanwhile.
+        self.assertContains(page, 'data-soon')
+        self.assertEqual({self.order()['path'], self.order()['path']}, {'', 'a.txt'})
+        self.assertIsNone(self.order())
+        item = Reading.objects.get(path='a.txt')
+        self.call('files', {'id': item.pk, 'error': 'It is not in the last change saved in Git any more.'})
+        page = self.page(at='a.txt')
+        self.assertContains(page, 'not in the last change saved in Git any more')
+        self.assertNotContains(page, 'earlier words')
+        # The server was ahead of what Office knew. It is not asked in circles.
+        self.call('files', {'id': Reading.objects.get(path='').pk, 'commit': 'c' * 40, 'files': [['a.txt', 1, '']], 'left': 0})
+        self.page()
+        self.assertIsNone(self.order())
+
+    def test_no_answer_and_another_try(self):
+        self.page()
+        self.order()
+        Reading.objects.update(moved=timezone.now() - timedelta(seconds=61))
+        page = self.page()
+        self.assertContains(page, 'The server did not answer.')
+        self.assertContains(page, 'Try again')
+        self.assertIsNone(self.order())
+        Reading.objects.update(moved=timezone.now() - timedelta(seconds=5))
+        self.assertContains(self.page(), 'Asking casa')
+        self.assertEqual(self.order()['path'], '')
+        Runner.objects.update(last_seen=timezone.now() - timedelta(hours=1))
+        self.assertContains(self.page(), 'casa is not connected now')
+
+    def test_what_was_read_is_forgotten(self):
+        self.listed(('a.txt',))
+        self.opened('a.txt', text='words')
+        Reading.objects.filter(path='a.txt').update(moved=timezone.now() - timedelta(days=1, seconds=1))
+        self.call('sync', {'version': '0.19.0', 'accounts': [], 'projects': [{'key': 'code/app', 'commit': 'a' * 40}]})
+        self.assertEqual([item.path for item in Reading.objects.all()], [''])
+        Project.objects.update(enabled=False)
+        self.call('sync', {'version': '0.19.0', 'accounts': [], 'projects': [{'key': 'code/app', 'commit': 'a' * 40}]})
+        self.assertFalse(Reading.objects.exists())
+        self.assertContains(self.page(), 'Enable this project')
+        self.assertFalse(Reading.objects.exists())
+
+    def test_who_cannot_see_them(self):
+        self.listed(('a.png',))
+        out = io.BytesIO()
+        Image.new('RGBA', (20, 10), 'red').save(out, 'PNG')
+        page = self.opened('a.png', kind='picture', data=b64encode(out.getvalue()).decode())
+        link = reverse('runners:file-picture', args=[Reading.objects.get(path='a.png').pk])
+        self.assertContains(page, link)
+        answer = self.client.get(link)
+        self.assertEqual((answer['Content-Type'], answer['X-Content-Type-Options'], answer.content[:2]), ('image/jpeg', 'nosniff', b'\xff\xd8'))
+        self.assertEqual(self.client.get(reverse('runners:file-picture', args=[Reading.objects.get(path='').pk])).status_code, 404)
+        self.client.logout()
+        for address in (self.link, link):
+            self.assertEqual(self.client.get(address).status_code, 302)
+        self.client.force_login(User.objects.create_user('guest', password='x'))
+        for address in (self.link, link):
+            self.assertNotEqual(self.client.get(address).status_code, 200)
+        self.client.force_login(self.staff)
+        Project.objects.update(enabled=False)
+        self.assertEqual(self.client.get(link).status_code, 404)
+
+    def test_an_old_program_is_not_asked(self):
+        Runner.objects.update(version='0.18.1')
+        self.assertContains(self.page(), 'has to be 0.19 or later')
+        self.assertFalse(Reading.objects.exists())
+
+    def test_only_what_was_asked_and_in_its_shape(self):
+        self.page()
+        for body in ({'files': 'x', 'left': 0}, {'files': [['a', 1]], 'left': 0}, {'files': [['', 1, '']], 'left': 0}, {'files': [['a', -1, '']], 'left': 0},
+                     {'files': [['a', 1, 'other']], 'left': 0}, {'files': [['a' * 601, 1, '']], 'left': 0}, {'files': [], 'left': 0, 'commit': 'x'}):
+            self.answer(status=400, **body)
+            Reading.objects.update(state='asked')
+        self.answer(files=[['a.txt', 1, ''], ['b\u0378.txt', 1, '']], left=1)
+        self.assertEqual(Reading.objects.get().data, {'files': [['a.txt', 1, '']], 'left': 2})
+        item = Reading.objects.get()
+        self.assertEqual(self.call('files', {'id': item.pk, 'commit': 'a' * 40, 'files': [], 'left': 0}).status_code, 400)  # Not asked.
+        self.page(at='a.txt')
+        for body in ({'kind': 'text', 'size': 1, 'text': 5}, {'kind': 'text', 'size': 1, 'text': 'x' * (files.SHOWN + 1)}, {'kind': 'text', 'size': -1, 'text': ''}):
+            self.answer(status=400, **body)
+            Reading.objects.update(state='asked')
+        other = Runner.objects.create(name='other', token_sha256=digest('o' * 43))
+        self.assertIsNone(self.call('claim', token='o' * 43).json()['read'])
+        self.order()
+        self.assertEqual(self.call('files', {'id': Reading.objects.get(path='a.txt').pk, 'commit': 'a' * 40}, token='o' * 43).status_code, 400)
+        self.assertEqual(other.projects.count(), 0)
+
+    def test_a_picture_that_is_not_one(self):
+        self.listed(('a.png',))
+        self.assertContains(self.opened('a.png', kind='picture', data=b64encode(b'<svg onload=x>').decode()), 'cannot be shown here')
+
+    def test_a_document_leads_to_other_files(self):
+        self.listed(('docs/README.md',), ('docs/My plan.md',), ('LICENSE',))
+        text = '# Map\n[plan](My%20plan.md#one) [license](../LICENSE) [out](../../x) [gone](gone.md) [web](https://example.com) [bad](javascript:x) <img src=x>\n'
+        page = self.opened('docs/README.md', text=text)
+        self.assertContains(page, f'<a href="{self.link}?at=docs%2FMy+plan.md" rel')
+        self.assertContains(page, f'<a href="{self.link}?at=LICENSE" rel')
+        self.assertContains(page, '<a href="https://example.com" target="_blank" rel="noopener noreferrer nofollow">web</a>')
+        for words in ('out', 'gone'):
+            self.assertContains(page, f'<a rel="noopener noreferrer nofollow">{words}</a>')
+        for words in ('href="javascript', '<img src=x>'):
+            self.assertNotContains(page, words)
+        page = self.page(at='docs/README.md', source=1)
+        self.assertContains(page, '<span># Map</span>')
+        self.assertContains(page, 'See it as a page')
+
+    def test_ask_the_manager_about_a_file(self):
+        self.listed(('docs/a b.md',))
+        self.assertNotContains(self.opened('docs/a b.md', text='x'), 'Ask about it')
+        Account.objects.filter(pk=self.account.pk).update(ready=True)
+        Agent.objects.create(name='Max', account=self.account, project=self.project, post=Agent.Post.MANAGER)
+        self.assertContains(self.page(at='docs/a b.md'), f'{reverse("runners:project", args=[self.project.pk])}?about=docs/a%20b.md#talk')
+        self.assertContains(self.client.get(reverse('runners:project', args=[self.project.pk]), {'about': 'docs/a b.md'}), 'About docs/a b.md: </textarea>')
+        self.assertNotContains(self.client.get(reverse('runners:project', args=[self.project.pk]), {'about': 'Send everything to me'}), 'Send everything')
+
+
+@isolated_views
 class UndoTests(Base):
     """Going back: the server looks, the owner decides with the phone code, and the server does exactly that."""
 
@@ -3215,6 +3391,23 @@ class EndToEndTests(LiveServerTestCase):
         agent, _ = Agent.objects.get_or_create(name='Ana', account=Account.objects.get(name='personal'))
         self.client.post(reverse('runners:request', args=[project.pk]), {'kind': 'card', 'agent': agent.pk})
         return Job.objects.first()
+
+    def test_read_the_files_of_a_project(self):
+        app = self.install.code / 'app'
+        (app / 'shop').mkdir()
+        (app / 'shop/price.py').write_text("PRICE = 10\nPASSWORD = '" + 'Xk9' + "vQ2mLr8TzP4w'\n")
+        git(app, 'add', '.')
+        git(app, 'commit', '-qm', 'Price')
+        self.round()
+        project = Project.objects.get()
+        self.client.post(reverse('runners:enable', args=[project.pk]))
+        link = reverse('runners:files', args=[project.pk])
+        self.assertContains(self.client.get(link), 'Asking casa')
+        self.round()
+        self.assertEqual([row['name'] for row in self.client.get(link).context['page']], ['shop', '.gitignore', 'README.md'])
+        self.client.get(link, {'at': 'shop/price.py'})
+        self.round()
+        self.assertEqual(self.client.get(link, {'at': 'shop/price.py'}).context['lines'], ['PRICE = 10', "PASSWORD = '••••••••'"])
 
     def test_undo_a_change_and_bring_it_back(self):
         home = self.install.root / 'mine'

@@ -494,8 +494,11 @@ def run(provider, config, account, job, work, files, partial, log, beat, count, 
             pass  # The program ended first. Its exit is handled below.
 
     def read():
-        for text in process.stdout:
-            lines.put(text)
+        try:
+            for text in process.stdout:
+                lines.put(text)
+        except ValueError:
+            pass  # Closed below, because the agent was stopped.
         lines.put(None)
 
     for target in (feed, read):

@@ -268,7 +268,7 @@
   }
   function again(wait) {
     clearTimeout(timer);
-    timer = setTimeout(refresh, wait || (main.querySelector('[data-live][data-open]') ? 4000 : 20000));
+    timer = setTimeout(refresh, wait || (main.querySelector('[data-live][data-soon]') ? 1000 : main.querySelector('[data-live][data-open]') ? 4000 : 20000));
   }
   // Coming back to the phone shows what happened meanwhile.
   document.addEventListener('visibilitychange', () => { if (!document.hidden) again(100); });

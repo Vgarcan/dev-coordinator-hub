@@ -23,6 +23,7 @@ MANAGER_SINCE = (0, 5)
 THREADS_SINCE = (0, 16)
 WORKS_SINCE = (0, 17)
 GITHUB_SINCE = (0, 18)
+FILES_SINCE = (0, 19)
 HISTORY_SINCE = '0.6.0'
 HIRES = QUESTIONS = 3  # The most of each after a message of the owner.
 FRESH = timedelta(minutes=5)  # How long to trust a reading of the plan that says no, or says nothing.
@@ -124,6 +125,11 @@ class Runner(models.Model):
     def knows_github(self):
         """Whether its program can bring projects of GitHub and send there."""
         return self.at_least(GITHUB_SINCE)
+
+    @property
+    def knows_files(self):
+        """Whether its program can show the files of a project."""
+        return self.at_least(FILES_SINCE)
 
     @property
     def repositories(self):
@@ -429,6 +435,33 @@ class History(models.Model):
     mark = models.CharField(max_length=64)
     data = models.JSONField()
     seen = models.DateTimeField()
+
+
+class Reading(models.Model):
+    """The list of files of a project, when it has no path, or what is inside one of them. Only while the owner reads it: see files.py."""
+
+    class State(models.TextChoices):
+        ASKED = 'asked', 'Waiting for the server'
+        LOOKING = 'looking', 'Reading'
+        DONE = 'done', 'Here'
+        FAILED = 'failed', 'Not read'
+
+    project = models.ForeignKey(Project, related_name='readings', on_delete=models.CASCADE)
+    path = models.CharField(max_length=600, blank=True)
+    state = models.CharField(max_length=7, choices=State.choices, default=State.ASKED)
+    known = models.CharField(max_length=64)  # The last change that Office knew when it asked.
+    commit = models.CharField(max_length=64, blank=True)  # The one that the server read.
+    data = models.JSONField(null=True, blank=True)
+    picture = models.BinaryField(null=True, blank=True)
+    problem = models.CharField(max_length=300, blank=True)
+    moved = models.DateTimeField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['project', 'path'], name='one_reading_of_each_file')]
+
+    @property
+    def waiting(self):
+        return self.state in (self.State.ASKED, self.State.LOOKING)
 
 
 class Undo(models.Model):

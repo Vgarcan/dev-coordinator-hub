@@ -9,7 +9,7 @@ import threading
 import time
 import traceback
 
-from . import __version__, agent, changes, checks, github, history, jail, places, programs, projects, providers, signin, undo
+from . import __version__, agent, changes, checks, files, github, history, jail, places, programs, projects, providers, signin, undo
 from .agent import AgentError, Cancelled, NoUsage
 from .config import PIECES, ConfigError, load
 from .office import Office, OfficeError
@@ -70,6 +70,7 @@ class Worker:
         self.stopping = False
         self.next_inventory = self.next_review = self.next_look = self.next_github = 0
         self.github, self.github_key, self.away, self.trips = None, None, threading.Lock(), []
+        self.soon = False  # Somebody is looking at files now, so the next round comes sooner.
         self.latest = {}
         self.ready = {}
         self.usage, self.unmetered = {}, set()
@@ -236,6 +237,9 @@ class Worker:
             self.undo(order)
         if isinstance(order := reply.get('join'), dict):
             self.join(order)
+        self.soon = reply.get('soon') is True
+        if isinstance(order := reply.get('read'), dict):
+            self.read(order)
         name = reply.get('sign_in')
         account = next((item for item in self.config.accounts if item.name == name), None)
         busy = self.signing_in.get(name)
@@ -320,6 +324,15 @@ class Worker:
         if problem := answer.get('error'):
             say(problem)
         self.tell('joins/', {'id': order.get('id'), **answer})
+
+    def read(self, order):
+        """Show the owner the files of a project: the same ones that an agent would get, without passwords."""
+        project = places.discover(self.config).get(str(order.get('project')))
+        answer = files.attend(project, order) if project else {'error': 'This server does not offer that project any more.'}
+        try:
+            self.office.post('files/', {'id': order.get('id'), **answer})
+        except OfficeError as error:
+            say(f'Files of {agent.plain(order.get("project"), 80)}: {error}')  # Office says by itself that there was no answer.
 
     def tell(self, path, answer):
         """Say how something went in a project. The history shows it, even if the answer was lost."""
@@ -568,7 +581,7 @@ def run(config, once=False):
         while not worker.stopping:
             try:
                 busy = worker.step()
-                delay = 0 if busy else worker.config.poll_seconds
+                delay = 0 if busy else 1 if worker.soon else worker.config.poll_seconds
             except OfficeError as error:
                 say(str(error))
                 delay = min(300, max(5, delay * 2))

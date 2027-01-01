@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import agent_views, alert_views, desk_views, goal_views, send_views, settings_views, spending_views, start_views, undo_views, views, work_views
+from . import agent_views, alert_views, desk_views, files_views, goal_views, send_views, settings_views, spending_views, start_views, undo_views, views, work_views
 
 app_name = 'runners'
 
@@ -21,6 +21,8 @@ urlpatterns = [
     path('questions/', goal_views.questions, name='questions'),
     path('decisions/', goal_views.decisions, name='decisions'),
     path('timeline/', goal_views.timeline, name='timeline'),
+    path('projects/<int:pk>/files/', files_views.index, name='files'),
+    path('files/<int:pk>/picture/', files_views.picture, name='file-picture'),
     path('projects/<int:pk>/history/', views.history, name='history'),
     path('projects/<int:pk>/history/<slug:commit>/', undo_views.change, name='change'),
     path('projects/<int:pk>/history/<slug:commit>/look/', undo_views.look, name='undo-look'),

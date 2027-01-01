@@ -19,13 +19,15 @@ def row(address, titles, current, hints=None, spot='', **keep):
     return found
 
 
-PROJECT = {'overview': 'Overview', 'team': 'Team', 'knowledge': 'Knowledge', 'history': 'History'}
+PROJECT = {'overview': 'Overview', 'team': 'Team', 'knowledge': 'Knowledge', 'files': 'Files', 'history': 'History'}
+PAGES = ('files', 'history')  # These have a page of their own, with the same tabs.
 
 
 def of_project(project, current):
-    """History has a page of its own, with the same tabs."""
     found = row(reverse('runners:project', args=[project.pk]), PROJECT, current, spot=f'project:{project.pk}')
-    found[-1]['url'] = reverse('runners:history', args=[project.pk])
+    for item, key in zip(found, PROJECT):
+        if key in PAGES:
+            item['url'] = reverse(f'runners:{key}', args=[project.pk])
     return found
 
 

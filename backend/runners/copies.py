@@ -52,7 +52,7 @@ def _run(line, **extra):
 
 def _postgres(path):
     data = connection.settings_dict
-    line = ['pg_dump', '--format=custom', '--file', str(path)]
+    line = ['pg_dump', '--format=custom', '--file', str(path), '--exclude-table-data=public.runners_reading']  # What is read of the projects is forgotten in a day.
     # The password travels in the environment, so it does not appear in the list of processes.
     _run(line, PGDATABASE=str(data['NAME']), PGUSER=data['USER'], PGPASSWORD=data['PASSWORD'], PGHOST=data['HOST'], PGPORT=str(data['PORT']))
     if 'TABLE DATA public runners_project ' not in _run(['pg_restore', '--list', str(path)]):

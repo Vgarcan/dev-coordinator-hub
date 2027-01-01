@@ -13,7 +13,7 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from . import budgets, desk, git_history, goals, lists, notebook, pictures, relays, tabs, threads, undo, works
+from . import budgets, desk, files, git_history, goals, lists, notebook, pictures, relays, tabs, threads, undo, works
 from .faces import PhotoError
 from .glossary import IDEAS
 from .models import HISTORY_SINCE, Account, Agent, History, Job, Picture, Project, Relay, Runner
@@ -77,7 +77,7 @@ def project(request, pk):
     # An agent the owner calls directly lives with the team, unless there is nobody else to write to.
     direct = bool(previous and not managed)
     departments = with_usage([manager, *desk.heads(item)], item.jobs) if manager else []
-    tab = 'team' if manager and direct else tabs.chosen(request, dict(list(tabs.PROJECT.items())[:-1]))
+    tab = 'team' if manager and direct else tabs.chosen(request, {key: title for key, title in tabs.PROJECT.items() if key not in tabs.PAGES})
     # The questions of the manager are answered right here, so they are not repeated as rows.
     waits = [row for row in Needs(item).of_project if not (manager and isinstance(row['thing'], Relay))] if tab == 'overview' else []
     return render(request, 'runners/project.html', {
@@ -93,7 +93,7 @@ def project(request, pk):
         'accounts': Account.objects.filter(runner=item.runner_id).order_by('-ready', 'name'),
         'goals': list(goals.of(item).filter(state__in=['active', 'planned'])[:6]), 'open_job': open_job, 'picture': History.objects.filter(project=item).first(),
         'study': bool(manager and manager.account.ready and item.usable and not item.card and not jobs),
-        'prompt': wording if managed else '', 'direct_prompt': '' if managed else wording,
+        'prompt': wording if managed else files.opening(item, request.GET.get('about', '')), 'direct_prompt': '' if managed else wording,
         'direct': direct, 'can_work': works.possible(item), 'working': works.possible(item) and any(agent.level == Agent.Level.WORKS for agent in departments),
         'tests_hint': next((row['command'] for row in (item.card or {}).get('commands', []) if 'test' in row['name'].lower() + row['command'].lower()), ''),
         'chosen_agent': previous.relay.steps[0]['agent'] if previous and previous.relay else previous.agent if previous else jobs[0].agent if jobs else '',

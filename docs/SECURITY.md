@@ -61,6 +61,7 @@ Manual sign-in happens in a trusted SSH session as the same non-root OS account 
 - Passwords and keys are looked for in every object that would leave, also in text that was removed later and in the words of each change. The value never goes to Office: it gets the file, the line and the kind, and the lines it shows have it covered. It is a net and not a proof, so the owner still reads the change.
 - A repository that is brought is somebody else's text. It is copied without hooks, templates or submodules, into a folder that only shows up when it is whole.
 - No automatic destructive commands, pushing to protected branches, merge to main, production deploy or privileged package install.
+- Reading the files of a project (D-037) is for the signed-in owner and never changes anything. Office asks for a name, and the host only answers when that exact name is in the last change of the branch in use, so a name never becomes a path. Links are shown, not followed, and nothing of the project is run to read it. The host covers what looks like a password or a key and keeps back the files that usually hold them. It is a net, not a guarantee: a password written in an unusual way can be shown to the owner. Pictures are made again before they are served. What was read is deleted after a day, or when the project is disabled, and the copies of the database leave it out.
 
 ## GitHub and prompt injection
 

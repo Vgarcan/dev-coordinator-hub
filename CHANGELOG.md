@@ -4,6 +4,18 @@ Every version that has been in use, newest first. Office and its runner share on
 be the [MVP](docs/ROADMAP.md), the second number grows with new features and the third with corrections.
 Each version has a Git tag, such as `v0.9.0`, so it can be looked at or put back.
 
+## 0.19.0 · 2027-01-01
+
+- See the files of a project. Its new **Files** tab has the folders, a search by name and what is inside each file: code with
+  its line numbers, Markdown as a page with links that open here, and pictures. **Ask about it** starts a request about that file.
+- They are the files of the last change saved in Git, which is what agents read. What Git ignores, such as `.env`, is never there.
+  Your server covers what looks like a password or a key, and files that usually hold them stay on it.
+- It only looks: nothing changes and no tokens are used. What you open is forgotten a day later and is not in the daily copies.
+- Stopping an agent no longer leaves an error in the log of the runner.
+
+Update the site first and then the runner. Until the runner has this version, the tab says so. Database change: `0027`, what is
+being read.
+
 ## 0.18.1 · 2027-01-01
 
 - Projects that Office starts or brings can only be opened by your user. Before, other users of the same computer could read them.

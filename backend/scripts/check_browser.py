@@ -1,9 +1,10 @@
 """Check the private site and the public demo in a real browser, on loopback.
 
 Requires the Django environment, Playwright for Python and Google Chrome.
-CHROME_PATH selects another Chromium. DCH_ONLY=pages, widths, office, team, desk, threads, alerts, spending, layout, undo, send, work, level, trail or plain runs one part, so they can run side by side.
+CHROME_PATH selects another Chromium. DCH_ONLY=pages, widths, office, team, desk, threads, alerts, spending, layout, undo, send, files, work, level, trail or plain runs one part, so they can run side by side.
 """
 from contextlib import contextmanager
+from base64 import b64encode
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -279,7 +280,7 @@ def check(page, url):
 
 SCREENS = ('/', '/tasks/', '/tasks/?mode=board', '/conversations/', '/activity/', '/runners/goals/', '/runners/goals/1/', '/runners/questions/',
            '/runners/decisions/', '/runners/timeline/', '/runners/spending/', '/governance/',
-           '/runners/', '/runners/projects/3/', '/runners/agents/', '/runners/agents/1/', '/runners/projects/2/', '/runners/projects/2/history/', '/runners/projects/2/history/' + 'a8' * 20 + '/', '/runners/undo/1/', '/runners/projects/new/', '/runners/settings/', '/repositories/',
+           '/runners/', '/runners/projects/3/', '/runners/agents/', '/runners/agents/1/', '/runners/projects/2/', '/runners/projects/2/files/', '/runners/projects/2/history/', '/runners/projects/2/history/' + 'a8' * 20 + '/', '/runners/undo/1/', '/runners/projects/new/', '/runners/settings/', '/repositories/',
            '/runners/questions/?tab=answered', '/runners/projects/2/?tab=team', '/runners/projects/2/?tab=knowledge', '/runners/spending/?tab=models',
            '/runners/spending/?tab=subscriptions', *(f'/runners/settings/?tab={part}' for part in ('projects', 'accounts', 'alerts', 'copies', 'changes')))
 
@@ -1058,6 +1059,93 @@ def check_send(browser, address, session):
     print('Sending to GitHub passed')
 
 
+def check_files(browser, address, session):
+    """The files of a project: folders, a search, a document, code and a picture. Each thing arrives by itself."""
+    errors = []
+    page = visitor(browser, address, session, errors, viewport={'width': 1280, 'height': 844})
+    page.context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=address)
+    main = page.locator('#main-content')
+
+    def server(path, **body):
+        answer = page.request.post(f'{address}/runner/v1/{path}/', data=body, headers={'Authorization': f'Bearer {TOKEN}'})
+        assert answer.ok, (path, answer.status, answer.text())
+        return answer.json()
+
+    def read(path, **body):
+        if path:
+            expect(main.locator('#files')).to_contain_text('Reading it on home')
+        order = server('claim')['read']
+        assert (order['project'], order['path']) == ('code/cooking-blog', path), order
+        server('files', id=order['id'], commit='a9' * 20, **body)
+
+    def shot(name):
+        for width in (320, 390, 768, 1280):
+            page.set_viewport_size({'width': width, 'height': 844})
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (name, width)
+            for link in main.locator('.rn-tabs a > span').all():
+                assert link.evaluate('e => { const range = document.createRange(); range.selectNodeContents(e.firstChild); const word = range.getBoundingClientRect(), box = e.parentNode.getBoundingClientRect(); return word.left >= box.left && word.right <= box.right; }'), (name, width, link.inner_text(), 'does not fit in its tab')
+            page.screenshot(path=EVIDENCE / f'{name}-{width}.png', full_page=True)
+    text = {'kind': 'text', 'cut': False, 'hidden': False}
+    page.goto(address + '/runners/projects/2/')
+    page.evaluate('window.sameDocument = true')
+    tab(page, 'Files')
+    expect(main.locator('#files')).to_contain_text('Asking home for the files')
+    shot('files-asking')
+    read('', left=0, files=[[path, size, kind] for path, size, kind in (
+        ('.env.production', 412, 'kept'), ('.gitignore', 61, ''), ('README.md', 1480, ''), ('blog/__init__.py', 0, ''), ('blog/emails/weekly.html', 2210, ''), ('blog/models.py', 5320, ''),
+        ('blog/settings.py', 3104, ''), ('blog/static/logo.png', 20480, ''), ('blog/urls.py', 640, ''), ('blog/views.py', 7420, ''), ('docs/architecture.md', 3900, ''), ('docs/how-to-publish.md', 2200, ''),
+        ('manage.py', 667, ''), ('requirements.txt', 88, ''), ('tests/test_views.py', 4100, ''))])
+    expect(main.locator('#list .rn-entry')).to_have_count(8, timeout=8000)  # The page finds out by itself.
+    expect(main.locator('#list .rn-entry').first).to_contain_text('7 files')
+    shot('files')
+    main.locator('#list').get_by_role('link', name='README.md').click()
+    expect(main.locator('#files')).to_contain_text('Reading it on home')
+    read('README.md', size=1480, **{**text, 'text': '# Cooking blog\n\nRecipes, one each day, and an email with the best ones of the week.\n\n## Start it\n\n```\npython manage.py runserver\n```\n\n'
+                                    '| Folder | What it holds |\n| --- | --- |\n| `blog` | The site and the emails |\n| `docs` | How it is made: [the parts](docs/architecture.md) |\n\n- Publish with [these steps](docs/how-to-publish.md)\n- Ask before changing the web address of a recipe\n'})
+    expect(main.locator('.rn-document h3').first).to_have_text('Cooking blog', timeout=8000)
+    shot('files-document')
+    main.get_by_role('link', name='See the source').click()
+    expect(main.locator('#source span').first).to_have_text('# Cooking blog')
+    main.get_by_role('link', name='See it as a page').click()
+    main.get_by_role('link', name='the parts').click()
+    expect(main.locator('#files h2')).to_have_text('architecture.md')
+    read('docs/architecture.md', size=20, **{**text, 'text': 'Three parts.'})
+    expect(main.locator('.rn-document')).to_have_text('Three parts.', timeout=8000)
+    main.locator('.rn-path').get_by_role('link', name='All files').click()
+    main.locator('#list').get_by_role('link', name='blog').click()
+    expect(main.locator('#list .rn-entry')).to_have_count(7)
+    main.get_by_label('Find a file by its name').fill('sett')
+    main.get_by_label('Find a file by its name').press('Enter')
+    expect(main.locator('#files')).to_contain_text('1 file with “sett”')
+    shot('files-search')
+    main.locator('#list').get_by_role('link', name='settings.py').click()
+    code = 'from pathlib import Path\n\nBASE = Path(__file__).parent\nEMAIL_PASSWORD = "••••••••"\n\n\ndef recipes_of(week, order="newest", most=7, include_drafts=False, authors=None):\n\treturn week.recipes.order_by(order)[:most]\n'
+    read('blog/settings.py', size=3104, **{**text, 'text': code + 'LAST = 1\n' * 60, 'hidden': True})
+    expect(main.locator('#source span')).to_have_count(68, timeout=8000)
+    expect(main.locator('#files')).to_contain_text('covered what looks like a password')
+    shot('files-code')
+    page.emulate_media(color_scheme='dark')
+    page.evaluate("document.documentElement.dataset.dcTheme = 'dark'")
+    shot('files-dark')
+    page.evaluate("delete document.documentElement.dataset.dcTheme")
+    main.get_by_role('button', name='Copy').click()
+    expect(main.get_by_role('button', name='Copied')).to_be_visible()
+    assert page.evaluate('navigator.clipboard.readText()') == (code + 'LAST = 1\n' * 60).strip(), 'The copy is not the file'
+    for path, words in (('.env.production', 'usually hold passwords'), ('gone.py', 'not in the last change')):
+        page.goto(f'{address}/runners/projects/2/files/?at={path}')
+        expect(main).to_contain_text(words)
+    page.goto(f'{address}/runners/projects/2/files/?at=blog/static/logo.png')
+    with open(ROOT / 'backend/runners/static/runners/icon-192.png', 'rb') as picture:
+        read('blog/static/logo.png', size=20480, kind='picture', text='', cut=False, hidden=False, data=b64encode(picture.read()).decode())
+    expect(main.locator('.rn-picture img')).to_be_visible(timeout=8000)
+    assert main.locator('.rn-picture img').evaluate('async e => { await e.decode(); return e.naturalWidth; }') == 192
+    shot('files-picture')
+    main.get_by_role('link', name='Ask about it').click()
+    expect(main.get_by_label('What do you need?')).to_have_value('About blog/static/logo.png: ')
+    assert not errors, errors
+    print('The files of a project passed')
+
+
 def check_work(browser, address, session):
     """What an agent changed, on a phone: read it with its tests and accept it."""
     errors = []
@@ -1238,7 +1326,7 @@ if __name__ == '__main__':
                 tab = browser.new_page(has_touch=True, is_mobile=True, device_scale_factor=2)
                 check(tab, url)
                 tab.close()
-        for name, journey in (('widths', check_widths), ('office', check_office), ('team', check_team), ('desk', check_desk), ('threads', check_threads), ('alerts', check_alerts), ('spending', check_spending), ('layout', check_layout), ('undo', check_undo), ('send', check_send), ('work', check_work), ('level', check_level), ('trail', check_trail), ('plain', check_plain)):
+        for name, journey in (('widths', check_widths), ('office', check_office), ('team', check_team), ('desk', check_desk), ('threads', check_threads), ('alerts', check_alerts), ('spending', check_spending), ('layout', check_layout), ('undo', check_undo), ('send', check_send), ('files', check_files), ('work', check_work), ('level', check_level), ('trail', check_trail), ('plain', check_plain)):
             if only in ('', name):
                 with office(month=name in ('spending', 'layout')) as (address, session):
                     journey(browser, address, session)

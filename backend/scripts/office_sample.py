@@ -178,7 +178,7 @@ def fill(empty, month=False):
     session.save()
     if not empty:
         home = Runner.objects.create(
-            name='home', token_sha256=sha256(TOKEN.encode()).hexdigest(), version='0.18.0', last_seen=now + timedelta(days=1), max_minutes=30,
+            name='home', token_sha256=sha256(TOKEN.encode()).hexdigest(), version='0.19.0', last_seen=now + timedelta(days=1), max_minutes=30,
             timeout_minutes=15, checks=[{'name': 'git', 'problem': ''}],
             github={'repos': [{'name': 'sample/cooking-blog', 'private': False}, {'name': 'sample/newsletter', 'private': True}], 'ends': '2027-12-31', 'problem': ''},
             places={'folder': 'projects', 'existing': ['old-website', 'work/invoices', 'work/newsletter']},

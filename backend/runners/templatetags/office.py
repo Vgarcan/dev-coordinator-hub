@@ -20,7 +20,7 @@ register = template.Library()
 MARKDOWN = MarkdownIt('commonmark', {'html': False, 'breaks': True}).enable(['table', 'strikethrough']).disable('image')
 TAGS = {'p', 'br', 'h3', 'h4', 'strong', 'em', 's', 'code', 'pre', 'ul', 'ol', 'li', 'blockquote', 'hr', 'a',
         'table', 'thead', 'tbody', 'tr', 'th', 'td'}
-ATTRIBUTES = {'a': {'href'}, 'ol': {'start'}, 'th': {'align'}, 'td': {'align'}}
+ATTRIBUTES = {'a': {'href', 'target'}, 'ol': {'start'}, 'th': {'align'}, 'td': {'align'}}
 
 
 @register.simple_tag
@@ -127,17 +127,29 @@ def plain(text):
                              for line in lines).split())
 
 
-@register.filter
-def rich(text):
-    """Turn an agent's Markdown into HTML. The text is not trusted: its own HTML stays as text, and only these tags pass."""
+def markdown(text, lead=None):
+    """Turn Markdown into HTML. The text is not trusted: its own HTML stays as text, and only these tags pass.
+
+    ``lead`` says which page of this site shows the file that a link of the project points to.
+    """
     tokens = MARKDOWN.parse(str(text))
     for token in [item for row in tokens for item in (row, *(row.children or ()))]:
         if token.type in ('heading_open', 'heading_close'):
             token.tag = 'h3' if token.tag in ('h1', 'h2', 'h3') else 'h4'
-        elif token.type == 'link_open' and not str(token.attrGet('href')).startswith(('https://', 'http://')):
-            token.attrs = {}  # A path of the project leads nowhere from here.
+        elif token.type == 'link_open':
+            link = str(token.attrGet('href'))
+            if link.startswith(('https://', 'http://')):
+                token.attrs = {'href': link, 'target': '_blank'}
+            else:
+                here = lead and lead(link)
+                token.attrs = {'href': here} if here else {}  # Otherwise, a path of the project leads nowhere from here.
         elif token.type in ('th_open', 'td_open') and token.attrs:
             token.attrs = {'align': str(token.attrGet('style')).rpartition(':')[2]}
     return mark_safe(nh3.clean(MARKDOWN.renderer.render(tokens, MARKDOWN.options, {}), tags=TAGS, attributes=ATTRIBUTES,
-                               url_schemes={'https', 'http'}, link_rel='noopener noreferrer nofollow',
-                               set_tag_attribute_values={'a': {'target': '_blank'}}))
+                               url_schemes={'https', 'http'}, link_rel='noopener noreferrer nofollow'))
+
+
+@register.filter
+def rich(text):
+    """What an agent writes."""
+    return markdown(text)

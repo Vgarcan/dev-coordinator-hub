@@ -1,0 +1,37 @@
+{% extends 'base.html' %}
+{% load office %}
+{% block title %}{% if one %}{{ name }}{% else %}Files{% endif %} · {{ project.title }} · {{ site_name }}{% endblock %}
+{% block crumb %} / <a href="{% url 'runners:index' %}">Projects</a>{% endblock %}
+{% block content %}
+{% include 'runners/_project_head.html' %}
+{% if not listing %}<div class="dc-panel"><p class="dc-empty-state">{% if not project.available %}The server no longer offers this project.{% elif not project.enabled %}Enable this project in <a href="{% url 'runners:settings' %}?tab=projects">Settings</a> to see its files.{% elif not project.commit %}Nothing is saved in Git yet.{% else %}The program on {{ project.runner.name }} has to be 0.19 or later. Update it in its terminal with <code>runner/install.sh</code>.{% endif %}</p></div>
+{% else %}{% include 'partials/_search.html' with label='Find a file by its name' %}
+<div class="rn-explorer" id="files"{% if waiting %} data-live data-open data-soon{% endif %}>
+{% if not listing.data %}<div class="dc-panel"><p class="dc-empty-state">{% if listing.waiting %}{% if project.runner.online %}Asking {{ project.runner.name }} for the files…{% else %}{{ project.runner.name }} is not connected now.{% endif %}{% else %}{{ listing.problem }} <a href="{{ request.get_full_path }}">Try again</a>{% endif %}</p></div>
+{% else %}{% if search %}<p class="rn-help rn-path">{{ page.paginator.count }} file{{ page.paginator.count|pluralize }} with “{{ search }}”</p>
+  {% else %}<nav class="rn-path" aria-label="Folders"><a href="{{ request.path }}"{% if not at %} aria-current="page"{% endif %}>All files</a>{% for part in trail %}<span aria-hidden="true">/</span><a href="{% querystring at=part.path source=None page=None %}"{% if forloop.last and not one %} aria-current="page"{% endif %}>{{ part.name }}</a>{% endfor %}{% why 'files' %}</nav>{% endif %}
+  {% if one %}<div class="rn-open">
+    <nav class="dc-panel rn-beside" aria-label="In the same folder">{% for row in page %}{% include 'runners/_entry.html' %}{% endfor %}</nav>
+    <section class="dc-panel"><header class="dc-panel-head"><h2>{{ name }}</h2>{% if data.size %}<span class="dc-tag">{{ data.size|filesizeformat }}</span>{% endif %}</header>
+      {% if not data %}<p class="dc-empty-state">{% if item.waiting %}{% if project.runner.online %}Reading it on {{ project.runner.name }}…{% else %}{{ project.runner.name }} is not connected now.{% endif %}{% else %}{{ item.problem }} <a href="{{ request.get_full_path }}">Try again</a>{% endif %}</p>
+      {% else %}{% if lines and data.kind == 'text' or manager %}<div class="rn-acts">
+        {% if written %}<a class="dc-button" href="{% if document %}{% querystring source=1 %}{% else %}{% querystring source=None %}{% endif %}">{% if document %}See the source{% else %}See it as a page{% endif %}</a>{% endif %}
+        {% if lines and data.kind == 'text' and not document %}<button type="button" class="dc-button" data-copy="source" hidden>Copy</button>{% endif %}
+        {% if manager %}<a class="dc-button" href="{% url 'runners:project' project.pk %}?about={{ at|urlencode }}#talk">Ask about it</a>{% endif %}</div>{% endif %}
+      {% if data.hidden %}<p class="rn-note">Your server covered what looks like a password or a key. The file itself is as it was.</p>{% endif %}
+      {% if data.kind == 'picture' %}<div class="rn-picture"><img src="{% url 'runners:file-picture' item.pk %}?v={{ item.commit|slice:':12' }}" alt="{{ name }}"></div>
+      {% elif data.kind == 'link' %}<p class="dc-panel-inner">It is a link to <code>{{ data.text }}</code></p>
+      {% elif data.kind == 'kept' %}<p class="dc-panel-inner">Files like this one usually hold passwords or keys. What is inside stays on {{ project.runner.name }}.</p>
+      {% elif data.kind == 'repo' %}<p class="dc-panel-inner">It is another repository inside this one. Add it as a project to see its files.</p>
+      {% elif data.kind == 'large' %}<p class="dc-panel-inner">This picture is too large to show here.</p>
+      {% elif data.kind != 'text' %}<p class="dc-panel-inner">It is not text or a picture, so it cannot be shown here.</p>
+      {% elif not data.text %}<p class="dc-panel-inner">It is empty.</p>
+      {% elif document %}<div class="dc-panel-inner rn-answer rn-document">{{ document }}</div>
+      {% else %}<pre class="rn-source" id="source" tabindex="0">{% for line in lines %}<span>{{ line }}</span>
+{% endfor %}</pre>{% endif %}
+      {% if data.cut %}<p class="rn-note">There is more. Only the start fits here.</p>{% endif %}{% endif %}</section></div>
+  {% else %}<section class="dc-panel" id="list">{% for row in page %}{% include 'runners/_entry.html' %}{% empty %}<p class="dc-empty-state">{% if search %}No file has that name.{% else %}That is not in the last change saved in Git.{% endif %}</p>{% endfor %}</section>
+  {% include 'partials/_pages.html' with back='← Previous' on='Next →' start='First' %}{% endif %}
+  {% if left and not one %}<p class="rn-help rn-below">{{ left }} more file{{ left|pluralize }} {{ left|pluralize:"is,are" }} not in this list: there are too many, or their names cannot be shown.</p>{% endif %}
+  {% if project.dirty %}<p class="rn-help rn-below">This project has changes not saved in Git. They are not here.</p>{% endif %}{% endif %}</div>{% endif %}
+{% endblock %}

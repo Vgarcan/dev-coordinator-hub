@@ -123,7 +123,7 @@ What they changed: the manager now answers what is already known instead of pass
 | Goal | Accepted when | State |
 | --- | --- | --- |
 | G10. GitHub from Office (D-055) | The owner brings one of their repositories from the phone. They see what would go out, and send it with the phone code. No agent can send, and nothing on GitHub is ever deleted or replaced. Something that looks like a password stops it. Office only reaches the repositories the owner chose | Built in 0.18.0 and tried against a stand-in for GitHub. The owner still has to make the key and use it |
-| G11. Files of a project (D-037) | To be agreed | Proposed next |
+| G11. Files of a project (D-037) | The owner opens the folders of a project from the phone, finds a file by its name and reads it. Code has its line numbers, Markdown reads as a page and pictures are shown. Only what the last change in Git holds, with passwords covered. Nothing changes and no tokens are used | Built in 0.19.0. Changing a file is a second part, to be agreed once the owner has used this one |
 | G12. Secrets that agents can use (D-038) | To be agreed | Proposed |
 | G13. Agents' photos created with ChatGPT (D-040) | To be agreed. It uses much of the plan | Proposed, the last one |
 

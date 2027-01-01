@@ -11,6 +11,7 @@ urlpatterns = [
     path('history/', api.history, name='history'),
     path('folders/', api.folders, name='folders'),
     path('programs/', api.programs, name='programs'),
+    path('files/', api.read_file, name='files'),
     path('undo/', api.undo, name='undo'),
     path('sends/', api.sends, name='sends'),
     path('joins/', api.joins, name='joins'),

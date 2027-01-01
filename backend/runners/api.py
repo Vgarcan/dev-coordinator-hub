@@ -18,10 +18,10 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
-from . import alerts, budgets, desk, notebook, pictures, prices, relays, undo as going_back, works
+from . import alerts, budgets, desk, files, notebook, pictures, prices, relays, undo as going_back, works
 from .cards import brief, clean_answer, clean_card, clean_note
 from .faces import PhotoError
-from .models import CODE_LIFETIME, WINDOWS, Account, History, Job, JobEvent, Picture, Project, Provider, Relay, Runner, Send, Start, Undo, Work
+from .models import CODE_LIFETIME, WINDOWS, Account, History, Job, JobEvent, Picture, Project, Provider, Reading, Relay, Runner, Send, Start, Undo, Work
 from .relays import notes_for, turn
 
 MAX_BODY = 512 * 1024
@@ -297,6 +297,7 @@ def sync(runner, body):
             item.save()
             known[key] = item
         finish_starts(runner, {key: known[key] for key in projects})
+    files.settle()
     return JsonResponse({'ok': True, 'accounts': office_accounts(runner), 'history': {
         key: mark or '' for key, mark in runner.projects.filter(available=True, enabled=True).values_list('key', 'history__mark')}})
 
@@ -360,7 +361,7 @@ def wanted_back(runner):
 def errands(runner):
     """What the server does beside any job."""
     return {'sign_in': wanted_sign_in(runner), 'folder': wanted_start(runner), 'back': wanted_back(runner), 'undo': going_back.wanted(runner), 'join': works.wanted(runner),
-            'send': going_back.wanted(runner, Send)}
+            'send': going_back.wanted(runner, Send), 'read': files.wanted(runner), 'soon': files.busy(runner)}
 
 
 @runner_view
@@ -378,6 +379,29 @@ def lines(row, name, limit):
     if not isinstance(value, str) or len(value) > limit or not all(char in '\n\t' or char.isprintable() for char in value):
         raise BadRequest(f'Invalid {name}')
     return value
+
+
+@partial(runner_view, most=MAX_PICTURE)
+def read_file(runner, body):
+    """The files of a project, or what is inside one of them. Only what the owner asked to see."""
+    item = Reading.objects.filter(pk=number(body, 'id', 2**31 - 1), project__runner=runner, project__enabled=True, state=Reading.State.LOOKING).first()
+    if not item:
+        raise BadRequest('Unknown file')
+    values = {'state': Reading.State.DONE, 'problem': '', 'data': None, 'picture': None}
+    if problem := text(body, 'error', 300, required=False):
+        values.update(state=Reading.State.FAILED, problem=problem)
+    else:
+        values['commit'] = commit_of(body)
+        values['data'] = files.names(rows(body, 'files', files.MOST), number(body, 'left', 10**9)) if not item.path else {
+            'kind': text(body, 'kind', 8), 'size': number(body, 'size', 2**40), 'text': files.text(body.get('text')),
+            'cut': body.get('cut') is True, 'hidden': body.get('hidden') is True}
+        if item.path and body['kind'] == 'picture':
+            values['picture'] = files.picture(body.get('data'))
+            values['data']['kind'] = 'picture' if values['picture'] else 'other'
+        if not values['data'] or item.path and values['data']['text'] is None:
+            raise BadRequest('Invalid files')
+    Reading.objects.filter(pk=item.pk).update(**values, moved=timezone.now())
+    return JsonResponse({'ok': True})
 
 
 def read_files(data, patch):

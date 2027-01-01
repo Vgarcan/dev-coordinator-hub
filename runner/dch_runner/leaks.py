@@ -61,7 +61,7 @@ PACKED = re.compile(r'(?i)\.(?:zip|tar|tgz|tbz2?|txz|gz|bz2|xz|zst|7z|rar|jar|wa
 CODE = re.compile(r'(?i)\.(?:py|pyi|js|mjs|cjs|jsx|ts|tsx|vue|svelte|java|kt|scala|go|rs|rb|php|cs|c|h|cc|cpp|hpp|swift|dart|lua|html?|css|scss|less|sql)$')
 # Words that stand for a value, or code that reads it from somewhere else.
 EMPTY = re.compile(rb'(?i)^(?:(?-i:\$[A-Z_{(])|[<{%]|.*(?:\$\{|\{\{|<[a-z _-]{1,40}>|%\(|os\.environ|getenv|process\.env|settings\.|config\.|request\.|(?<![a-z0-9])example(?![a-z0-9])|changeme|change-me|change_me'
-                   rb'|your[-_]|placeholder|dummy|xxxx|\*\*\*|\.\.\.)|(.)\1*$|(?:true|false|none|null|undefined|required|password|secret|token)$)')
+                   rb'|your[-_]|placeholder|dummy|xxxx|\*\*\*|\.\.\.)|(.)\1*$|(?:true|false|none|null|undefined|required|password|secret|token|same-origin)$)')
 SIGN, BODY = re.compile(rb'(?m)^[+ -]'), re.compile(rb'(?s)(PRIVATE KEY(?: BLOCK)?-----).*?(-----END|\Z)')
 DOTS = '••••••••'.encode()
 

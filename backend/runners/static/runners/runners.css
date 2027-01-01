@@ -287,6 +287,40 @@ i[class^=rn-hue] { display:inline-block; width:10px; height:10px; margin-right:7
 .rn-useful span { color:var(--dc-muted); font-size:14px; }
 .rn-useful .dc-button { min-height:44px; min-width:64px; }
 
+/* The files of a project: where you are, what is inside, and the file that is open with the rest of its folder beside it. */
+.rn-explorer { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; margin-top:14px; }
+.rn-path { display:flex; flex-wrap:wrap; align-items:center; gap:0 8px; margin:0; font-size:14px; color:var(--dc-muted); }
+.rn-path a { display:inline-flex; align-items:center; min-height:44px; color:var(--dc-accent); font-weight:600; overflow-wrap:anywhere; }
+.rn-path a[aria-current] { color:var(--dc-text); }
+.rn-entry { display:flex; align-items:center; gap:12px; min-height:50px; padding:8px 16px; border-bottom:1px solid var(--dc-line); color:var(--dc-text); text-decoration:none; }
+.rn-entry:last-child { border-bottom:0; }
+a.rn-entry:hover { background:var(--dc-hover); }
+.rn-entry[aria-current] { background:var(--dc-hover); box-shadow:inset 3px 0 var(--dc-accent); }
+.rn-entry > i { flex:none; color:var(--dc-muted); }
+.rn-entry > i[data-glyph^=folder] { color:var(--dc-accent); }
+.rn-entry .rn-copy { flex:1; min-width:0; }
+.rn-entry .rn-copy strong { font-weight:550; }
+.rn-entry small { color:var(--dc-muted); font-size:13px; white-space:nowrap; }
+.rn-entry .rn-copy small { white-space:normal; overflow-wrap:anywhere; }
+.rn-open { display:grid; grid-template-columns:minmax(0,1fr); gap:20px; align-items:start; }
+.rn-open .dc-panel-head h2 { overflow-wrap:anywhere; }
+.rn-beside { display:none; }
+.rn-acts { display:flex; flex-wrap:wrap; gap:10px; padding:12px 16px; border-bottom:1px solid var(--dc-line); }
+.rn-acts .dc-button { min-height:44px; font-weight:600; }
+.rn-explorer .rn-note { margin:0; padding:10px 16px; border-bottom:1px solid var(--dc-line); background:var(--dc-raised); color:var(--dc-muted); font-size:13.5px; }
+.rn-source { margin:0; padding:12px 0; overflow-x:auto; counter-reset:line; background:var(--dc-raised); color:var(--dc-text); font-size:13px; line-height:1.6; tab-size:4; }
+.rn-source span { display:inline-block; min-width:100%; box-sizing:border-box; padding-right:16px; white-space:pre; counter-increment:line; }
+.rn-source span::before { content:counter(line); position:sticky; left:0; display:inline-block; width:4.2em; margin-right:12px; padding-right:10px; box-sizing:border-box; background:var(--dc-raised); color:var(--dc-muted); text-align:right; }
+.rn-picture { padding:16px; text-align:center; background:var(--dc-raised); }
+.rn-picture img { max-width:100%; height:auto; border-radius:8px; }
+.rn-document { max-width:78ch; }
+@media (min-width:1000px) {
+  .rn-open:has(.rn-beside > :nth-child(2)) { grid-template-columns:minmax(220px,290px) minmax(0,1fr); }
+  .rn-open > .rn-beside:has(> :nth-child(2)) { display:block; position:sticky; top:84px; max-height:calc(100vh - 108px); overflow:auto; }
+  .rn-beside .rn-entry { min-height:44px; padding:8px 14px; }
+  .rn-beside .rn-entry > small { display:none; }
+}
+
 /* How a page is laid out. Three shapes, and each one is a single column on a phone:
    rn-side     a long page in parts: its menu on one side, one part at a time
    rn-split    something to do or read, and what helps to understand it on the other side
@@ -297,6 +331,12 @@ i[class^=rn-hue] { display:inline-block; width:10px; height:10px; margin-right:7
 .rn-tabs a:hover { color:var(--dc-accent); }
 .rn-tabs a[aria-current] { background:var(--dc-surface); color:var(--dc-accent); box-shadow:0 1px 4px #13274423; }
 .rn-tabs small { display:none; }
+/* Five tabs fit on a phone when each one takes what its word needs, and its number goes in the corner. */
+@media (max-width:640px) {
+  .rn-tabs:not(.rn-menu):has(> :nth-child(5)) { grid-auto-columns:auto; gap:1px; padding:3px; }
+  .rn-tabs:not(.rn-menu):has(> :nth-child(5)) a { position:relative; padding:6px 3px; font-size:clamp(11.5px,3.5vw,13px); letter-spacing:-.01em; }
+  .rn-tabs:not(.rn-menu):has(> :nth-child(5)) .dc-badge { position:absolute; top:-5px; right:-2px; margin:0; }
+}
 .rn-menu { grid-auto-flow:row; grid-template-columns:repeat(3,minmax(0,1fr)); }
 .rn-ends { display:grid; gap:12px; }
 .rn-plain { padding-top:40px; }
